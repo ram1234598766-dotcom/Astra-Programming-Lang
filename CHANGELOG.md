@@ -24,7 +24,7 @@ The project is in pre-release development. Changes remain under **Unreleased** u
 - The 55 passing tests cover the diagnostics and syntax crates only; they do not prove that later compiler phases or runtime semantics exist.
 - Parallel, scope, unsafe, and comptime are syntax-only at this stage.
 - No installable compiler release or platform release archives have been published.
-- The read-only GitHub Actions workspace validation workflow passed hosted run 49594666724; subsequent Phase 2 completion changes require their own hosted run after publication.
+- The read-only GitHub Actions workspace validation workflow passed on the Phase 2 completion commit in hosted run 49607296579 (all nine steps successful).
 
 ### Phase 2 started
 - Added the `astra-sema` crate with initial semantic type representations, declaration indexing, lexical binding checks, basic expression/function type checking, and direct capability validation.

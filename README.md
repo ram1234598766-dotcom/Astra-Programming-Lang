@@ -4,7 +4,7 @@ Astra is a general-purpose, statically typed programming language project implem
 
 ## Current status
 
-**Phase 2 static semantic analysis is implemented for the supported language subset; final owner review and hosted CI validation remain.** Phase 1 syntax and diagnostics was accepted by the project owner. The workspace contains diagnostics, syntax, and semantic-analysis crates.
+**Phase 2 static semantic analysis is implemented for the supported language subset; owner review remains.** Phase 1 syntax and diagnostics was accepted by the project owner. The workspace contains diagnostics, syntax, and semantic-analysis crates. Local Windows checks and hosted CI run [49607296579](https://github.com/ram1234598766-dotcom/Astra-Programming-Lang/actions/runs/49607296579) passed.
 
 Implemented foundations:
 - UTF-8-safe lexer, source spans, trivia retention, structured diagnostics, and Unicode-aware rendering.
