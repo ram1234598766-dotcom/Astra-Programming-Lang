@@ -142,3 +142,8 @@ one / Some(value)), tuples, nested enum payloads, and concrete generic enum payl
 - Completed the Phase 2 semantic analysis gate for types, traits, generics, pattern exhaustiveness, capabilities/effects, project-level public function imports, external unsafe boundaries, and fallible error handling.
 - Final local Windows verification: 346 workspace tests (4 diagnostics, 285 semantic, 57 syntax); formatting, workspace check, semantic Clippy with warnings denied, diff check, targeted secret scan, and stub scan passed.
 - Phase 3 (IR/interpreter/runtime) has not started.
+
+
+### CI workflow repair
+- Replaced the obsolete Phase 1 snapshot reconstruction/promotion workflow with read-only validation of the current workspace. It runs formatting, workspace check/tests, semantic Clippy, whitespace checks, and targeted secret scanning.
+- Removed write permission and automatic source promotion; CI now validates the committed repository rather than reconstructing and copying an old source snapshot.

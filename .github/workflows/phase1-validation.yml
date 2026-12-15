@@ -1,126 +1,63 @@
-name: Phase 1 source validation
+name: Astra workspace validation
 
 on:
   push:
     branches: [main]
     paths:
       - ".github/workflows/phase1-validation.yml"
-      - "backups/phase1-match-source/**"
-      - "backups/phase1-parallel-expression/**"
-      - "backups/phase1-parallel-for/**"
-      - "backups/phase1-scope/**"
-      - "backups/phase1-unsafe-expression/**"
-      - "backups/phase1-comptime-expression/**"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "crates/**"
+  pull_request:
+    paths:
+      - ".github/workflows/phase1-validation.yml"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "crates/**"
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
-  group: astra-phase1-validation-main
+  group: astra-workspace-validation-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
-  validate-and-promote:
-    if: github.ref == 'refs/heads/main'
+  validate:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
 
-      - name: Install stable Rust and rustfmt
+      - name: Install stable Rust, rustfmt, and Clippy
         uses: dtolnay/rust-toolchain@stable
         with:
-          components: rustfmt
+          components: rustfmt, clippy
 
-      - name: Reconstruct, validate, scan, and promote
+      - name: Check formatting
+        run: cargo fmt --all -- --check
+
+      - name: Check workspace
+        run: cargo check --workspace
+
+      - name: Run workspace tests
+        run: cargo test --workspace
+
+      - name: Lint semantic analysis with warnings denied
+        run: cargo clippy --no-deps -p astra-sema --all-targets -- -D warnings
+
+      - name: Check patch whitespace
+        run: git diff --check
+
+      - name: Scan source for credential patterns
         shell: bash
         run: |
           set -euo pipefail
-
-          WORK_DIR="$RUNNER_TEMP/astra-phase1"
-          SNAPSHOT_DIR="$WORK_DIR/snapshot"
-          mkdir -p "$SNAPSHOT_DIR"
-
-          verify_sha256() {
-            local expected="$1"
-            local file="$2"
-            printf '%s  %s\n' "$expected" "$file" | sha256sum --check -
-          }
-
-          # Reconstruct the exact match-pattern snapshot from ordered text parts.
-          cat "$GITHUB_WORKSPACE"/backups/phase1-match-source/astra-phase1-match-source-wip.tar.xz.b64.part* > "$WORK_DIR/snapshot.tar.xz.b64"
-          base64 --decode "$WORK_DIR/snapshot.tar.xz.b64" > "$WORK_DIR/snapshot.tar.xz"
-          verify_sha256 "6cd4f9d6223dfdb512678039294f54546eefc495b67a92bb627dff9ca93af263" "$WORK_DIR/snapshot.tar.xz"
-          tar -xJf "$WORK_DIR/snapshot.tar.xz" -C "$SNAPSHOT_DIR"
-
-          MANIFEST="$(find "$SNAPSHOT_DIR" -type f -name Cargo.toml -print -quit)"
-          if [[ -z "$MANIFEST" ]]; then
-            echo "::error::The source archive did not contain a Cargo.toml."
+          SECRET_PATTERN='(gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|AKIA[0-9A-Z]{16}|sk-[A-Za-z0-9]{20,}|-----BEGIN [A-Z ]*PRIVATE KEY-----|xox[baprs]-[A-Za-z0-9-]{10,})'
+          if grep -RInE --exclude-dir=.git --exclude-dir=target --exclude='Cargo.lock' "$SECRET_PATTERN" .; then
+            echo "::error::Potential credential material found."
             exit 1
           fi
-          PROJECT_DIR="$(dirname "$MANIFEST")"
-          echo "Reconstructed workspace at: $PROJECT_DIR"
-
-          # Verify and apply each incremental patch in its documented order.
-          PATCHES=(
-            "backups/phase1-parallel-expression/parallel-expression.patch"
-            "backups/phase1-parallel-for/parallel-for.patch"
-            "backups/phase1-scope/scope.patch"
-            "backups/phase1-unsafe-expression/unsafe-expression.patch"
-            "backups/phase1-comptime-expression/comptime-expression.patch"
-          )
-          HASHES=(
-            "7078e63cdd86210b92b4d948fc0d4c98b57696ce30d2dad7e0f6fba446775b8f"
-            "91e36ad5a0ad3b2744e14a58e46465aa1ef8657a112db83ce405f52bc50cd65d"
-            "7eb65e54e653c06c0a5b555f731de6edc85aa561aeedbd394fd90d774ffe1080"
-            "c714f64aacc04982aa6b32f09d64b9b39cc4377e9efef8486f38a1150cad48eb"
-            "854f27f2b15567a7723715f94944d93b07a5fdf7b0f5c7fc86169e176c827102"
-          )
-
-          for index in "${!PATCHES[@]}"; do
-            patch_file="$GITHUB_WORKSPACE/${PATCHES[$index]}"
-            verify_sha256 "${HASHES[$index]}" "$patch_file"
-            patch --batch --forward -d "$PROJECT_DIR" -p1 < "$patch_file"
-          done
-
-          # Formatting and the full workspace test suite must both pass.
-          cargo fmt --manifest-path "$PROJECT_DIR/Cargo.toml" --all
-          cargo fmt --manifest-path "$PROJECT_DIR/Cargo.toml" --all -- --check
-          cargo test --manifest-path "$PROJECT_DIR/Cargo.toml" --workspace
-
-          # Targeted secret scan. This is supplementary to GitHub secret scanning.
-          SECRET_PATTERN='(gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|AKIA[0-9A-Z]{16}|-----BEGIN [A-Z ]*PRIVATE KEY-----|xox[baprs]-[A-Za-z0-9-]{10,})'
-          if grep -RInE --exclude-dir=.git --exclude='*.lock' "$SECRET_PATTERN" "$PROJECT_DIR"; then
-            echo "::error::Potential credential material found; source promotion is blocked."
-            exit 1
-          fi
-
-          # Promote only after archive, patch, formatting, tests, and secret scan pass.
-          shopt -s dotglob nullglob
-          for entry in "$PROJECT_DIR"/*; do
-            [[ -e "$entry" ]] || continue
-            name="$(basename "$entry")"
-            case "$name" in
-              .git|.gitignore|README.md|CHANGELOG.md|STATUS.md|DECISIONS.md|SPEC.md|ARCHITECTURE.md|LICENSE|install.sh|install.ps1)
-                continue
-                ;;
-            esac
-            cp -a "$entry" "$GITHUB_WORKSPACE/"
-          done
-
-          cd "$GITHUB_WORKSPACE"
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add -A
-
-          if git diff --cached --quiet; then
-            echo "Validated source already matches the repository root; no promotion commit needed."
-          else
-            git commit -m "build: promote validated Phase 1 Rust workspace"
-            git push origin HEAD:main
-            echo "Validated Phase 1 workspace promoted to main."
-          fi
+          echo "Targeted credential scan passed."

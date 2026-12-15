@@ -354,4 +354,12 @@ The Phase 2 deliverable in the master build plan is semantic type/effect analysi
 
 Known scope limits are documented in README/SPEC: imported type/enum/trait/method resolution, re-exports and Python imports are not implemented; private effect inference is same-module; full nested effect subtyping and complete optional/fallible runtime/error semantics remain future work. No typed IR, interpreter, native backend, runtime, CLI, package manager, or standard library exists yet. The broader workspace Clippy command still reports style/test lints in `astra-syntax`; the Phase 2 semantic crate Clippy gate is clean.
 
-Phase 2 changes are prepared for commit and push to `main`. Phase 3 has not started and requires owner review/approval.
+Phase 2 implementation was committed as `345bd60` (`feat: complete Phase 2 semantic analysis`) and pushed to `main` on 2026-12-15. The remote branch matched the commit and the local worktree was clean. Phase 3 has not started and requires owner review/approval.
+
+
+## Phase 2 GitHub publication
+
+- Implementation commit: `345bd60 feat: complete Phase 2 semantic analysis`.
+- Pushed to `origin/main`; remote verification showed `origin/main` at `345bd60` and the local worktree clean before the CI workflow repair.
+- The previous Phase 1-only workflow was unsafe for the current repository layout: it reconstructed an old crate snapshot, used stale patch hashes, and had write permission plus a promotion step. It has been replaced by a read-only workspace validation workflow that tests the actual root workspace. The replacement is limited to workflow/Cargo/crate changes and does not publish or rewrite source.
+- Hosted validation of Phase 2 is pending the replacement workflow run. Do not treat the older failed Phase 1 checksum run as a code-test failure.
