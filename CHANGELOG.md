@@ -7,6 +7,10 @@ The project is in pre-release development. Changes remain under **Unreleased** u
 ## [Unreleased]
 
 ### Added
+- Expanded Phase 2 project imports to resolve public records, generic records, enums, traits, trait objects, generic trait bounds, inherent and trait methods, and transitive public module re-exports.
+- Added recursive function-effect subtyping for nested function values, contravariant callback-parameter checks, imported public effect propagation, and terminating-expression return-flow checks.
+- Added regression coverage for cross-module effects, imported symbols and constructors, generic trait dispatch, transitive re-exports, callback effect variance, and branch-terminating initializers/assignments.
+- Final Phase 2 completion validation on Windows: 369 workspace tests passed (4 diagnostics, 307 semantic, 58 syntax); formatting, workspace check, semantic Clippy with warnings denied, diff check, and targeted secret scan passed.
 - Phase 0 language specification, architecture, decision log, and project status; Phase 0 approval recorded on 2026-12-14.
 - Root Cargo workspace with astra-diagnostics and astra-syntax crates.
 - UTF-8-safe lexer, source spans, trivia retention, structured diagnostics, and Unicode-aware diagnostic rendering.
@@ -20,7 +24,7 @@ The project is in pre-release development. Changes remain under **Unreleased** u
 - The 55 passing tests cover the diagnostics and syntax crates only; they do not prove that later compiler phases or runtime semantics exist.
 - Parallel, scope, unsafe, and comptime are syntax-only at this stage.
 - No installable compiler release or platform release archives have been published.
-- The GitHub Actions bootstrap run is still pending hosted-runner allocation; local Windows verification is recorded separately in STATUS.md.
+- The read-only GitHub Actions workspace validation workflow passed hosted run 49594666724; subsequent Phase 2 completion changes require their own hosted run after publication.
 
 ### Phase 2 started
 - Added the `astra-sema` crate with initial semantic type representations, declaration indexing, lexical binding checks, basic expression/function type checking, and direct capability validation.

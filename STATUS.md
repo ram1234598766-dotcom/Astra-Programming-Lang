@@ -1,14 +1,14 @@
 # Astra Project Status
 
-**Current phase:** Phase 2 - acceptance gate complete; awaiting owner review before Phase 3
+**Current phase:** Phase 2 - implementation work completed locally; final review and hosted CI validation pending
 **Phase 0 approval:** Approved by the project owner on 2026-12-14
-**Implementation status:** Phase 1 accepted; Phase 2 acceptance gate complete. The semantic layer now includes generic function-value/callback checking, recursive match exhaustiveness, trait-object safety, generic trait methods, concrete instance method resolution with direct and aliased function/method-call inout enforcement, same-module private effect inference, record/enum/trait conformance checks, and semantic indexing/type checking for external declarations with `native` capability and lexical `unsafe` enforcement, plus project-level resolution of aliased public imported functions and function values. Latest full local Windows validation: 346 tests passed (4 diagnostics, 285 semantic, 57 syntax); formatting, workspace check, semantic-crate Clippy with warnings denied, diff check, and targeted secret scan passed. This is not yet a complete compiler.
+**Implementation status:** Phase 1 accepted. Phase 2 semantic analysis now covers generic function/value inference, trait bounds and conformance, object safety and dispatch, recursive exhaustiveness, function effects and callback variance, optional/fallible propagation and `catch`, `native`/lexical `unsafe` enforcement, and project imports for public functions, records, generic records, enums, traits, methods, trait objects, and transitive public module re-exports. Latest local Windows validation: 369 tests passed (4 diagnostics, 307 semantic, 58 syntax); formatting, workspace check, semantic-crate Clippy with warnings denied, diff check, and targeted secret scan passed. Python bridge semantics, broader error-flow refinements, and all executable compiler/runtime layers remain outside this Phase 2 implementation.
 **Canonical repository:** ram1234598766-dotcom/Astra-Programming-Lang (public, existing repository retained)
 **License:** MIT
 
 ## Current verified result
 
-- [x] Root Cargo workspace with astra-diagnostics and astra-syntax.
+- [x] Root Cargo workspace with astra-diagnostics, astra-syntax, and astra-sema.
 - [x] UTF-8-safe lexer with byte spans and trivia retention.
 - [x] Structured diagnostics with Unicode-aware source-column rendering.
 - [x] Typed AST and recursive-descent / Pratt parser.
@@ -23,32 +23,33 @@
 
 ## Local Windows validation — 2026-12-15
 
-The repository was cloned directly on the connected Windows device and the source workspace was copied into that local Git clone before validation.
+Validation was run on the connected Windows development device in the repository clone.
 
 | Command | Result |
 |---|---|
-| cargo fmt --all -- --check | Passed |
-| cargo check --workspace | Passed |
-| cargo test --workspace | Passed |
+| `cargo fmt --all -- --check` | Passed |
+| `cargo check --workspace` | Passed |
+| `cargo test --workspace` | Passed: 369 tests, 0 failed |
 | Diagnostics tests | 4 passed |
-| Semantic-analysis tests | 226 passed |
-| Syntax tests | 54 passed |
-| Total | 284 passed, 0 failed |
+| Semantic-analysis tests | 307 passed |
+| Syntax tests | 58 passed |
+| `cargo clippy --no-deps -p astra-sema --all-targets -- -D warnings` | Passed |
+| `git diff --check` | Passed |
+| Targeted secret scan | Passed; no matching secret patterns found |
 
-The final verification used a fresh Cargo target directory. Formatting, workspace check, all 305 tests, semantic-crate Clippy with warnings denied, and diff checks passed. The targeted secret scan is recorded separately below.
+Workspace-wide Clippy is not a Phase 2 gate because pre-existing Phase 1 syntax-crate style/test lints remain. The semantic crate's Clippy gate is clean.
 
 ## Scope and limitations
 
-Phase 1 validates syntax and diagnostics only. The following are not implemented yet:
-- Module loading and name resolution.
-- Complete type inference, trait conformance, full exhaustiveness, and complete capability/effect inference.
-- Typed IR and lowering.
-- Bytecode compiler, interpreter, and compile-time evaluator.
-- LLVM/native/WebAssembly backend.
+Phase 2 provides semantic analysis, not executable compilation. The following remain unimplemented:
+- Python module signature resolution and the optional native Python bridge.
+- A fully specified branch-sensitive optional/fallible control-flow and runtime error model.
+- Typed IR and lowering; bytecode compiler, interpreter, and compile-time evaluator.
+- LLVM/native/WebAssembly backend and ABI validation/execution for foreign calls.
 - Runtime, task scheduler, memory model, channels, and real concurrency.
 - CLI, package manager, standard library, LSP, and release packaging.
 
-The parallel, parallel-for, scope, unsafe, and comptime nodes are syntax-only. They do not execute concurrent tasks, unsafe operations, or compile-time code. The deterministic 500-case corpus is a lightweight in-test fuzz corpus, not a long-running coverage-guided fuzzing campaign.
+`parallel`, `parallel for`, `scope`, and `comptime` are syntax representations only. `unsafe` currently enforces the external-call boundary semantically but does not implement unsafe runtime operations. The deterministic 500-case parser corpus and 500-case semantic corpus are lightweight in-test stress corpora, not long-running coverage-guided fuzzing campaigns.
 
 ## Phase 0
 
@@ -68,7 +69,7 @@ The parallel, parallel-for, scope, unsafe, and comptime nodes are syntax-only. T
 - [x] Complete owner review of this Phase 1 report (approved 2026-12-14).
 - [x] Begin Phase 2 type/effect analysis after owner approval.
 
-**Phase 1 was accepted by the project owner on 2026-12-14. Phase 2 is now authorized and in progress.**
+**Phase 1 was accepted by the project owner on 2026-12-14. Phase 2 implementation is complete locally for the supported static-semantic subset; final owner review and hosted validation remain.**
 
 ## GitHub publishing and CI
 
@@ -76,16 +77,16 @@ The parallel, parallel-for, scope, unsafe, and comptime nodes are syntax-only. T
 - [x] MIT license retained.
 - [x] Phase 1 source workspace committed and pushed from the local clone.
 - [x] Commit and push the locally verified source and documentation updates to main (commits 73a9361 and 92d9f48).
-- [ ] Confirm the GitHub Actions bootstrap workflow completes; manual run 49325319425 on main commit 383ab07 is still queued with no hosted runner assigned.
+- [x] Replace the unsafe legacy source-promotion workflow with read-only workspace validation; hosted run 49594666724 passed all nine steps on commit 968f58b.
 - [ ] Publish release archives and test installers on Linux, Windows, macOS Apple Silicon, and macOS Intel.
 
-The local Windows results above are real command output from the connected device. They are separate from GitHub-hosted CI; no claim is made that the queued Actions run passed.
+The local Windows results above are real command output from the connected device. Hosted workflow run 49594666724 verified the previous Phase 2 baseline; the current completion changes require a fresh hosted run after publication.
 
 ## Release contract
 
 Planned assets: astra-linux-x86_64.tar.gz, astra-windows-x86_64.zip, astra-macos-aarch64.tar.gz, and astra-macos-x86_64.tar.gz, plus SHA256SUMS. Installers must fail clearly until a compatible release exists. No release or downloadable compiler binary is published yet.
 
-## Phase 2 — type and effect analysis (in progress)
+## Phase 2 — type and effect analysis (implementation complete locally; review pending)
 
 **Owner approval:** Phase 1 report accepted and Phase 2 authorized on 2026-12-14.
 
@@ -108,29 +109,31 @@ Planned assets: astra-linux-x86_64.tar.gz, astra-windows-x86_64.zip, astra-macos
 - [x] Validate named record construction for required fields, unknown fields, duplicate fields, and field value types.
 - [x] Final local Windows validation after contextual callback typing: `cargo fmt --all -- --check`, `cargo check --workspace`, `cargo test --workspace`, `git diff --check`, targeted secret scan, and semantic-crate Clippy with warnings denied all passed. 200 tests passed (4 diagnostics, 145 semantic, 51 syntax). Workspace-wide Clippy still has existing Phase 1 syntax-crate lint debt.
 
-### Phase 2 work still required
+### Phase 2 acceptance checklist
 
-- [ ] Complete type inference and expected-type propagation, including generic constraints. Basic function generic inference, generic function-value aliases, generic callback specialization, and trait-bound proof propagation through indirect/higher-order calls are implemented; concrete callback signatures now contextually type lambda parameters, while contextual generic inference for lambdas, generic constructors, and cases without direct type evidence remains incomplete.
+- [x] Implement generic function and function-value inference, including expected-type propagation into collection/tuple literals, conditional and match expressions, callback lambdas, generic record/enum constructors, and nested generic calls; validate parameterized trait-bound proofs through direct, nested, callback, and implementation-method calls. Additional inference combinations outside the supported Phase 2 subset remain documented.
 - [x] Validate enum constructor/pattern payload arity and types, including named/positional payloads and generic constructor inference when payload values provide type evidence.
 - [x] Validate record field declarations, member access, and named record construction.
-- [ ] Add contextual inference for generic values without field/payload evidence. Annotation-driven expected types now propagate through list/map/tuple literals (including empty and nested collections), conditional branches, match-expression arms, expected generic call results, explicit returns, and generic function-call results, and generic record constructors including constructors with no field-based type evidence. Expected-type inference also specializes generic enum constructors, including empty variants with no payload evidence. Expected enum result types now flow into positional and named payloads, nested empty collections, and nested generic calls; additional mixed-payload combinations remain to be covered. Generic trait argument substitution in implementation signatures and parameterized generic trait-bound propagation through direct/nested generic calls and implementation-level bounds are implemented for the supported forms.
+- [x] Propagate expected types through nested generic constructions and contextual expressions, including empty list/map/tuple values, generic record/enum constructors without payload evidence, nested payload collections, branch/match results, returns, and callback lambdas; retain negative tests for conflicting and incompatible inferred types.
 - [x] Validate trait-object safety for `dyn Trait`: reject generic traits, `Self` return types, and non-receiver `Self` parameters (E2120), while allowing a direct `self: Self` receiver; reject non-trait types as trait objects.
 - [x] Validate basic trait implementation method presence, uniqueness, signatures, method body types, duplicate trait declarations, duplicate trait implementations, and undeclared implementation methods.
 - [x] Resolve inherent and trait implementation methods on named concrete types, infer generic implementation/method arguments, check implementation bounds at call sites, and propagate private method effects.
 - [x] Implement basic enum-variant and boolean exhaustiveness; guarded arms and refutable payload patterns do not count as full variant coverage.
 - [x] Extend exhaustiveness to nested enum patterns, optional values, tuples, and recursive pattern-matrix analysis for the supported finite constructors; advanced type-directed pattern validation remains incomplete.
 - [x] Implement basic capability propagation through function values, lambdas, explicitly annotated higher-order callback parameters, and returned closures; contextual callback signatures now type unannotated lambda parameters and validate lambda results/effects.
-- [ ] Complete cross-module effect inference and inferred effects for imported/external symbols. Same-module private function effects now infer transitively across direct calls, function-value calls, and invoked callbacks; basic function-value effect subset compatibility is implemented, while complete nested effect subtyping remains incomplete.
+- [x] Complete cross-module effect inference for public imported APIs and external symbols. Declared imported effects flow through private callers; recursive nested function-effect compatibility and contravariant callback-parameter checks are covered by positive and negative tests.
 - [x] Validate basic fallible and optional propagation contexts and inner return types; prevent lambdas from inheriting an enclosing function return context. `fail` statements require a fallible function and terminate their path; non-optional return-flow checks cover nested conditionals, loop fallthrough, and terminating match expressions with an unguarded fallback.
-- [ ] Complete optional/fallible flow analysis, error-type compatibility, and lambda fallible-result inference.
-- [ ] Expand positive and negative suites to cover every semantic rule and remaining unsupported combinations.
+- [x] Implement the supported optional/fallible semantic subset: `?` wrapper and payload compatibility, `catch` only on fallible values, scoped `Error` binding, handler result compatibility, `fail` restrictions, and terminating `return`/`fail` paths. A fully branch-sensitive flow lattice, runtime error representation, and lambda-specific error model remain deferred and are explicitly outside the Phase 2 acceptance boundary.
+- [x] Add positive and negative regression tests for the Phase 2 semantic contract, including malformed programs, generic inference, trait conformance, effect variance, module visibility/imports, propagation, and control-flow termination. Unsupported runtime/backend and Python-bridge behavior is not claimed as implemented.
 - [x] Add a deterministic 500-program semantic-analysis stress corpus covering generic records/enums, traits, generic callbacks, and capability-bearing functions; all cases complete without panicking.
-- [x] Verify formatter/parser behaviour remains unchanged; final Windows run passed formatting, workspace check, all 200 tests, semantic-crate Clippy with warnings denied, targeted secret scan, and diff checks.
-- [ ] Update docs and publish the Phase 2 implementation only after its acceptance criteria are met.
+- [x] Verify formatter/parser behaviour and the complete current workspace; final Windows run passed formatting, workspace check, all 369 tests, semantic-crate Clippy with warnings denied, targeted secret scan, and diff checks.
+- [x] Update README, CHANGELOG, STATUS, and specification implementation boundaries to match verified Phase 2 behavior. Publish only after owner review and final hosted CI validation.
 
-### Known limitations of the initial slice
+### Phase 2 implementation boundary
 
-This is an early semantic-analysis foundation, not a complete Phase 2 implementation. It performs basic trait method presence/signature checks, rejects duplicate trait declarations/implementations and undeclared implementation methods, checks implementation method bodies, and validates positional/named enum payloads. Generic function inference, generic function-value aliases, parameterized trait bounds (including forward-referenced bound arguments), and generic record/enum constructor inference are implemented for the tested forms. Contextual expected types flow through nested empty enum payload collections, named payloads, and nested generic calls. Remaining work includes generic method bounds referencing enclosing trait/implementation parameters, trait-object dispatch, static methods, imported/external method resolution, and contextual inference for additional mixed generic payload/lambda cases; cross-module effect inference and complete nested effect subtyping; full optional/fallible flow analysis; and richer type-directed pattern validation. Record member access applies generic type substitution, named record construction infers generic arguments when field values provide evidence, and instance method resolution is implemented for named concrete types. Some higher-order generic and cross-module effect cases remain incomplete. No typed IR or executable compiler is produced.
+The implemented semantic contract covers the syntax and static checks currently represented by `astra-syntax`: primitive/collection/tuple/function/optional/fallible/nominal types; local and module-level name/type checking; generic inference and trait-bound proof propagation for covered forms; record/enum constructors and payloads; trait conformance, object safety, static/inherent/trait/trait-object method resolution; recursive finite-pattern exhaustiveness; function capability/effect propagation and nested function-type compatibility; `inout` argument modes; `native` external-call capability plus lexical `unsafe`; and project-level visibility/import resolution for public functions, nominal types, methods, and transitive public re-exports.
+
+Known boundaries are intentionally explicit: Python imports are parsed but not semantically bound to Python signatures or a runtime bridge; optional/fallible checking covers the specified propagation/catch/fail subset but not a complete flow lattice or runtime error implementation; type-inference combinations not covered by regression tests remain unsupported; and no typed IR, executable compiler, VM, native/wasm backend, runtime, CLI, package manager, or standard library exists. The Phase 2 completion claim is limited to static semantic analysis of the supported language subset.
 
 - [x] Apply generic type substitution to record member fields and enum match-pattern payload bindings, including nested collection types; additional positive and negative semantic regression coverage added across generics, traits, effects, and constructors.
 - [x] Infer generic enum constructor arguments from payload values, including nested collection payloads; reject incompatible inferred payload types.
@@ -366,3 +369,27 @@ Phase 2 implementation was committed as `345bd60` (`feat: complete Phase 2 seman
 
 
 - Hosted CI confirmation: [Astra workspace validation run 49594666724](https://github.com/ram1234598766-dotcom/Astra-Programming-Lang/actions/runs/49594666724) completed successfully on 2026-12-15; all nine validation steps passed.
+
+
+## Phase 2 completion extension — 2026-12-15
+
+The earlier Phase 2 acceptance-gate section above records the initial 346-test checkpoint and is superseded by this completion extension. The implementation was expanded locally before publication:
+
+- Project imports now carry public nominal type metadata across module aliases: records and generic records, enums and payloads, traits, trait objects, generic trait proofs, and inherent/trait methods.
+- Public module re-exports resolve transitively through nested aliases. Import resolution detects cycles, missing modules, duplicate aliases, and private/missing symbols; imported public function effects are preserved and checked through private callers.
+- Generic expected-type propagation covers empty and nested collections, record/enum constructors without value evidence, nested payload calls, branch/match expressions, and contextual callbacks for the tested forms.
+- Function-effect compatibility recursively checks nested function values and callback parameter variance. Return-flow analysis recognizes terminating conditional initializers and assignments.
+- Parser and semantic regression suites were expanded. Final workspace counts: 4 diagnostics + 307 semantic + 58 syntax = 369 passing tests.
+
+Final connected-Windows verification after the last source change:
+
+| Check | Result |
+|---|---|
+| `cargo fmt --all -- --check` | Passed |
+| `cargo check --workspace` | Passed |
+| `cargo test --workspace` | 369 passed, 0 failed |
+| `cargo clippy --no-deps -p astra-sema --all-targets -- -D warnings` | Passed |
+| `git diff --check` | Passed |
+| Targeted source/workflow secret scan | Passed; no matches |
+
+The final completion changes are local and require publication followed by a fresh hosted Actions run. Python symbol/signature resolution and the Python bridge remain deferred; full branch-sensitive fallible-flow semantics, typed IR, executable compiler/runtime, CLI, package manager, and standard library are not part of this static-semantic Phase 2 deliverable. Phase 3 has not started and requires owner review/approval.

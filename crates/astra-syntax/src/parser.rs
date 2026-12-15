@@ -692,10 +692,20 @@ impl<'source, 'tokens> Parser<'source, 'tokens> {
                 loop {
                     self.skip_all_trivia();
                     let bound_start = self.current_span().start;
-                    let Some((bound, name_span)) = self.expect_identifier("expected a trait bound")
+                    let Some((mut bound, name_span)) =
+                        self.expect_identifier("expected a trait bound")
                     else {
                         break;
                     };
+                    while self.eat_punct(Punct::Dot).is_some() {
+                        let Some((segment, _)) =
+                            self.expect_identifier("expected a qualified trait bound segment")
+                        else {
+                            break;
+                        };
+                        bound.push('.');
+                        bound.push_str(&segment);
+                    }
                     let mut arguments = Vec::new();
                     if self.eat_punct(Punct::Lt).is_some() {
                         loop {
@@ -803,7 +813,13 @@ impl<'source, 'tokens> Parser<'source, 'tokens> {
                 uses,
             }
         } else if self.eat_keyword(Keyword::Dyn).is_some() {
-            let (name, _) = self.expect_identifier("expected a trait name after `dyn`")?;
+            let (mut name, _) = self.expect_identifier("expected a trait name after `dyn`")?;
+            while self.eat_punct(Punct::Dot).is_some() {
+                let (segment, _) =
+                    self.expect_identifier("expected a qualified trait name segment")?;
+                name.push('.');
+                name.push_str(&segment);
+            }
             TypeKind::DynamicTrait { name }
         } else if self.eat_punct(Punct::LParen).is_some() {
             let mut items = Vec::new();
@@ -824,7 +840,13 @@ impl<'source, 'tokens> Parser<'source, 'tokens> {
             self.expect_punct(Punct::RParen, "expected `)` after tuple type")?;
             TypeKind::Tuple(items)
         } else {
-            let (name, _) = self.expect_identifier("expected a type name")?;
+            let (mut name, _) = self.expect_identifier("expected a type name")?;
+            while self.eat_punct(Punct::Dot).is_some() {
+                let (segment, _) =
+                    self.expect_identifier("expected a qualified type name segment")?;
+                name.push('.');
+                name.push_str(&segment);
+            }
             let mut arguments = Vec::new();
             if self.eat_punct(Punct::Lt).is_some() {
                 loop {
@@ -2703,6 +2725,22 @@ impl Display for Point { fn display(self: Self) -> String { "point" } }"#,
         assert!(
             matches!(function.body.tail.as_deref(), Some(Expr::Catch { value, .. }) if matches!(value.as_ref(), Expr::Binary { .. }))
         );
+    }
+
+    #[test]
+    fn parses_qualified_imported_type_and_trait_object_names() {
+        let result = no_errors("fn consume(value: models.Point, renderer: dyn ui.Display) {}");
+        let Item::Function(function) = &result.module.items[0] else {
+            panic!("expected function declaration");
+        };
+        assert!(matches!(
+            &function.parameters[0].ty.kind,
+            TypeKind::Named { name, arguments } if name == "models.Point" && arguments.is_empty()
+        ));
+        assert!(matches!(
+            &function.parameters[1].ty.kind,
+            TypeKind::DynamicTrait { name } if name == "ui.Display"
+        ));
     }
 
     #[test]

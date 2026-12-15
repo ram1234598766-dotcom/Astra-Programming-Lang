@@ -116,13 +116,447 @@ struct MethodSignature {
     inout_parameters: Vec<bool>,
 }
 
-#[derive(Clone)]
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct ResolvedTraitBound {
+    name: String,
+    arguments: Vec<Type>,
+}
+
+#[derive(Clone, Debug)]
 struct ImplMethodInfo {
     target: Type,
     impl_generics: BTreeSet<String>,
     impl_bounds: BTreeMap<String, Vec<ast::TraitBound>>,
     trait_name: Option<String>,
+    trait_arguments: Vec<Type>,
     signature: MethodSignature,
+}
+
+#[derive(Clone, Debug, Default)]
+struct ImportedRecords {
+    types: BTreeSet<String>,
+    enum_variants: BTreeMap<String, BTreeSet<String>>,
+    enum_payloads: BTreeMap<String, EnumVariantInfo>,
+    record_fields: BTreeMap<String, BTreeMap<String, Type>>,
+    record_generics: BTreeMap<String, Vec<String>>,
+    nominal_generics: BTreeMap<String, Vec<String>>,
+    record_required_fields: BTreeMap<String, BTreeSet<String>>,
+    trait_methods: BTreeMap<String, BTreeMap<String, MethodSignature>>,
+    trait_generics: BTreeMap<String, Vec<String>>,
+    trait_implementations: BTreeSet<String>,
+    trait_implementation_details: Vec<(String, Type, Vec<Type>)>,
+    impl_methods: BTreeMap<String, BTreeMap<String, Vec<ImplMethodInfo>>>,
+    object_safe_traits: BTreeSet<String>,
+}
+
+fn qualify_type_names(
+    ty: &Type,
+    local_types: &BTreeSet<String>,
+    alias: &str,
+    generic_parameters: &BTreeSet<String>,
+) -> Type {
+    match ty {
+        Type::Named(name, arguments) => Type::Named(
+            if local_types.contains(name) && !generic_parameters.contains(name) {
+                format!("{alias}.{name}")
+            } else {
+                name.clone()
+            },
+            arguments
+                .iter()
+                .map(|argument| {
+                    qualify_type_names(argument, local_types, alias, generic_parameters)
+                })
+                .collect(),
+        ),
+        Type::List(inner) => Type::List(Box::new(qualify_type_names(
+            inner,
+            local_types,
+            alias,
+            generic_parameters,
+        ))),
+        Type::Map(key, value) => Type::Map(
+            Box::new(qualify_type_names(
+                key,
+                local_types,
+                alias,
+                generic_parameters,
+            )),
+            Box::new(qualify_type_names(
+                value,
+                local_types,
+                alias,
+                generic_parameters,
+            )),
+        ),
+        Type::Tuple(items) => Type::Tuple(
+            items
+                .iter()
+                .map(|item| qualify_type_names(item, local_types, alias, generic_parameters))
+                .collect(),
+        ),
+        Type::Optional(inner) => Type::Optional(Box::new(qualify_type_names(
+            inner,
+            local_types,
+            alias,
+            generic_parameters,
+        ))),
+        Type::Fallible(inner) => Type::Fallible(Box::new(qualify_type_names(
+            inner,
+            local_types,
+            alias,
+            generic_parameters,
+        ))),
+        Type::DynamicTrait(name) if local_types.contains(name) => {
+            Type::DynamicTrait(format!("{alias}.{name}"))
+        }
+        Type::Function {
+            parameters,
+            inout_parameters,
+            result,
+            uses,
+            unsafe_call,
+            generic_parameters: function_generics,
+            generic_bounds,
+        } => {
+            let mut nested_generics = generic_parameters.clone();
+            nested_generics.extend(function_generics.iter().cloned());
+            Type::Function {
+                parameters: parameters
+                    .iter()
+                    .map(|parameter| {
+                        qualify_type_names(parameter, local_types, alias, &nested_generics)
+                    })
+                    .collect(),
+                inout_parameters: inout_parameters.clone(),
+                result: Box::new(qualify_type_names(
+                    result,
+                    local_types,
+                    alias,
+                    &nested_generics,
+                )),
+                uses: uses.clone(),
+                unsafe_call: *unsafe_call,
+                generic_parameters: function_generics.clone(),
+                generic_bounds: generic_bounds.clone(),
+            }
+        }
+        other => other.clone(),
+    }
+}
+
+fn qualify_type_syntax(
+    ty: &ast::TypeSyntax,
+    local_types: &BTreeSet<String>,
+    alias: &str,
+    generic_parameters: &BTreeSet<String>,
+) -> ast::TypeSyntax {
+    let kind = match &ty.kind {
+        ast::TypeKind::Named { name, arguments } => ast::TypeKind::Named {
+            name: if local_types.contains(name) && !generic_parameters.contains(name) {
+                format!("{alias}.{name}")
+            } else {
+                name.clone()
+            },
+            arguments: arguments
+                .iter()
+                .map(|argument| {
+                    qualify_type_syntax(argument, local_types, alias, generic_parameters)
+                })
+                .collect(),
+        },
+        ast::TypeKind::DynamicTrait { name } => ast::TypeKind::DynamicTrait {
+            name: if local_types.contains(name) {
+                format!("{alias}.{name}")
+            } else {
+                name.clone()
+            },
+        },
+        ast::TypeKind::Tuple(items) => ast::TypeKind::Tuple(
+            items
+                .iter()
+                .map(|item| qualify_type_syntax(item, local_types, alias, generic_parameters))
+                .collect(),
+        ),
+        ast::TypeKind::Function {
+            parameters,
+            inout_parameters,
+            result,
+            uses,
+        } => ast::TypeKind::Function {
+            parameters: parameters
+                .iter()
+                .map(|parameter| {
+                    qualify_type_syntax(parameter, local_types, alias, generic_parameters)
+                })
+                .collect(),
+            inout_parameters: inout_parameters.clone(),
+            result: Box::new(qualify_type_syntax(
+                result,
+                local_types,
+                alias,
+                generic_parameters,
+            )),
+            uses: uses.clone(),
+        },
+    };
+    ast::TypeSyntax {
+        kind,
+        optional: ty.optional,
+        fallible: ty.fallible,
+        span: Span::default(),
+    }
+}
+
+fn qualify_trait_bounds(
+    bounds: &[ast::TraitBound],
+    local_types: &BTreeSet<String>,
+    alias: &str,
+    generic_parameters: &BTreeSet<String>,
+) -> Vec<ast::TraitBound> {
+    bounds
+        .iter()
+        .map(|bound| ast::TraitBound {
+            name: if local_types.contains(&bound.name) {
+                format!("{alias}.{}", bound.name)
+            } else {
+                bound.name.clone()
+            },
+            arguments: bound
+                .arguments
+                .iter()
+                .map(|argument| {
+                    qualify_type_syntax(argument, local_types, alias, generic_parameters)
+                })
+                .collect(),
+            span: Span::default(),
+        })
+        .collect()
+}
+
+fn qualify_bound_map(
+    bounds: &BTreeMap<String, Vec<ast::TraitBound>>,
+    local_types: &BTreeSet<String>,
+    alias: &str,
+    generic_parameters: &BTreeSet<String>,
+) -> BTreeMap<String, Vec<ast::TraitBound>> {
+    bounds
+        .iter()
+        .map(|(parameter, bounds)| {
+            (
+                parameter.clone(),
+                qualify_trait_bounds(bounds, local_types, alias, generic_parameters),
+            )
+        })
+        .collect()
+}
+
+fn qualify_method_signature(
+    signature: &MethodSignature,
+    local_types: &BTreeSet<String>,
+    alias: &str,
+    generic_parameters: &BTreeSet<String>,
+) -> MethodSignature {
+    let mut qualified = signature.clone();
+    qualified.ty = qualify_type_names(&signature.ty, local_types, alias, generic_parameters);
+    if let Type::Function {
+        generic_parameters: method_generics,
+        generic_bounds,
+        ..
+    } = &mut qualified.ty
+    {
+        let mut all_generics = generic_parameters.clone();
+        all_generics.extend(method_generics.iter().cloned());
+        for bounds in generic_bounds.values_mut() {
+            *bounds = qualify_trait_bounds(bounds, local_types, alias, &all_generics);
+        }
+    }
+    qualified
+}
+
+#[allow(clippy::too_many_arguments, clippy::too_many_lines)]
+fn import_module_symbols(
+    alias: &str,
+    target: &str,
+    exports: &BTreeMap<String, BTreeMap<String, FunctionInfo>>,
+    record_exports: &BTreeMap<String, ImportedRecords>,
+    local_type_names: &BTreeMap<String, BTreeSet<String>>,
+    imported_functions: &mut BTreeMap<(String, String), FunctionInfo>,
+    imported_aliases: &mut BTreeSet<String>,
+    imported_records: &mut ImportedRecords,
+) {
+    imported_aliases.insert(alias.to_owned());
+    let source_types = local_type_names.get(target).cloned().unwrap_or_default();
+    if let Some(public_functions) = exports.get(target) {
+        for (name, info) in public_functions {
+            let mut imported_info = info.clone();
+            imported_info.ty =
+                qualify_type_names(&info.ty, &source_types, alias, &info.generic_parameters);
+            imported_functions.insert((alias.to_owned(), name.clone()), imported_info);
+        }
+    }
+    let Some(records) = record_exports.get(target) else {
+        return;
+    };
+    for name in &records.types {
+        let qualified_name = format!("{alias}.{name}");
+        imported_records.types.insert(qualified_name.clone());
+        let generic_names = records
+            .nominal_generics
+            .get(name)
+            .cloned()
+            .unwrap_or_default();
+        let generic_set = generic_names.iter().cloned().collect::<BTreeSet<_>>();
+        if let Some(variants) = records.enum_variants.get(name) {
+            imported_records
+                .enum_variants
+                .insert(qualified_name.clone(), variants.clone());
+        }
+        if let Some(payloads) = records.enum_payloads.get(name) {
+            imported_records.enum_payloads.insert(
+                qualified_name.clone(),
+                payloads
+                    .iter()
+                    .map(|(variant, payload)| {
+                        (
+                            variant.clone(),
+                            payload
+                                .iter()
+                                .map(|(field, ty)| {
+                                    (
+                                        field.clone(),
+                                        qualify_type_names(ty, &source_types, alias, &generic_set),
+                                    )
+                                })
+                                .collect(),
+                        )
+                    })
+                    .collect(),
+            );
+        }
+        if let Some(methods) = records.trait_methods.get(name) {
+            imported_records.trait_methods.insert(
+                qualified_name.clone(),
+                methods
+                    .iter()
+                    .map(|(method_name, signature)| {
+                        (
+                            method_name.clone(),
+                            qualify_method_signature(signature, &source_types, alias, &generic_set),
+                        )
+                    })
+                    .collect(),
+            );
+        }
+        if let Some(generics) = records.trait_generics.get(name) {
+            imported_records
+                .trait_generics
+                .insert(qualified_name.clone(), generics.clone());
+        }
+        if let Some(methods) = records.impl_methods.get(name) {
+            for (method_name, candidates) in methods {
+                for candidate in candidates {
+                    let mut exported = candidate.clone();
+                    exported.target = qualify_type_names(
+                        &candidate.target,
+                        &source_types,
+                        alias,
+                        &candidate.impl_generics,
+                    );
+                    exported.impl_bounds = qualify_bound_map(
+                        &candidate.impl_bounds,
+                        &source_types,
+                        alias,
+                        &candidate.impl_generics,
+                    );
+                    exported.trait_name = candidate.trait_name.as_ref().map(|trait_name| {
+                        if source_types.contains(trait_name) {
+                            format!("{alias}.{trait_name}")
+                        } else {
+                            trait_name.clone()
+                        }
+                    });
+                    exported.trait_arguments = candidate
+                        .trait_arguments
+                        .iter()
+                        .map(|argument| {
+                            qualify_type_names(
+                                argument,
+                                &source_types,
+                                alias,
+                                &candidate.impl_generics,
+                            )
+                        })
+                        .collect();
+                    exported.signature = qualify_method_signature(
+                        &candidate.signature,
+                        &source_types,
+                        alias,
+                        &candidate.impl_generics,
+                    );
+                    if let Some(trait_name) = &exported.trait_name {
+                        imported_records.trait_implementations.insert(format!(
+                            "{trait_name}|{:?}|{:?}",
+                            exported.target, exported.trait_arguments
+                        ));
+                    }
+                    imported_records
+                        .impl_methods
+                        .entry(qualified_name.clone())
+                        .or_default()
+                        .entry(method_name.clone())
+                        .or_default()
+                        .push(exported);
+                }
+            }
+        }
+        if records.object_safe_traits.contains(name) {
+            imported_records
+                .object_safe_traits
+                .insert(qualified_name.clone());
+        }
+        if let Some(fields) = records.record_fields.get(name) {
+            imported_records.record_fields.insert(
+                qualified_name.clone(),
+                fields
+                    .iter()
+                    .map(|(field_name, field_type)| {
+                        (
+                            field_name.clone(),
+                            qualify_type_names(field_type, &source_types, alias, &generic_set),
+                        )
+                    })
+                    .collect(),
+            );
+        }
+        imported_records
+            .record_generics
+            .insert(qualified_name.clone(), generic_names.clone());
+        imported_records
+            .nominal_generics
+            .insert(qualified_name.clone(), generic_names);
+        if let Some(required) = records.record_required_fields.get(name) {
+            imported_records
+                .record_required_fields
+                .insert(qualified_name, required.clone());
+        }
+    }
+    for (trait_name, target_type, arguments) in &records.trait_implementation_details {
+        let qualified_trait = if source_types.contains(trait_name) {
+            format!("{alias}.{trait_name}")
+        } else {
+            trait_name.clone()
+        };
+        let qualified_target =
+            qualify_type_names(target_type, &source_types, alias, &BTreeSet::new());
+        let qualified_arguments = arguments
+            .iter()
+            .map(|argument| qualify_type_names(argument, &source_types, alias, &BTreeSet::new()))
+            .collect::<Vec<_>>();
+        imported_records.trait_implementations.insert(format!(
+            "{qualified_trait}|{qualified_target:?}|{qualified_arguments:?}"
+        ));
+    }
 }
 
 fn rename_method_bound_type(
@@ -419,6 +853,7 @@ fn collect_import_cycles(
 }
 
 #[must_use]
+#[allow(clippy::too_many_lines)]
 pub fn check_project(modules: &BTreeMap<String, Module>) -> ProjectCheckResult {
     let mut import_graph = BTreeMap::<String, Vec<(String, Span)>>::new();
     for (module_name, module) in modules {
@@ -438,10 +873,171 @@ pub fn check_project(modules: &BTreeMap<String, Module>) -> ProjectCheckResult {
         import_graph.insert(module_name.clone(), imports);
     }
 
+    let mut public_reexports = BTreeMap::<String, Vec<(String, String)>>::new();
+    for (module_name, module) in modules {
+        for item in &module.items {
+            let Item::Use(declaration) = item else {
+                continue;
+            };
+            if !declaration.is_public
+                || declaration.python_library.is_some()
+                || declaration.module_path.is_empty()
+            {
+                continue;
+            }
+            let target = declaration.module_path.join(".");
+            let alias = declaration
+                .alias
+                .clone()
+                .or_else(|| declaration.module_path.last().cloned())
+                .unwrap_or_default();
+            public_reexports
+                .entry(module_name.clone())
+                .or_default()
+                .push((target, alias));
+        }
+    }
+
     let mut exports = BTreeMap::<String, BTreeMap<String, FunctionInfo>>::new();
+    let mut record_exports = BTreeMap::<String, ImportedRecords>::new();
+    let mut local_type_names = BTreeMap::<String, BTreeSet<String>>::new();
     for (module_name, module) in modules {
         let mut indexer = Checker::new(module);
         indexer.index();
+        local_type_names.insert(module_name.clone(), indexer.types.clone());
+        let mut public_records = ImportedRecords::default();
+        for item in &module.items {
+            if let Item::Type(record) = item {
+                if record.is_public {
+                    public_records.types.insert(record.name.clone());
+                    if let Some(fields) = indexer.record_fields.get(&record.name) {
+                        public_records
+                            .record_fields
+                            .insert(record.name.clone(), fields.clone());
+                    }
+                    if let Some(generics) = indexer.record_generics.get(&record.name) {
+                        public_records
+                            .record_generics
+                            .insert(record.name.clone(), generics.clone());
+                    }
+                    if let Some(generics) = indexer.nominal_generics.get(&record.name) {
+                        public_records
+                            .nominal_generics
+                            .insert(record.name.clone(), generics.clone());
+                    }
+                    if let Some(required) = indexer.record_required_fields.get(&record.name) {
+                        public_records
+                            .record_required_fields
+                            .insert(record.name.clone(), required.clone());
+                    }
+                }
+            } else if let Item::Enum(enumeration) = item {
+                if enumeration.is_public {
+                    public_records.types.insert(enumeration.name.clone());
+                    if let Some(variants) = indexer.enum_variants.get(&enumeration.name) {
+                        public_records
+                            .enum_variants
+                            .insert(enumeration.name.clone(), variants.clone());
+                    }
+                    if let Some(payloads) = indexer.enum_payloads.get(&enumeration.name) {
+                        public_records
+                            .enum_payloads
+                            .insert(enumeration.name.clone(), payloads.clone());
+                    }
+                    if let Some(generics) = indexer.nominal_generics.get(&enumeration.name) {
+                        public_records
+                            .nominal_generics
+                            .insert(enumeration.name.clone(), generics.clone());
+                    }
+                }
+            } else if let Item::Trait(declaration) = item {
+                if declaration.is_public {
+                    public_records.types.insert(declaration.name.clone());
+                    if let Some(methods) = indexer.trait_methods.get(&declaration.name) {
+                        public_records
+                            .trait_methods
+                            .insert(declaration.name.clone(), methods.clone());
+                    }
+                    if let Some(generics) = indexer.trait_generics.get(&declaration.name) {
+                        public_records
+                            .trait_generics
+                            .insert(declaration.name.clone(), generics.clone());
+                        public_records
+                            .nominal_generics
+                            .insert(declaration.name.clone(), generics.clone());
+                    }
+                    if trait_object_safety_issue(declaration).is_none() {
+                        public_records
+                            .object_safe_traits
+                            .insert(declaration.name.clone());
+                    }
+                }
+            }
+        }
+        for item in &module.items {
+            let Item::Impl(implementation) = item else {
+                continue;
+            };
+            if !implementation.is_public {
+                continue;
+            }
+            let impl_generics = implementation
+                .generics
+                .iter()
+                .map(|parameter| parameter.name.clone())
+                .collect::<BTreeSet<_>>();
+            let previous_generics = indexer.generic_types.clone();
+            indexer.generic_types.extend(impl_generics.iter().cloned());
+            let target_type = indexer.ty(&implementation.target);
+            let trait_arguments = implementation
+                .trait_arguments
+                .iter()
+                .map(|argument| indexer.ty(argument))
+                .collect::<Vec<_>>();
+            indexer.generic_types = previous_generics;
+            let Type::Named(target_name, _) = &target_type else {
+                continue;
+            };
+            let qualified_target = target_type.clone();
+            let Type::Named(qualified_target_name, _) = &qualified_target else {
+                continue;
+            };
+            if let Some(methods) = indexer.impl_methods.get(target_name) {
+                for method in &implementation.methods {
+                    let Some(candidates) = methods.get(&method.name) else {
+                        continue;
+                    };
+                    for candidate in candidates
+                        .iter()
+                        .filter(|candidate| candidate.trait_name == implementation.trait_name)
+                    {
+                        let mut exported = candidate.clone();
+                        exported.target = qualified_target.clone();
+                        exported.impl_bounds = candidate.impl_bounds.clone();
+                        exported.trait_name.clone_from(&candidate.trait_name);
+                        exported.signature = candidate.signature.clone();
+                        public_records
+                            .impl_methods
+                            .entry(qualified_target_name.clone())
+                            .or_default()
+                            .entry(method.name.clone())
+                            .or_default()
+                            .push(exported);
+                    }
+                }
+            }
+            if let Some(trait_name) = &implementation.trait_name {
+                public_records
+                    .trait_implementations
+                    .insert(format!("{trait_name}|{target_type:?}|{trait_arguments:?}"));
+                public_records.trait_implementation_details.push((
+                    trait_name.clone(),
+                    target_type.clone(),
+                    trait_arguments.clone(),
+                ));
+            }
+        }
+        record_exports.insert(module_name.clone(), public_records);
         let mut public_functions = BTreeMap::new();
         for item in &module.items {
             match item {
@@ -477,6 +1073,7 @@ pub fn check_project(modules: &BTreeMap<String, Module>) -> ProjectCheckResult {
     for (module_name, module) in modules {
         let mut imported_functions = BTreeMap::new();
         let mut imported_aliases = BTreeSet::new();
+        let mut imported_records = ImportedRecords::default();
         let mut aliases = BTreeMap::<String, String>::new();
         for item in &module.items {
             let Item::Use(declaration) = item else {
@@ -499,20 +1096,73 @@ pub fn check_project(modules: &BTreeMap<String, Module>) -> ProjectCheckResult {
                 ));
                 continue;
             }
-            let Some(public_functions) = exports.get(&target) else {
+            if !modules.contains_key(&target) {
                 results.diagnostics.push(Diagnostic::error(
                     "E2140",
                     format!("imported module {target} was not provided to project checking"),
                     declaration.span,
                 ));
                 continue;
-            };
-            imported_aliases.insert(alias.clone());
-            for (name, info) in public_functions {
-                imported_functions.insert((alias.clone(), name.clone()), info.clone());
+            }
+            import_module_symbols(
+                &alias,
+                &target,
+                &exports,
+                &record_exports,
+                &local_type_names,
+                &mut imported_functions,
+                &mut imported_aliases,
+                &mut imported_records,
+            );
+            let mut reexport_frontier = vec![(
+                alias.clone(),
+                target.clone(),
+                BTreeSet::from([target.clone()]),
+            )];
+            let mut visited_reexports = BTreeSet::new();
+            while let Some((parent_alias, parent_target, ancestors)) = reexport_frontier.pop() {
+                let Some(reexports) = public_reexports.get(&parent_target) else {
+                    continue;
+                };
+                for (reexport_target, reexport_alias) in reexports {
+                    if !modules.contains_key(reexport_target) || ancestors.contains(reexport_target)
+                    {
+                        continue;
+                    }
+                    let nested_alias = format!("{parent_alias}.{reexport_alias}");
+                    if !visited_reexports.insert((nested_alias.clone(), reexport_target.clone())) {
+                        continue;
+                    }
+                    if imported_aliases.contains(&nested_alias) {
+                        results.diagnostics.push(Diagnostic::error(
+                            "E2141",
+                            format!("duplicate module import alias {nested_alias}"),
+                            declaration.span,
+                        ));
+                        continue;
+                    }
+                    import_module_symbols(
+                        &nested_alias,
+                        reexport_target,
+                        &exports,
+                        &record_exports,
+                        &local_type_names,
+                        &mut imported_functions,
+                        &mut imported_aliases,
+                        &mut imported_records,
+                    );
+                    let mut next_ancestors = ancestors.clone();
+                    next_ancestors.insert(reexport_target.clone());
+                    reexport_frontier.push((nested_alias, reexport_target.clone(), next_ancestors));
+                }
             }
         }
-        let checker = Checker::new_with_imports(module, imported_functions, imported_aliases);
+        let checker = Checker::new_with_imported_records(
+            module,
+            imported_functions,
+            imported_aliases,
+            imported_records,
+        );
         results.modules.insert(module_name.clone(), checker.run());
     }
     results
@@ -535,8 +1185,10 @@ struct Checker<'a> {
     trait_generics: BTreeMap<String, Vec<String>>,
     trait_implementations: BTreeSet<String>,
     impl_methods: BTreeMap<String, BTreeMap<String, Vec<ImplMethodInfo>>>,
+    object_safe_traits: BTreeSet<String>,
     generic_types: BTreeSet<String>,
     active_generic_bounds: BTreeMap<String, BTreeSet<String>>,
+    active_generic_traits: BTreeMap<String, Vec<ResolvedTraitBound>>,
     scopes: Vec<BTreeMap<String, Binding>>,
     active_uses: BTreeSet<String>,
     unsafe_depth: usize,
@@ -558,25 +1210,41 @@ impl<'a> Checker<'a> {
         imported_functions: BTreeMap<(String, String), FunctionInfo>,
         imported_aliases: BTreeSet<String>,
     ) -> Self {
+        Self::new_with_imported_records(
+            module,
+            imported_functions,
+            imported_aliases,
+            ImportedRecords::default(),
+        )
+    }
+
+    fn new_with_imported_records(
+        module: &'a Module,
+        imported_functions: BTreeMap<(String, String), FunctionInfo>,
+        imported_aliases: BTreeSet<String>,
+        imported_records: ImportedRecords,
+    ) -> Self {
         Self {
             module,
             diagnostics: vec![],
             functions: BTreeMap::new(),
             imported_functions,
             imported_aliases,
-            types: BTreeSet::new(),
-            enum_variants: BTreeMap::new(),
-            enum_payloads: BTreeMap::new(),
-            record_fields: BTreeMap::new(),
-            record_generics: BTreeMap::new(),
-            nominal_generics: BTreeMap::new(),
-            record_required_fields: BTreeMap::new(),
-            trait_methods: BTreeMap::new(),
-            trait_generics: BTreeMap::new(),
-            trait_implementations: BTreeSet::new(),
-            impl_methods: BTreeMap::new(),
+            types: imported_records.types,
+            enum_variants: imported_records.enum_variants,
+            enum_payloads: imported_records.enum_payloads,
+            record_fields: imported_records.record_fields,
+            record_generics: imported_records.record_generics,
+            nominal_generics: imported_records.nominal_generics,
+            record_required_fields: imported_records.record_required_fields,
+            trait_methods: imported_records.trait_methods,
+            trait_generics: imported_records.trait_generics,
+            trait_implementations: imported_records.trait_implementations,
+            impl_methods: imported_records.impl_methods,
+            object_safe_traits: imported_records.object_safe_traits,
             generic_types: BTreeSet::new(),
             active_generic_bounds: BTreeMap::new(),
+            active_generic_traits: BTreeMap::new(),
             scopes: vec![],
             active_uses: BTreeSet::new(),
             unsafe_depth: 0,
@@ -823,11 +1491,13 @@ impl<'a> Checker<'a> {
         }
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn register_impl_method(
         &mut self,
         target: &Type,
         implementation_generics: &[ast::GenericParameter],
         trait_name: Option<String>,
+        trait_arguments: Vec<Type>,
         method_name: &str,
         signature: MethodSignature,
         span: Span,
@@ -864,6 +1534,7 @@ impl<'a> Checker<'a> {
                 .map(|parameter| (parameter.name.clone(), parameter.bounds.clone()))
                 .collect(),
             trait_name,
+            trait_arguments,
             signature,
         });
     }
@@ -1371,6 +2042,7 @@ impl<'a> Checker<'a> {
                             &target_type,
                             &implementation.generics,
                             None,
+                            Vec::new(),
                             &method.name,
                             signature,
                             method.span,
@@ -1483,6 +2155,7 @@ impl<'a> Checker<'a> {
                             &target_type,
                             &implementation.generics,
                             Some(trait_name.clone()),
+                            trait_argument_types.clone(),
                             &method_name,
                             signature,
                             implementation.span,
@@ -1568,28 +2241,32 @@ impl<'a> Checker<'a> {
             .map(|parameter| parameter.name.clone())
             .collect::<BTreeSet<_>>();
         let previous_generic_bounds = self.active_generic_bounds.clone();
+        let previous_generic_traits = self.active_generic_traits.clone();
         let previous_generic_types = self.generic_types.clone();
         self.generic_types
             .extend(generic_parameters.iter().cloned());
         // Method-level generic bounds extend the enclosing implementation bounds.
         for parameter in &f.generics {
-            let resolved_bounds = parameter
+            let resolved_trait_bounds = parameter
                 .bounds
                 .iter()
-                .map(|bound| {
-                    format!(
-                        "{}|{:?}",
-                        bound.name,
-                        bound
-                            .arguments
-                            .iter()
-                            .map(|arg| self.ty(arg))
-                            .collect::<Vec<_>>()
-                    )
+                .map(|bound| ResolvedTraitBound {
+                    name: bound.name.clone(),
+                    arguments: bound
+                        .arguments
+                        .iter()
+                        .map(|argument| self.ty(argument))
+                        .collect(),
                 })
+                .collect::<Vec<_>>();
+            let resolved_bounds = resolved_trait_bounds
+                .iter()
+                .map(|bound| format!("{}|{:?}", bound.name, bound.arguments))
                 .collect();
             self.active_generic_bounds
                 .insert(parameter.name.clone(), resolved_bounds);
+            self.active_generic_traits
+                .insert(parameter.name.clone(), resolved_trait_bounds);
         }
         self.scopes.push(BTreeMap::new());
         self.active_uses = f.uses.iter().cloned().collect();
@@ -1641,6 +2318,7 @@ impl<'a> Checker<'a> {
             self.generic_types.remove(parameter);
         }
         self.active_generic_bounds = previous_generic_bounds;
+        self.active_generic_traits = previous_generic_traits;
         self.generic_types = previous_generic_types;
     }
     fn block(&mut self, b: &ast::Block) -> Type {
@@ -1662,7 +2340,9 @@ impl<'a> Checker<'a> {
                     let t = if let Some(annotation) = annotation {
                         let expected = self.ty(annotation);
                         let got = self.expr_with_expected(value, &expected, &BTreeSet::new());
-                        self.expect(&expected, &got, value.span());
+                        if !expression_has_no_fallthrough(value) {
+                            self.expect(&expected, &got, value.span());
+                        }
                         expected
                     } else {
                         self.expr(value)
@@ -1735,7 +2415,9 @@ impl<'a> Checker<'a> {
                                     *span,
                                 );
                             }
-                            self.expect(&b.ty, &rhs, value.span());
+                            if !expression_has_no_fallthrough(value) {
+                                self.expect(&b.ty, &rhs, value.span());
+                            }
                         } else {
                             self.err("E2003", format!("unknown binding {n}"), target.span());
                         }
@@ -2128,6 +2810,106 @@ impl<'a> Checker<'a> {
     }
 
     #[allow(clippy::many_single_char_names, clippy::too_many_lines)]
+    fn qualified_expression_path(expression: &Expr) -> Option<String> {
+        match expression {
+            Expr::Name { value, .. } => Some(value.clone()),
+            Expr::Member { base, name, .. } => Some(format!(
+                "{}.{}",
+                Self::qualified_expression_path(base)?,
+                name
+            )),
+            _ => None,
+        }
+    }
+
+    fn module_path_prefix(&self, expression: &Expr) -> Option<(String, String)> {
+        let path = Self::qualified_expression_path(expression)?;
+        let segments = path.split('.').collect::<Vec<_>>();
+        for prefix_len in (1..=segments.len()).rev() {
+            let prefix = segments[..prefix_len].join(".");
+            if self.imported_aliases.contains(&prefix) && self.lookup(&prefix).is_none() {
+                return Some((prefix, segments[prefix_len..].join(".")));
+            }
+        }
+        None
+    }
+
+    fn resolve_generic_trait_method(
+        &mut self,
+        parameter_name: &str,
+        method_name: &str,
+        span: Span,
+    ) -> Option<MethodSignature> {
+        let bounds = self.active_generic_traits.get(parameter_name)?.clone();
+        let mut matches = Vec::new();
+        for bound in bounds {
+            let Some(signature) = self
+                .trait_methods
+                .get(&bound.name)
+                .and_then(|methods| methods.get(method_name))
+                .cloned()
+            else {
+                continue;
+            };
+            let generic_names = self
+                .trait_generics
+                .get(&bound.name)
+                .cloned()
+                .unwrap_or_default();
+            let mut substitutions = generic_names
+                .into_iter()
+                .zip(bound.arguments)
+                .collect::<BTreeMap<_, _>>();
+            substitutions.insert(
+                "Self".to_owned(),
+                Type::Named(parameter_name.to_owned(), Vec::new()),
+            );
+            let ty = Self::substitute_type(&signature.ty, &substitutions);
+            let Type::Function {
+                parameters,
+                inout_parameters,
+                result,
+                uses,
+                unsafe_call,
+                generic_parameters,
+                generic_bounds,
+            } = ty
+            else {
+                continue;
+            };
+            if parameters.is_empty() {
+                continue;
+            }
+            matches.push(MethodSignature {
+                ty: Type::Function {
+                    parameters: parameters.into_iter().skip(1).collect(),
+                    inout_parameters: inout_parameters.iter().skip(1).copied().collect(),
+                    result,
+                    uses,
+                    unsafe_call,
+                    generic_parameters,
+                    generic_bounds,
+                },
+                inout_parameters: inout_parameters.into_iter().skip(1).collect(),
+            });
+        }
+        match matches.len() {
+            0 => None,
+            1 => matches.pop(),
+            _ => {
+                self.err(
+                    "E2136",
+                    format!(
+                        "method {method_name} is ambiguous for generic parameter {parameter_name}"
+                    ),
+                    span,
+                );
+                None
+            }
+        }
+    }
+
+    #[allow(clippy::too_many_lines)]
     fn member_type(
         &mut self,
         base_type: Type,
@@ -2153,6 +2935,10 @@ impl<'a> Checker<'a> {
                         self.resolve_impl_method(&receiver_type, name, span)
                     {
                         (signature.ty, Some(signature.inout_parameters))
+                    } else if let Some(signature) =
+                        self.resolve_generic_trait_method(type_name, name, span)
+                    {
+                        (signature.ty, Some(signature.inout_parameters))
                     } else {
                         self.err(
                             "E2091",
@@ -2162,6 +2948,10 @@ impl<'a> Checker<'a> {
                         (Type::Error, None)
                     }
                 } else if let Some(signature) = self.resolve_impl_method(&receiver_type, name, span)
+                {
+                    (signature.ty, Some(signature.inout_parameters))
+                } else if let Some(signature) =
+                    self.resolve_generic_trait_method(type_name, name, span)
                 {
                     (signature.ty, Some(signature.inout_parameters))
                 } else {
@@ -2352,21 +3142,25 @@ impl<'a> Checker<'a> {
                     ..
                 } = callee.as_ref()
                 {
-                    if let Expr::Name {
-                        value: enum_name, ..
-                    } = base.as_ref()
-                    {
-                        if let Some(variants) = self.enum_payloads.get(enum_name).cloned() {
+                    let enum_name = match base.as_ref() {
+                        Expr::Name { value, .. } => Some(value.clone()),
+                        _ => self
+                            .module_path_prefix(base)
+                            .filter(|(_, suffix)| !suffix.is_empty())
+                            .map(|(module_alias, suffix)| format!("{module_alias}.{suffix}")),
+                    };
+                    if let Some(enum_name) = enum_name {
+                        if let Some(variants) = self.enum_payloads.get(&enum_name).cloned() {
                             if let Some(payload) = variants.get(variant_name) {
                                 let inferred = self.check_enum_constructor(
-                                    enum_name,
+                                    &enum_name,
                                     variant_name,
                                     payload,
                                     arguments,
                                     *span,
                                     expected_call_result.as_ref(),
                                 );
-                                return Type::Named(enum_name.clone(), inferred);
+                                return Type::Named(enum_name, inferred);
                             }
                             self.err(
                                 "E2111",
@@ -2378,32 +3172,67 @@ impl<'a> Checker<'a> {
                     }
                 }
                 let c = if let Expr::Member { base, name, .. } = callee.as_ref() {
-                    if let Expr::Name { value: alias, .. } = base.as_ref() {
-                        if self.lookup(alias).is_none() && self.imported_aliases.contains(alias) {
-                            if let Some(info) =
-                                self.imported_functions.get(&(alias.clone(), name.clone()))
+                    if let Some((module_alias, suffix)) = self.module_path_prefix(base) {
+                        if suffix.is_empty() {
+                            if let Some(info) = self
+                                .imported_functions
+                                .get(&(module_alias.clone(), name.clone()))
                             {
                                 info.ty.clone()
                             } else {
-                                self.err(
-                                    "E2142",
-                                    format!("module alias {alias} has no public function {name}"),
-                                    *span,
-                                );
-                                Type::Error
-                            }
-                        } else if self.types.contains(alias) {
-                            self.resolve_static_method(alias, name, *span).map_or_else(
-                                || {
+                                let qualified_name = format!("{module_alias}.{name}");
+                                if self.record_fields.contains_key(&qualified_name) {
+                                    Type::Named(qualified_name, Vec::new())
+                                } else {
                                     self.err(
-                                        "E2135",
-                                        format!("type {alias} has no static method {name}"),
+                                        "E2142",
+                                        format!(
+                                            "module alias {module_alias} has no public function or record {name}"
+                                        ),
                                         *span,
                                     );
                                     Type::Error
-                                },
-                                |signature| signature.ty,
-                            )
+                                }
+                            }
+                        } else {
+                            let type_name = format!("{module_alias}.{suffix}");
+                            if self.types.contains(&type_name) {
+                                self.resolve_static_method(&type_name, name, *span)
+                                    .map_or_else(
+                                        || {
+                                            self.err(
+                                                "E2135",
+                                                format!(
+                                                    "type {type_name} has no static method {name}"
+                                                ),
+                                                *span,
+                                            );
+                                            Type::Error
+                                        },
+                                        |signature| signature.ty,
+                                    )
+                            } else {
+                                let receiver_type = self.expr(base);
+                                self.member_type(receiver_type, name, *span).0
+                            }
+                        }
+                    } else if let Expr::Name {
+                        value: type_name, ..
+                    } = base.as_ref()
+                    {
+                        if self.types.contains(type_name) {
+                            self.resolve_static_method(type_name, name, *span)
+                                .map_or_else(
+                                    || {
+                                        self.err(
+                                            "E2135",
+                                            format!("type {type_name} has no static method {name}"),
+                                            *span,
+                                        );
+                                        Type::Error
+                                    },
+                                    |signature| signature.ty,
+                                )
                         } else {
                             let receiver_type = self.expr(base);
                             self.member_type(receiver_type, name, *span).0
@@ -2415,7 +3244,15 @@ impl<'a> Checker<'a> {
                 } else {
                     self.expr(callee)
                 };
-                if let Expr::Name { value: n, .. } = callee.as_ref() {
+                let constructor_name = match callee.as_ref() {
+                    Expr::Name { value, .. } => Some(value.clone()),
+                    Expr::Member { base, name, .. } => self
+                        .module_path_prefix(base)
+                        .filter(|(_, suffix)| suffix.is_empty())
+                        .map(|(module_alias, _)| format!("{module_alias}.{name}")),
+                    _ => None,
+                };
+                if let Some(n) = constructor_name.as_deref() {
                     if let Some(fields) = self.record_fields.get(n).cloned() {
                         let generic_names =
                             self.record_generics.get(n).cloned().unwrap_or_default();
@@ -2505,7 +3342,7 @@ impl<'a> Checker<'a> {
                             .iter()
                             .map(|name| substitutions.get(name).cloned().unwrap_or(Type::Error))
                             .collect();
-                        return Type::Named(n.clone(), type_arguments);
+                        return Type::Named(n.to_owned(), type_arguments);
                     }
                     if let Some(f) = self.functions.get(n).cloned() {
                         for (index, (argument, expected_inout)) in
@@ -3129,6 +3966,7 @@ impl<'a> Checker<'a> {
         }
     }
 
+    #[allow(clippy::too_many_lines)]
     fn ty(&mut self, t: &TypeSyntax) -> Type {
         let base = match &t.kind {
             TypeKind::Named { name, arguments } => {
@@ -3185,13 +4023,27 @@ impl<'a> Checker<'a> {
             }
             TypeKind::Tuple(items) => Type::Tuple(items.iter().map(|item| self.ty(item)).collect()),
             TypeKind::DynamicTrait { name } => {
-                let object_safety = self.module.items.iter().find_map(|item| {
-                    if let Item::Trait(declaration) = item {
-                        (declaration.name == *name).then(|| trait_object_safety_issue(declaration))
-                    } else {
+                let local_trait = self.module.items.iter().any(
+                    |item| matches!(item, Item::Trait(declaration) if declaration.name == *name),
+                );
+                let object_safety = if local_trait {
+                    self.module.items.iter().find_map(|item| {
+                        if let Item::Trait(declaration) = item {
+                            (declaration.name == *name)
+                                .then(|| trait_object_safety_issue(declaration))
+                        } else {
+                            None
+                        }
+                    })
+                } else if self.trait_methods.contains_key(name) {
+                    Some(if self.object_safe_traits.contains(name) {
                         None
-                    }
-                });
+                    } else {
+                        Some("the imported trait is not object-safe".to_owned())
+                    })
+                } else {
+                    None
+                };
                 match object_safety {
                     None => self.err("E2071", format!("unknown trait {name}"), t.span),
                     Some(Some(reason)) => self.err(
@@ -3527,12 +4379,7 @@ impl<'a> Checker<'a> {
         }
     }
     fn expect(&mut self, e: &Type, a: &Type, s: Span) {
-        if e == a
-            || *e == Type::Error
-            || *a == Type::Error
-            || (matches!(e, Type::Optional(_)) && *a == Type::None)
-            || (matches!(e, Type::Float) && matches!(a, Type::Int))
-        {
+        if type_compatible(e, a) {
             return;
         }
         if let (
@@ -3558,28 +4405,32 @@ impl<'a> Checker<'a> {
         {
             let generic_set = generic_parameters.iter().cloned().collect::<BTreeSet<_>>();
             let mut substitutions = BTreeMap::new();
-            let compatible =
-                expected_parameters.len() == actual_parameters.len()
-                    && expected_inout_parameters == actual_inout_parameters
-                    && actual_uses.is_subset(expected_uses)
-                    && (!actual_unsafe_call || *expected_unsafe_call)
-                    && actual_parameters.iter().zip(expected_parameters).all(
-                        |(actual, expected)| {
-                            infer_generic_types(actual, expected, &generic_set, &mut substitutions)
-                        },
-                    )
-                    && infer_generic_types(
-                        actual_result,
-                        expected_result,
-                        &generic_set,
-                        &mut substitutions,
-                    )
-                    && actual_parameters.iter().zip(expected_parameters).all(
-                        |(actual, expected)| {
-                            Self::substitute_type(actual, &substitutions) == *expected
-                        },
-                    )
-                    && Self::substitute_type(actual_result, &substitutions) == **expected_result;
+            let compatible = expected_parameters.len() == actual_parameters.len()
+                && expected_inout_parameters == actual_inout_parameters
+                && actual_uses.is_subset(expected_uses)
+                && (!actual_unsafe_call || *expected_unsafe_call)
+                && actual_parameters
+                    .iter()
+                    .zip(expected_parameters)
+                    .all(|(actual, expected)| {
+                        infer_generic_types(actual, expected, &generic_set, &mut substitutions)
+                    })
+                && infer_generic_types(
+                    actual_result,
+                    expected_result,
+                    &generic_set,
+                    &mut substitutions,
+                )
+                && actual_parameters
+                    .iter()
+                    .zip(expected_parameters)
+                    .all(|(actual, expected)| {
+                        type_compatible(&Self::substitute_type(actual, &substitutions), expected)
+                    })
+                && type_compatible(
+                    expected_result,
+                    &Self::substitute_type(actual_result, &substitutions),
+                );
             if compatible {
                 self.check_generic_requirements(generic_bounds, &substitutions, s);
                 return;
@@ -3595,6 +4446,96 @@ impl<'a> Checker<'a> {
         if !self.suppress_diagnostics {
             self.diagnostics.push(Diagnostic::error(c, m, s));
         }
+    }
+}
+
+/// Checks assignment compatibility at the current expression boundary.
+fn type_compatible(expected: &Type, actual: &Type) -> bool {
+    expected == actual
+        || *expected == Type::Error
+        || *actual == Type::Error
+        || (matches!(expected, Type::Optional(_)) && *actual == Type::None)
+        || (matches!(expected, Type::Float) && matches!(actual, Type::Int))
+        || nested_type_compatible(expected, actual)
+}
+
+/// Checks nested type compatibility without introducing implicit conversions
+/// inside invariant containers or user-defined generic types.
+fn nested_type_compatible(expected: &Type, actual: &Type) -> bool {
+    if expected == actual || *expected == Type::Error || *actual == Type::Error {
+        return true;
+    }
+
+    match (expected, actual) {
+        (Type::List(expected_item), Type::List(actual_item))
+        | (Type::Optional(expected_item), Type::Optional(actual_item))
+        | (Type::Fallible(expected_item), Type::Fallible(actual_item)) => {
+            nested_type_compatible(expected_item, actual_item)
+        }
+        (Type::Map(expected_key, expected_value), Type::Map(actual_key, actual_value)) => {
+            nested_type_compatible(expected_key, actual_key)
+                && nested_type_compatible(expected_value, actual_value)
+        }
+        (Type::Tuple(expected_items), Type::Tuple(actual_items)) => {
+            expected_items.len() == actual_items.len()
+                && expected_items
+                    .iter()
+                    .zip(actual_items)
+                    .all(|(expected, actual)| nested_type_compatible(expected, actual))
+        }
+        (Type::Named(expected_name, expected_args), Type::Named(actual_name, actual_args)) => {
+            expected_name == actual_name && expected_args == actual_args
+        }
+        (
+            Type::Function {
+                parameters: expected_parameters,
+                inout_parameters: expected_inout,
+                result: expected_result,
+                uses: expected_uses,
+                unsafe_call: expected_unsafe,
+                generic_parameters: expected_generics,
+                ..
+            },
+            Type::Function {
+                parameters: actual_parameters,
+                inout_parameters: actual_inout,
+                result: actual_result,
+                uses: actual_uses,
+                unsafe_call: actual_unsafe,
+                generic_parameters: actual_generics,
+                ..
+            },
+        ) => {
+            if expected_parameters.len() != actual_parameters.len()
+                || expected_inout != actual_inout
+                || !actual_uses.is_subset(expected_uses)
+                || (*actual_unsafe && !*expected_unsafe)
+                || expected_generics.len() != actual_generics.len()
+            {
+                return false;
+            }
+
+            let substitutions = actual_generics
+                .iter()
+                .zip(expected_generics)
+                .map(|(actual, expected)| {
+                    (actual.clone(), Type::Named(expected.clone(), Vec::new()))
+                })
+                .collect::<BTreeMap<_, _>>();
+            actual_parameters
+                .iter()
+                .zip(expected_parameters)
+                .all(|(actual, expected)| {
+                    let actual = Checker::substitute_type(actual, &substitutions);
+                    nested_type_compatible(&actual, expected)
+                })
+                && nested_type_compatible(
+                    expected_result,
+                    &Checker::substitute_type(actual_result, &substitutions),
+                )
+        }
+        (Type::DynamicTrait(expected), Type::DynamicTrait(actual)) => expected == actual,
+        _ => false,
     }
 }
 
@@ -3652,18 +4593,20 @@ fn infer_generic_types(
         }
         Type::Function {
             parameters: expected_parameters,
-            uses: expected_uses,
+            inout_parameters: expected_inout,
+            result: expected_result,
             ..
         } => {
             if let Type::Function {
                 parameters: actual_parameters,
-                uses: actual_uses,
+                inout_parameters: actual_inout,
+                result: actual_result,
                 generic_parameters: actual_generics,
                 ..
             } = actual
             {
                 if expected_parameters.len() != actual_parameters.len()
-                    || !actual_uses.is_subset(expected_uses)
+                    || expected_inout != actual_inout
                 {
                     return false;
                 }
@@ -3674,6 +4617,12 @@ fn infer_generic_types(
                         .all(|(expected, actual)| {
                             infer_generic_types(expected, actual, generic_parameters, substitutions)
                         })
+                        && infer_generic_types(
+                            expected_result,
+                            actual_result,
+                            generic_parameters,
+                            substitutions,
+                        )
                 } else {
                     // A polymorphic callback can be instantiated after the
                     // enclosing function's other arguments determine its types.
@@ -3873,7 +4822,12 @@ fn statement_returns_without_fallthrough(statement: &Statement) -> bool {
     match statement {
         Statement::Return { .. } | Statement::Fail { .. } => true,
         Statement::Scope { body, .. } => block_has_no_fallthrough(body),
-        Statement::Expression { value, .. } => expression_has_no_fallthrough(value),
+        Statement::Let { value, .. } | Statement::Expression { value, .. } => {
+            expression_has_no_fallthrough(value)
+        }
+        Statement::Assignment { target, value, .. } => {
+            expression_has_no_fallthrough(target) || expression_has_no_fallthrough(value)
+        }
         _ => false,
     }
 }
@@ -4332,6 +5286,29 @@ mod tests {
             "fn empty<T>() -> List<T> { [] }\nfn main() -> List<Int> { let values: List<Int> = empty()\n values }",
         );
         assert!(!r.has_errors(), "{:?}", r.diagnostics);
+    }
+
+    #[test]
+    fn generic_callback_lambda_infers_empty_collection_from_expected_result() {
+        let result = run(
+            "fn invoke<T>(callback: fn() -> List<T>) -> List<T> { callback() }\nfn main() -> List<Int> { invoke(() => []) }",
+        );
+        assert!(!result.has_errors(), "{:?}", result.diagnostics);
+    }
+
+    #[test]
+    fn generic_callback_lambda_rejects_wrong_collection_element_type() {
+        let result = run(
+            "fn invoke<T>(callback: fn() -> List<T>) -> List<T> { callback() }\nfn main() -> List<Int> { invoke(() => [\"wrong\"]) }",
+        );
+        assert!(
+            result
+                .diagnostics
+                .iter()
+                .any(|diagnostic| diagnostic.code == "E2011" || diagnostic.code == "E2072"),
+            "{:?}",
+            result.diagnostics
+        );
     }
 
     #[test]
@@ -6665,6 +7642,159 @@ mod tests {
     }
 
     #[test]
+    fn project_resolves_public_imported_record_types_and_fields() {
+        let mut modules = BTreeMap::new();
+        modules.insert(
+            "models".into(),
+            project_module("pub type Point { x: Int }\npub fn make() -> Point { Point(x: 1) }"),
+        );
+        modules.insert(
+            "app".into(),
+            project_module("use models as m\npub fn read() -> Int { let point: m.Point = m.Point(x: 1)\n point.x }"),
+        );
+        let result = check_project(&modules);
+        assert!(
+            !result.modules["app"].has_errors(),
+            "{:?}",
+            result.modules["app"].diagnostics
+        );
+    }
+
+    #[test]
+    fn project_resolves_public_imported_generic_record_types() {
+        let mut modules = BTreeMap::new();
+        modules.insert(
+            "models".into(),
+            project_module(
+                "pub type Box<T> { value: T }\npub fn make() -> Box<Int> { Box(value: 42) }",
+            ),
+        );
+        modules.insert(
+            "app".into(),
+            project_module("use models as m\npub fn read() -> Int { let value: m.Box<Int> = m.Box(value: 42)\n value.value }"),
+        );
+        let result = check_project(&modules);
+        assert!(
+            !result.modules["app"].has_errors(),
+            "{:?}",
+            result.modules["app"].diagnostics
+        );
+    }
+
+    #[test]
+    fn project_resolves_public_imported_generic_enum_payloads_and_exhaustiveness() {
+        let mut modules = BTreeMap::new();
+        modules.insert(
+            "models".into(),
+            project_module(
+                "pub enum Maybe<T> { Some(T), None }\npub fn get() -> Maybe<Int> { Maybe.Some(7) }",
+            ),
+        );
+        modules.insert(
+            "app".into(),
+            project_module(
+                "use models as m\npub fn read() -> Int { let value: m.Maybe<Int> = m.Maybe.Some(8)\n match value { Some(item) => item, None => 0 } }",
+            ),
+        );
+        let result = check_project(&modules);
+        assert!(
+            !result.modules["app"].has_errors(),
+            "{:?}",
+            result.modules["app"].diagnostics
+        );
+    }
+
+    #[test]
+    fn project_resolves_public_imported_inherent_methods() {
+        let mut modules = BTreeMap::new();
+        modules.insert(
+            "models".into(),
+            project_module(
+                "pub type Point { x: Int }\npub impl Point { fn doubled(self: Self) -> Int { self.x * 2 } fn origin() -> Point { Point(x: 0) } }",
+            ),
+        );
+        modules.insert(
+            "app".into(),
+            project_module(
+                "use models as m\npub fn read() -> Int { let point: m.Point = m.Point(x: 4)\n point.doubled() + m.Point.origin().x }",
+            ),
+        );
+        let result = check_project(&modules);
+        assert!(
+            !result.modules["app"].has_errors(),
+            "{:?}",
+            result.modules["app"].diagnostics
+        );
+    }
+
+    #[test]
+    fn project_resolves_public_imported_trait_methods_and_generic_bounds() {
+        let mut modules = BTreeMap::new();
+        modules.insert(
+            "models".into(),
+            project_module(
+                "pub type Point { x: Int }\npub trait Value { fn value(self: Self) -> Int }\npub impl Value for Point { fn value(self: Self) -> Int { self.x } }\npub fn make() -> Point { Point(x: 3) }",
+            ),
+        );
+        modules.insert(
+            "app".into(),
+            project_module(
+                "use models as m\npub fn read<T: m.Value>(item: T) -> Int { item.value() }\npub fn read_object(item: dyn m.Value) -> Int { item.value() }\npub fn main() -> Int { read(m.make()) }",
+            ),
+        );
+        let result = check_project(&modules);
+        assert!(
+            !result.modules["app"].has_errors(),
+            "{:?}",
+            result.modules["app"].diagnostics
+        );
+    }
+
+    #[test]
+    fn project_resolves_public_reexported_modules_with_types_methods_and_functions() {
+        let mut modules = BTreeMap::new();
+        modules.insert(
+            "models".into(),
+            project_module(
+                "pub type Point { x: Int }\npub impl Point { fn doubled(self: Self) -> Int { self.x * 2 } }\npub fn make() -> Point { Point(x: 5) }",
+            ),
+        );
+        modules.insert("facade".into(), project_module("pub use models as models"));
+        modules.insert("facade2".into(), project_module("pub use facade as api"));
+        modules.insert(
+            "app".into(),
+            project_module(
+                "use facade2 as f\npub fn read() -> Int { let point: f.api.models.Point = f.api.models.Point(x: 7)\n point.doubled() + f.api.models.make().x }",
+            ),
+        );
+        let result = check_project(&modules);
+        assert!(
+            !result.modules["app"].has_errors(),
+            "{:?}",
+            result.modules["app"].diagnostics
+        );
+    }
+
+    #[test]
+    fn project_does_not_expose_private_imported_record_fields() {
+        let mut modules = BTreeMap::new();
+        modules.insert(
+            "models".into(),
+            project_module("type Hidden { x: Int }\npub fn make() -> Hidden { Hidden(x: 1) }"),
+        );
+        modules.insert(
+            "app".into(),
+            project_module("use models as m\nfn read() -> Int { m.make().x }"),
+        );
+        let result = check_project(&modules);
+        assert!(
+            result.modules["app"].has_errors(),
+            "{:?}",
+            result.modules["app"].diagnostics
+        );
+    }
+
+    #[test]
     fn project_resolves_imported_generic_functions_and_values() {
         let mut modules = BTreeMap::new();
         modules.insert(
@@ -6738,6 +7868,55 @@ mod tests {
     }
 
     #[test]
+    fn project_effects_from_imported_public_functions_flow_into_private_helpers() {
+        let mut modules = BTreeMap::new();
+        modules.insert(
+            "network".into(),
+            project_module("pub fn fetch() -> Int uses net { 1 }"),
+        );
+        modules.insert(
+            "app".into(),
+            project_module(
+                "use network\nfn helper() -> Int { network.fetch() }\npub fn main() -> Int uses net { helper() }",
+            ),
+        );
+        let result = check_project(&modules);
+        assert!(
+            !result.modules["app"].has_errors(),
+            "{:?}",
+            result.modules["app"].diagnostics
+        );
+        assert!(matches!(
+            result.modules["app"].function_types.get("helper"),
+            Some(Type::Function { uses, .. }) if uses.contains("net")
+        ));
+    }
+
+    #[test]
+    fn project_effects_from_imported_public_functions_are_required_by_public_callers() {
+        let mut modules = BTreeMap::new();
+        modules.insert(
+            "network".into(),
+            project_module("pub fn fetch() -> Int uses net { 1 }"),
+        );
+        modules.insert(
+            "app".into(),
+            project_module(
+                "use network\nfn helper() -> Int { network.fetch() }\npub fn main() -> Int { helper() }",
+            ),
+        );
+        let result = check_project(&modules);
+        assert!(
+            result.modules["app"]
+                .diagnostics
+                .iter()
+                .any(|diagnostic| diagnostic.code == "E2051" || diagnostic.code == "E2050"),
+            "{:?}",
+            result.modules["app"].diagnostics
+        );
+    }
+
+    #[test]
     fn semantic_checker_survives_deterministic_generated_program_corpus() {
         for i in 0..500 {
             let source = match i % 5 {
@@ -6760,5 +7939,126 @@ mod tests {
             let parsed = parse(&source);
             let _ = check(&parsed.module);
         }
+    }
+
+    #[test]
+    fn let_initializer_with_terminating_branches_satisfies_return_flow() {
+        let result = run(
+            "fn choose(flag: Bool) -> Int { let value = if flag { return 1 } else { return 2 } }",
+        );
+        assert!(!result.has_errors(), "{:?}", result.diagnostics);
+    }
+
+    #[test]
+    fn annotated_let_with_terminating_branches_satisfies_return_flow() {
+        let result = run(
+            "fn choose(flag: Bool) -> Int { let value: Int = if flag { return 1 } else { return 2 } }",
+        );
+        assert!(!result.has_errors(), "{:?}", result.diagnostics);
+    }
+
+    #[test]
+    fn assignment_with_terminating_branches_satisfies_return_flow() {
+        let result = run(
+            "fn choose(flag: Bool) -> Int { var value = 0\n value = if flag { return 1 } else { return 2 } }",
+        );
+        assert!(!result.has_errors(), "{:?}", result.diagnostics);
+    }
+
+    #[test]
+    fn let_initializer_with_fallthrough_branch_does_not_satisfy_return_flow() {
+        let result =
+            run("fn choose(flag: Bool) -> Int { let value = if flag { return 1 } else { 2 } }");
+        assert!(
+            result
+                .diagnostics
+                .iter()
+                .any(|diagnostic| diagnostic.code == "E2011"),
+            "{:?}",
+            result.diagnostics
+        );
+    }
+
+    #[test]
+    fn function_effect_subtyping_is_contravariant_in_callback_parameters() {
+        let result = run(
+            "fn accepts_net(callback: fn() -> Int uses net) -> Int uses net { callback() }\nfn main() -> Int uses net { let apply: fn(fn() -> Int) -> Int uses net = accepts_net\n apply(() => 1) }",
+        );
+        assert!(!result.has_errors(), "{:?}", result.diagnostics);
+    }
+
+    #[test]
+    fn function_effect_subtyping_rejects_narrower_callback_parameter_types() {
+        let result = run(
+            "fn network() -> Int uses net { 1 }\nfn accepts_safe(callback: fn() -> Int) -> Int uses net { network() + callback() }\nfn main() -> Int uses net { let apply: fn(fn() -> Int uses net) -> Int uses net = accepts_safe\n apply(network) }",
+        );
+        assert!(
+            result
+                .diagnostics
+                .iter()
+                .any(|diagnostic| diagnostic.code == "E2011"),
+            "{:?}",
+            result.diagnostics
+        );
+    }
+
+    #[test]
+    fn nested_function_effect_subtyping_accepts_safer_functions_in_lists() {
+        let result = run(
+            "fn safe() -> Int { 1 }\nfn produce() -> List<fn() -> Int> { [safe] }\nfn consume() -> List<fn() -> Int uses net> { produce() }",
+        );
+        assert!(!result.has_errors(), "{:?}", result.diagnostics);
+    }
+
+    #[test]
+    fn nested_function_effect_subtyping_accepts_safer_functions_in_maps() {
+        let result = run(
+            "fn safe() -> Int { 1 }\nfn produce() -> Map<Str, fn() -> Int> { [\"safe\": safe] }\nfn consume() -> Map<Str, fn() -> Int uses net> { produce() }",
+        );
+        assert!(!result.has_errors(), "{:?}", result.diagnostics);
+    }
+
+    #[test]
+    fn nested_function_effect_subtyping_rejects_effectful_functions_in_nested_results() {
+        let result = run(
+            "fn network() -> Int uses net { 1 }\nfn produce() -> fn() -> fn() -> Int uses net { () => () => network() }\nfn consume() -> fn() -> fn() -> Int { produce() }",
+        );
+        assert!(
+            result
+                .diagnostics
+                .iter()
+                .any(|diagnostic| diagnostic.code == "E2011"),
+            "{:?}",
+            result.diagnostics
+        );
+    }
+
+    #[test]
+    fn nested_function_effect_subtyping_does_not_allow_numeric_conversion_in_lists() {
+        let result =
+            run("fn integers() -> List<Int> { [1] }\nfn floats() -> List<Float> { integers() }");
+        assert!(
+            result
+                .diagnostics
+                .iter()
+                .any(|diagnostic| diagnostic.code == "E2011"),
+            "{:?}",
+            result.diagnostics
+        );
+    }
+
+    #[test]
+    fn nested_function_effect_subtyping_rejects_unsafe_functions_in_lists() {
+        let result = run(
+            "fn network() -> Int uses net { 1 }\nfn produce() -> List<fn() -> Int uses net> { [network] }\nfn consume() -> List<fn() -> Int> { produce() }",
+        );
+        assert!(
+            result
+                .diagnostics
+                .iter()
+                .any(|diagnostic| diagnostic.code == "E2011"),
+            "{:?}",
+            result.diagnostics
+        );
     }
 }
