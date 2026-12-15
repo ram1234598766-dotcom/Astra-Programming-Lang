@@ -363,3 +363,6 @@ Phase 2 implementation was committed as `345bd60` (`feat: complete Phase 2 seman
 - Pushed to `origin/main`; remote verification showed `origin/main` at `345bd60` and the local worktree clean before the CI workflow repair.
 - The previous Phase 1-only workflow was unsafe for the current repository layout: it reconstructed an old crate snapshot, used stale patch hashes, and had write permission plus a promotion step. It has been replaced by a read-only workspace validation workflow that tests the actual root workspace. The replacement is limited to workflow/Cargo/crate changes and does not publish or rewrite source.
 - Hosted validation of Phase 2 is pending the replacement workflow run. Do not treat the older failed Phase 1 checksum run as a code-test failure.
+
+
+- Hosted CI confirmation: [Astra workspace validation run 49594666724](https://github.com/ram1234598766-dotcom/Astra-Programming-Lang/actions/runs/49594666724) completed successfully on 2026-12-15; all nine validation steps passed.
