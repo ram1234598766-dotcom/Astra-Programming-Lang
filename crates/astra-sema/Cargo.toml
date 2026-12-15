@@ -1,0 +1,13 @@
+[package]
+name = "astra-sema"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+astra-diagnostics = { path = "../astra-diagnostics" }
+astra-syntax = { path = "../astra-syntax" }
+
+[lints]
+workspace = true

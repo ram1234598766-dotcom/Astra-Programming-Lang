@@ -15,3 +15,10 @@
 | D009 | Parser representation | Lossless token/trivia representation plus typed AST views. | Needed for formatter and LSP; plain AST loses comments/formatting. | Proposed |
 | D010 | Error model | Built-in `Error`, explicit `T!`, `?` propagation; panic remains separate. | Separates expected failures from programmer errors. | Proposed |
 | D011 | Public repository and license | Keep the existing public repository `ram1234598766-dotcom/Astra-Programming-Lang` and publish under the MIT License. | Preserves the existing repository and enables broad reuse with attribution and license notice. | Approved by project owner 2026-12-14 |
+
+| D012 | Parameterized generic trait bounds | Allow trait bounds to carry type arguments (for example, T: Convert<Int>), with arguments resolved across the complete generic parameter list and exact-instantiation proof checking. | Supports generic traits without weakening trait identity; requires substitution and proof propagation through higher-order calls. | Implemented in Phase 2; proposed clarification awaiting owner review |
+
+| D013 | Concrete instance method resolution | Prefer a matching inherent method over trait methods; resolve a unique matching trait implementation method otherwise, and diagnose multiple matches as ambiguous. Infer implementation generic arguments from the receiver and check implementation bounds at the call site. | Provides predictable method selection without trait imports or dynamic dispatch; static and trait-object dispatch remain deferred. | Implemented in Phase 2 for named concrete types |
+
+
+| D014 | External-call safety boundary | External declarations require both `native` capability and a lexical `unsafe` block at invocation; aliases preserve the lexical requirement. | Separates capability authorization from explicit acknowledgement of an unsafe FFI boundary. This is semantic checking only; ABI validation and foreign execution remain future work. | Implemented in Phase 2; proposed clarification awaiting owner review |

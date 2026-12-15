@@ -9,7 +9,7 @@ use crate::ast::{
     Argument, BinaryOperator, Block, Constant, EnumDecl, EnumPayload, EnumVariant, Expr,
     ExternDecl, ExternFunction, ExternParameter, FieldDecl, Function, FunctionSignature,
     GenericParameter, ImplDecl, Item, LambdaParameter, MatchArm, Module, Parameter, Pattern,
-    Statement, TestDecl, TraitDecl, TypeDecl, TypeKind, TypeSyntax, UseDecl,
+    Statement, TestDecl, TraitBound, TraitDecl, TypeDecl, TypeKind, TypeSyntax, UseDecl,
 };
 use crate::lexer::{Keyword, LexResult, Punct, StringKind, Token, TokenKind, TriviaKind, lex};
 
@@ -303,6 +303,7 @@ impl<'source, 'tokens> Parser<'source, 'tokens> {
             .span
             .start;
         let (name, _) = self.expect_identifier("expected a trait method name")?;
+        let generics = self.parse_generic_parameters();
         self.expect_punct(Punct::LParen, "expected `(` after method name")?;
         let mut parameters = Vec::new();
         self.skip_all_trivia();
@@ -354,6 +355,7 @@ impl<'source, 'tokens> Parser<'source, 'tokens> {
             .map_or(close, |token| token.span.end);
         Some(FunctionSignature {
             name,
+            generics,
             parameters,
             return_type,
             uses,
@@ -368,20 +370,20 @@ impl<'source, 'tokens> Parser<'source, 'tokens> {
             .start;
         let generics = self.parse_generic_parameters();
         let first_type = self.parse_type()?;
-        let (trait_name, target) = if self.eat_keyword(Keyword::For).is_some() {
-            let name = match first_type.kind {
-                TypeKind::Named { name, arguments } if arguments.is_empty() => name,
+        let (trait_name, trait_arguments, target) = if self.eat_keyword(Keyword::For).is_some() {
+            let (name, arguments) = match first_type.kind {
+                TypeKind::Named { name, arguments } => (name, arguments),
                 _ => {
                     self.error_here(
                         "E0120",
-                        "the trait name in an impl header must be a simple identifier",
+                        "the trait name in an impl header must be a named type",
                     );
                     return None;
                 }
             };
-            (Some(name), self.parse_type()?)
+            (Some(name), arguments, self.parse_type()?)
         } else {
-            (None, first_type)
+            (None, Vec::new(), first_type)
         };
         self.expect_punct(Punct::LBrace, "expected `{` before implementation methods")?;
         let mut methods = Vec::new();
@@ -401,6 +403,7 @@ impl<'source, 'tokens> Parser<'source, 'tokens> {
             is_public,
             generics,
             trait_name,
+            trait_arguments,
             target,
             methods,
             span: Span::new(start, end),
@@ -687,10 +690,36 @@ impl<'source, 'tokens> Parser<'source, 'tokens> {
             let mut bounds = Vec::new();
             if self.eat_punct(Punct::Colon).is_some() {
                 loop {
-                    let Some((bound, _)) = self.expect_identifier("expected a trait bound") else {
+                    self.skip_all_trivia();
+                    let bound_start = self.current_span().start;
+                    let Some((bound, name_span)) = self.expect_identifier("expected a trait bound")
+                    else {
                         break;
                     };
-                    bounds.push(bound);
+                    let mut arguments = Vec::new();
+                    if self.eat_punct(Punct::Lt).is_some() {
+                        loop {
+                            let Some(argument) = self.parse_type() else {
+                                break;
+                            };
+                            arguments.push(argument);
+                            self.skip_all_trivia();
+                            if self.eat_punct(Punct::Comma).is_none() {
+                                break;
+                            }
+                            self.skip_all_trivia();
+                            if self.at_punct(Punct::Gt) {
+                                break;
+                            }
+                        }
+                        self.expect_punct(Punct::Gt, "expected `>` after trait bound arguments");
+                    }
+                    let end = self.previous_span().end.max(name_span.end);
+                    bounds.push(TraitBound {
+                        name: bound,
+                        arguments,
+                        span: Span::new(bound_start, end),
+                    });
                     if self.eat_punct(Punct::Plus).is_none() {
                         break;
                     }
@@ -747,9 +776,11 @@ impl<'source, 'tokens> Parser<'source, 'tokens> {
         let kind = if self.eat_keyword(Keyword::Fn).is_some() {
             self.expect_punct(Punct::LParen, "expected `(` in function type")?;
             let mut parameters = Vec::new();
+            let mut inout_parameters = Vec::new();
             self.skip_all_trivia();
             if !self.at_punct(Punct::RParen) {
                 loop {
+                    inout_parameters.push(self.eat_keyword(Keyword::Inout).is_some());
                     parameters.push(self.parse_type()?);
                     self.skip_all_trivia();
                     if self.eat_punct(Punct::Comma).is_none() {
@@ -767,6 +798,7 @@ impl<'source, 'tokens> Parser<'source, 'tokens> {
             let uses = self.parse_uses_clause();
             TypeKind::Function {
                 parameters,
+                inout_parameters,
                 result,
                 uses,
             }
@@ -1053,6 +1085,25 @@ impl<'source, 'tokens> Parser<'source, 'tokens> {
                 break;
             }
         }
+        if min_precedence == 0 {
+            loop {
+                self.skip_expression_continuation_trivia();
+                let Some(catch_token) = self.eat_keyword(Keyword::Catch) else {
+                    break;
+                };
+                let (binding, _) =
+                    self.expect_identifier("expected an error binding after `catch`")?;
+                let handler = self.parse_block()?;
+                let start = left.span().start;
+                left = Expr::Catch {
+                    value: Box::new(left),
+                    binding,
+                    span: Span::new(start, handler.span.end),
+                    handler,
+                };
+                let _ = catch_token;
+            }
+        }
         Some(left)
     }
 
@@ -1188,6 +1239,7 @@ impl<'source, 'tokens> Parser<'source, 'tokens> {
                 if !self.at_punct(Punct::RParen) {
                     loop {
                         let arg_start = self.current_span().start;
+                        let inout = self.eat_keyword(Keyword::Inout).is_some();
                         let name = if self.named_argument_ahead() {
                             let (arg_name, _) = self.expect_identifier("expected argument name")?;
                             self.expect_punct(Punct::Colon, "expected `:` after argument name")?;
@@ -1198,6 +1250,7 @@ impl<'source, 'tokens> Parser<'source, 'tokens> {
                         let value = self.parse_expression(0)?;
                         arguments.push(Argument {
                             name,
+                            inout,
                             span: Span::new(arg_start, value.span().end),
                             value,
                         });
@@ -2173,8 +2226,54 @@ mod tests {
         };
         assert!(function.is_public);
         assert_eq!(function.generics.len(), 1);
-        assert_eq!(function.generics[0].bounds, vec!["Display", "Clone"]);
+        assert_eq!(
+            function.generics[0]
+                .bounds
+                .iter()
+                .map(|bound| bound.name.as_str())
+                .collect::<Vec<_>>(),
+            vec!["Display", "Clone"]
+        );
         assert_eq!(function.uses, vec!["files.read"]);
+    }
+
+    #[test]
+    fn parses_parameterized_generic_trait_bounds() {
+        let result = no_errors("fn require<T: Convert<Int> + Display>(value: T) {}");
+        let Item::Function(function) = &result.module.items[0] else {
+            panic!("expected function")
+        };
+        let bound = &function.generics[0].bounds[0];
+        assert_eq!(bound.name, "Convert");
+        assert_eq!(bound.arguments.len(), 1);
+        assert!(
+            matches!(&bound.arguments[0].kind, TypeKind::Named { name, arguments } if name == "Int" && arguments.is_empty())
+        );
+        assert_eq!(function.generics[0].bounds[1].name, "Display");
+    }
+
+    #[test]
+    fn parses_generic_trait_method_signatures() {
+        let result = no_errors("trait Convert { fn convert<T>(self: Self, value: T) -> T }");
+        let Item::Trait(declaration) = &result.module.items[0] else {
+            panic!("expected trait declaration");
+        };
+        assert_eq!(declaration.functions[0].generics.len(), 1);
+        assert_eq!(declaration.functions[0].generics[0].name, "T");
+    }
+
+    #[test]
+    fn parses_forward_referenced_generic_trait_bound_arguments() {
+        let result = no_errors("fn convert<T: Convert<U>, U>(value: T, target: U) {}");
+        let Item::Function(function) = &result.module.items[0] else {
+            panic!("expected function");
+        };
+        assert_eq!(function.generics[0].bounds[0].name, "Convert");
+        assert_eq!(function.generics[0].bounds[0].arguments.len(), 1);
+        assert!(matches!(
+            &function.generics[0].bounds[0].arguments[0].kind,
+            TypeKind::Named { name, arguments } if name == "U" && arguments.is_empty()
+        ));
     }
 
     #[test]
@@ -2565,6 +2664,44 @@ impl Display for Point { fn display(self: Self) -> String { "point" } }"#,
         assert!(matches!(&result.module.items[0], Item::Trait(decl) if decl.functions.len() == 1));
         assert!(
             matches!(&result.module.items[1], Item::Impl(decl) if decl.trait_name.as_deref() == Some("Display") && decl.methods.len() == 1)
+        );
+    }
+
+    #[test]
+    fn parses_catch_expression_with_error_binding_and_handler() {
+        let result = parse("fn main() -> Int { read()? catch err { 0 } }");
+        assert!(result.diagnostics.is_empty(), "{:?}", result.diagnostics);
+        let Item::Function(function) = &result.module.items[0] else {
+            panic!("expected function declaration");
+        };
+        assert!(matches!(
+            function.body.tail.as_deref(),
+            Some(Expr::Catch { binding, .. }) if binding == "err"
+        ));
+    }
+
+    #[test]
+    fn reports_missing_catch_error_binding() {
+        let result = parse("fn main() { read() catch { 0 } }");
+        assert!(
+            result
+                .diagnostics
+                .iter()
+                .any(|diagnostic| diagnostic.code == "E0001" || diagnostic.code == "E0101"),
+            "{:?}",
+            result.diagnostics
+        );
+    }
+
+    #[test]
+    fn parses_catch_after_a_complete_binary_expression() {
+        let result = parse("fn main() -> Int { read() + 1 catch err { 0 } }");
+        assert!(result.diagnostics.is_empty(), "{:?}", result.diagnostics);
+        let Item::Function(function) = &result.module.items[0] else {
+            panic!("expected function declaration");
+        };
+        assert!(
+            matches!(function.body.tail.as_deref(), Some(Expr::Catch { value, .. }) if matches!(value.as_ref(), Expr::Binary { .. }))
         );
     }
 

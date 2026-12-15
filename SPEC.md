@@ -72,7 +72,7 @@ module          = { declaration | newline } ;
 declaration     = ["pub"] (function_decl | type_decl | enum_decl | trait_decl
                   | impl_decl | use_decl | const_decl | extern_decl | test_decl) ;
 
-function_decl   = "fn" identifier "(" [parameters] ")"
+function_decl   = "fn" identifier [generic_parameters] "(" [parameters] ")"
                   ["->" type] [uses_clause] block ;
 parameters      = parameter {"," parameter} [","] ;
 parameter       = ["inout"] identifier ":" type ["=" expression] ;
@@ -87,12 +87,12 @@ enum_payload    = enum_named_fields | enum_positional_types ;
 enum_named_fields = field_decl {"," field_decl} [","] ;
 enum_positional_types = type {"," type} [","] ;
 trait_decl      = "trait" identifier [generic_parameters] "{" {function_signature} "}" ;
-function_signature = "fn" identifier "(" [parameters] ")" ["->" type] [uses_clause] ;
+function_signature = "fn" identifier [generic_parameters] "(" [parameters] ")" ["->" type] [uses_clause] ;
 impl_decl       = "impl" [generic_parameters] type "{" {function_decl} "}"
                 | "impl" [generic_parameters] identifier "for" type "{" {function_decl} "}" ;
 generic_parameters = "<" type_parameter {"," type_parameter} ">" ;
 type_parameter  = identifier [":" trait_bound {"+" trait_bound}] ;
-trait_bound     = identifier ;
+trait_bound     = identifier ["<" type {"," type} ">"] ;
 
 use_decl        = "use" module_path ["as" identifier]
                 | "use" "python" string_literal "as" identifier ;
@@ -150,7 +150,7 @@ comptime_expr   = "comptime" block ;
 postfix_expr    = primary {call | index | member | "?"} ;
 call            = "(" [arguments] ")" ;
 arguments       = argument {"," argument} [","] ;
-argument        = [identifier ":"] expression ;
+argument        = ["inout"] [identifier ":"] expression ;
 index           = "[" expression "]" ;
 member          = "." identifier ;
 primary         = literal | identifier | list_literal | map_literal | tuple_literal
@@ -239,7 +239,11 @@ Methods are declared in `impl Type`. A mutating receiver must be explicitly `ino
 
 ### 5.4 Traits, generics, and heterogeneous collections
 
-Traits define method contracts. `impl Trait for Type` supplies an implementation. Generic constraints use `T: Trait`. Generic calls are monomorphised where possible; normal generic use does not require the programmer to write type arguments.
+Traits define method contracts. `impl Trait for Type` supplies an implementation. Trait method signatures may declare unbounded method type parameters; implementation method signatures must match their arity and parameter/result types after alpha-renaming. Generic methods are not object-safe. Generic constraints use `T: Trait`; traits with type parameters may be constrained with parameterized bounds such as `T: Convert<Int>`. Bound arguments are resolved in the complete generic-parameter scope (including parameters declared later in the list), substituted at generic call sites, and matched against the exact trait instantiation. A bare bound names a zero-argument trait. Generic calls are monomorphised where possible; normal generic use does not require the programmer to write type arguments.
+
+**Implementation boundary:** generic trait method bounds may reference concrete types and other method generic parameters; references to enclosing trait/implementation type parameters are rejected with E2122 until trait-argument substitution is supported. Instance method calls on named concrete types resolve matching inherent methods before trait-implementation methods; multiple matching trait methods are ambiguous (E2131). Generic implementation arguments and bounds are resolved from the receiver type. Trait-object dispatch, static methods, and imported/external method resolution remain unimplemented.
+
+**Proposed clarification:** parameterized trait bounds are supported in generic functions, records, enums, traits, and implementations. For example, `fn convert<T: Convert<U>, U>(value: T, target: U) { ... }` is valid; the `U` in the bound refers to the generic parameter declared later in the same parameter list.
 
 **Proposed clarification:** ordinary trait calls use static dispatch. Heterogeneous values are supported only through explicit trait objects such as `List<dyn Area>`. A trait object is an owned type-erased value containing a data pointer/handle and a vtable. Only object-safe traits may be used as `dyn Trait`; methods with generic parameters or unsupported `Self`-returning signatures are not object-safe. No implicit boxing or implicit conversion to a trait object occurs.
 
@@ -271,11 +275,11 @@ Closures capture variables by value. Assigning to a captured variable is rejecte
 
 `T | none` represents optional absence. There is no other null value. `T!` represents either a value of type `T` or an error.
 
-`?` propagates a fallible error to the caller. At top level, an unhandled error is displayed and the process exits non-zero. `catch` handles an error and evaluates its handler expression. `fail` creates/returns an error; the source form `fail "message"` is supported.
+`?` propagates a fallible error to the caller. At top level, an unhandled error is displayed and the process exits non-zero. `value catch err { handler }` handles a fallible value: the success value and handler result must have the same type, `err` is a scoped `Error` binding, and the handler may terminate by returning or failing. `catch` does not handle optional absence. `fail` is valid only in a fallible function and accepts either a `Str` message or an `Error` value.
 
 Expected failures use the fallible type and are not hidden exceptions. Panics represent programmer errors or violated runtime invariants, including out-of-range indexing, integer overflow, division by zero, and failed assertions. A panic reports a stack trace with `.astra` source locations. Ignoring an unused `T!` value is a compile error.
 
-**Proposed clarification:** define a built-in `Error` value with a stable message and optional cause/context chain. `fail Str` constructs an `Error`; `T!` is a result wrapper. No arbitrary exception-catching is introduced in v1. Panic recovery is not a general control-flow feature.
+`Error` is the semantic type of values bound by `catch`; `fail Str` constructs an error and `fail Error` forwards an existing error. The stable runtime representation and cause/context chain are still pending. `T!` is a result wrapper. No arbitrary exception-catching is introduced in v1. Panic recovery is not a general control-flow feature.
 
 ## 9. Values, ownership, and memory
 
@@ -317,11 +321,11 @@ Capabilities are a compile-time guardrail and an audit mechanism, not a sandbox.
 
 ## 14. C and Python interoperability
 
-C declarations use `extern "C" link "library"`. Calling C requires an explicit `unsafe` block and the `native` capability. Only ABI-safe types may cross the boundary; Astra strings, lists, maps, closures, and records are not passed by value unless a specific ABI representation is defined. Raw pointers, if exposed, are opaque and may only be dereferenced in `unsafe` code.
+C declarations use `extern "C" link "library"`. Calling C requires an explicit `unsafe` block and the `native` capability. The semantic-analysis slice assigns both `native` and a lexical unsafe-call requirement to every declared external function. Calls require the `native` capability and must occur inside an explicit `unsafe { ... }` block; the requirement survives function-value aliases, and an unsafe block does not extend into a deferred lambda body. ABI validation and foreign linking/execution remain unimplemented. Only ABI-safe types may cross the boundary; Astra strings, lists, maps, closures, and records are not passed by value unless a specific ABI representation is defined. Raw pointers, if exposed, are opaque and may only be dereferenced in `unsafe` code.
 
 The interpreter must not pretend that a C call is portable to all targets. On native hosts it uses an explicit ABI bridge. The LLVM backend emits direct calls where possible. WebAssembly rejects native C calls unless an explicitly supported wasm import/ABI is provided.
 
-The Python bridge is optional, native-only, and requires the `python` capability. Programs that do not import Python must neither link against Python nor require it to be installed. Python values cross the boundary through explicit conversion (`.to()?`) and errors remain fallible.
+The current project semantic API resolves aliased public function imports across a supplied module map. Imported type, enum, trait, method, re-export, and Python-library resolution remain unimplemented. The Python bridge is optional, native-only, and requires the `python` capability. Programs that do not import Python must neither link against Python nor require it to be installed. Python values cross the boundary through explicit conversion (`.to()?`) and errors remain fallible.
 
 ## 15. Web and WebAssembly
 
@@ -466,3 +470,6 @@ The following items are too consequential to leave implicit:
 10. The stated speed targets are ambitious and machine-dependent; they need benchmark methodology and published baselines.
 
 Phase 0 approval was recorded on 2026-12-14. Phase 1 syntax work is underway; later phases remain gated by their own acceptance criteria and project-owner review.
+\n### Generic method bounds and enclosing parameters\nGeneric method bounds may reference generic parameters declared by the enclosing trait or implementation. When an implementation supplies concrete trait arguments or a method is resolved on a concrete generic receiver, those arguments are substituted recursively into the bound before checking the required trait proof.\n
+\n### Object-safe trait-object dispatch\nA value typed as dyn TraitName supports calls to object-safe instance methods declared by that trait. The receiver is supplied by member access; the callable signature exposes only the remaining parameters. Method effects and inout modes remain part of the callable contract, including when the method value is stored in a local binding. Unknown members are rejected.\n
+\n### Static associated functions\nAn inherent implementation may declare a function without an implicit receiver parameter. It is called through TypeName.function(arguments). Generic parameters declared on the function are inferred from call arguments. Static functions inside generic implementation blocks are currently unsupported when implementation type arguments cannot be inferred from a receiver.\n

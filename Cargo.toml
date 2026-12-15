@@ -3,6 +3,7 @@ resolver = "2"
 members = [
     "crates/astra-diagnostics",
     "crates/astra-syntax",
+    "crates/astra-sema",
 ]
 
 [workspace.package]

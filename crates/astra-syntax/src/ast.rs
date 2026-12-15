@@ -39,7 +39,14 @@ pub struct Function {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct GenericParameter {
     pub name: String,
-    pub bounds: Vec<String>,
+    pub bounds: Vec<TraitBound>,
+    pub span: Span,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TraitBound {
+    pub name: String,
+    pub arguments: Vec<TypeSyntax>,
     pub span: Span,
 }
 
@@ -111,6 +118,7 @@ pub struct TraitDecl {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FunctionSignature {
     pub name: String,
+    pub generics: Vec<GenericParameter>,
     pub parameters: Vec<Parameter>,
     pub return_type: Option<TypeSyntax>,
     pub uses: Vec<String>,
@@ -122,6 +130,7 @@ pub struct ImplDecl {
     pub is_public: bool,
     pub generics: Vec<GenericParameter>,
     pub trait_name: Option<String>,
+    pub trait_arguments: Vec<TypeSyntax>,
     pub target: TypeSyntax,
     pub methods: Vec<Function>,
     pub span: Span,
@@ -253,6 +262,7 @@ pub enum TypeKind {
     Tuple(Vec<TypeSyntax>),
     Function {
         parameters: Vec<TypeSyntax>,
+        inout_parameters: Vec<bool>,
         result: Box<TypeSyntax>,
         uses: Vec<String>,
     },
@@ -261,6 +271,7 @@ pub enum TypeKind {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Argument {
     pub name: Option<String>,
+    pub inout: bool,
     pub value: Expr,
     pub span: Span,
 }
@@ -414,6 +425,12 @@ pub enum Expr {
         value: Box<Expr>,
         span: Span,
     },
+    Catch {
+        value: Box<Expr>,
+        binding: String,
+        handler: Block,
+        span: Span,
+    },
     Lambda {
         parameters: Vec<LambdaParameter>,
         body: Box<Expr>,
@@ -474,6 +491,7 @@ impl Expr {
             | Self::Member { span, .. }
             | Self::Index { span, .. }
             | Self::Propagate { span, .. }
+            | Self::Catch { span, .. }
             | Self::Lambda { span, .. }
             | Self::If { span, .. }
             | Self::Match { span, .. }

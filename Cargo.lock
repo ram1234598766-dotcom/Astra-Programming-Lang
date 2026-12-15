@@ -7,6 +7,14 @@ name = "astra-diagnostics"
 version = "0.1.0"
 
 [[package]]
+name = "astra-sema"
+version = "0.1.0"
+dependencies = [
+ "astra-diagnostics",
+ "astra-syntax",
+]
+
+[[package]]
 name = "astra-syntax"
 version = "0.1.0"
 dependencies = [

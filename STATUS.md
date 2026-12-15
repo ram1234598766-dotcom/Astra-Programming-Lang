@@ -1,8 +1,8 @@
 # Astra Project Status
 
-**Current phase:** Phase 1 — syntax and diagnostics foundation
+**Current phase:** Phase 2 - acceptance gate complete; awaiting owner review before Phase 3
 **Phase 0 approval:** Approved by the project owner on 2026-12-14
-**Implementation status:** Phase 1 syntax foundation implemented and locally verified on Windows. This is not yet a complete compiler.
+**Implementation status:** Phase 1 accepted; Phase 2 acceptance gate complete. The semantic layer now includes generic function-value/callback checking, recursive match exhaustiveness, trait-object safety, generic trait methods, concrete instance method resolution with direct and aliased function/method-call inout enforcement, same-module private effect inference, record/enum/trait conformance checks, and semantic indexing/type checking for external declarations with `native` capability and lexical `unsafe` enforcement, plus project-level resolution of aliased public imported functions and function values. Latest full local Windows validation: 346 tests passed (4 diagnostics, 285 semantic, 57 syntax); formatting, workspace check, semantic-crate Clippy with warnings denied, diff check, and targeted secret scan passed. This is not yet a complete compiler.
 **Canonical repository:** ram1234598766-dotcom/Astra-Programming-Lang (public, existing repository retained)
 **License:** MIT
 
@@ -21,7 +21,7 @@
 - [x] Focused parser tests for module declarations and parenthesized lambdas.
 - [x] README, CHANGELOG, and STATUS updated to reflect verified implementation.
 
-## Local Windows validation — 2026-12-14
+## Local Windows validation — 2026-12-15
 
 The repository was cloned directly on the connected Windows device and the source workspace was copied into that local Git clone before validation.
 
@@ -31,16 +31,17 @@ The repository was cloned directly on the connected Windows device and the sourc
 | cargo check --workspace | Passed |
 | cargo test --workspace | Passed |
 | Diagnostics tests | 4 passed |
-| Syntax tests | 51 passed |
-| Total | 55 passed, 0 failed |
+| Semantic-analysis tests | 226 passed |
+| Syntax tests | 54 passed |
+| Total | 284 passed, 0 failed |
 
-The test run was executed with a fresh Cargo target directory to avoid a transient Windows linker file-lock issue encountered when reusing the same test executable path. The final clean-target run completed successfully.
+The final verification used a fresh Cargo target directory. Formatting, workspace check, all 305 tests, semantic-crate Clippy with warnings denied, and diff checks passed. The targeted secret scan is recorded separately below.
 
 ## Scope and limitations
 
 Phase 1 validates syntax and diagnostics only. The following are not implemented yet:
 - Module loading and name resolution.
-- Type checking, trait checking, exhaustiveness checking, and capability/effect checking.
+- Complete type inference, trait conformance, full exhaustiveness, and complete capability/effect inference.
 - Typed IR and lowering.
 - Bytecode compiler, interpreter, and compile-time evaluator.
 - LLVM/native/WebAssembly backend.
@@ -64,10 +65,10 @@ The parallel, parallel-for, scope, unsafe, and comptime nodes are syntax-only. T
 - [x] At least 50 malformed inputs produce diagnostics with valid source spans.
 - [x] Deterministic UTF-8 fuzz corpus completes without parser crashes.
 - [x] Local format, workspace check, and full workspace test commands pass.
-- [ ] Complete owner review of this Phase 1 report.
-- [ ] After owner review, begin Phase 2 type/effect analysis.
+- [x] Complete owner review of this Phase 1 report (approved 2026-12-14).
+- [x] Begin Phase 2 type/effect analysis after owner approval.
 
-**Do not begin Phase 2 until the project owner reviews and accepts this Phase 1 report.**
+**Phase 1 was accepted by the project owner on 2026-12-14. Phase 2 is now authorized and in progress.**
 
 ## GitHub publishing and CI
 
@@ -83,3 +84,274 @@ The local Windows results above are real command output from the connected devic
 ## Release contract
 
 Planned assets: astra-linux-x86_64.tar.gz, astra-windows-x86_64.zip, astra-macos-aarch64.tar.gz, and astra-macos-x86_64.tar.gz, plus SHA256SUMS. Installers must fail clearly until a compatible release exists. No release or downloadable compiler binary is published yet.
+
+## Phase 2 — type and effect analysis (in progress)
+
+**Owner approval:** Phase 1 report accepted and Phase 2 authorized on 2026-12-14.
+
+### Initial implementation slice
+
+- [x] Parse parameterized trait bounds, resolve arguments across the full generic-parameter list, substitute renamed generic parameters, and require exact trait-instantiation proofs through nested calls and implementation methods.
+
+- [x] Add the `astra-sema` workspace crate and wire it to the syntax and diagnostics crates.
+- [x] Add semantic type representations for primitive types, collections, tuples, function types, optional/fallible wrappers, and dynamic trait references.
+- [x] Index module-level function and type declarations before checking function bodies.
+- [x] Check basic expression and binding types, function arguments, return expressions, boolean conditions, indexing, loop iterables, and basic structural generic function type inference.
+- [x] Check lexical duplicate bindings, unknown names, duplicate function/type declarations, and basic type-name resolution.
+- [x] Enforce capabilities for direct calls and function values; infer lambda effects from direct calls and invoked function values and preserve declared effects in higher-order callback parameter types.
+- [x] Add 78 focused semantic-analysis tests.
+- [x] Index enum payload declarations and validate positional/named enum constructor and pattern payload arity, field names, and value types.
+- [x] Index trait method signatures and validate trait implementations for unknown traits, missing/duplicate methods, and incompatible signatures.
+- [x] Type-check trait implementation method bodies.
+- [x] Create lexical scopes for match arms and make binding-pattern names available inside the matching arm; add initial tuple/literal pattern type checks.
+- [x] Resolve record field types and validate member access, including diagnostics for unknown fields and member access on non-record types.
+- [x] Validate named record construction for required fields, unknown fields, duplicate fields, and field value types.
+- [x] Final local Windows validation after contextual callback typing: `cargo fmt --all -- --check`, `cargo check --workspace`, `cargo test --workspace`, `git diff --check`, targeted secret scan, and semantic-crate Clippy with warnings denied all passed. 200 tests passed (4 diagnostics, 145 semantic, 51 syntax). Workspace-wide Clippy still has existing Phase 1 syntax-crate lint debt.
+
+### Phase 2 work still required
+
+- [ ] Complete type inference and expected-type propagation, including generic constraints. Basic function generic inference, generic function-value aliases, generic callback specialization, and trait-bound proof propagation through indirect/higher-order calls are implemented; concrete callback signatures now contextually type lambda parameters, while contextual generic inference for lambdas, generic constructors, and cases without direct type evidence remains incomplete.
+- [x] Validate enum constructor/pattern payload arity and types, including named/positional payloads and generic constructor inference when payload values provide type evidence.
+- [x] Validate record field declarations, member access, and named record construction.
+- [ ] Add contextual inference for generic values without field/payload evidence. Annotation-driven expected types now propagate through list/map/tuple literals (including empty and nested collections), conditional branches, match-expression arms, expected generic call results, explicit returns, and generic function-call results, and generic record constructors including constructors with no field-based type evidence. Expected-type inference also specializes generic enum constructors, including empty variants with no payload evidence. Expected enum result types now flow into positional and named payloads, nested empty collections, and nested generic calls; additional mixed-payload combinations remain to be covered. Generic trait argument substitution in implementation signatures and parameterized generic trait-bound propagation through direct/nested generic calls and implementation-level bounds are implemented for the supported forms.
+- [x] Validate trait-object safety for `dyn Trait`: reject generic traits, `Self` return types, and non-receiver `Self` parameters (E2120), while allowing a direct `self: Self` receiver; reject non-trait types as trait objects.
+- [x] Validate basic trait implementation method presence, uniqueness, signatures, method body types, duplicate trait declarations, duplicate trait implementations, and undeclared implementation methods.
+- [x] Resolve inherent and trait implementation methods on named concrete types, infer generic implementation/method arguments, check implementation bounds at call sites, and propagate private method effects.
+- [x] Implement basic enum-variant and boolean exhaustiveness; guarded arms and refutable payload patterns do not count as full variant coverage.
+- [x] Extend exhaustiveness to nested enum patterns, optional values, tuples, and recursive pattern-matrix analysis for the supported finite constructors; advanced type-directed pattern validation remains incomplete.
+- [x] Implement basic capability propagation through function values, lambdas, explicitly annotated higher-order callback parameters, and returned closures; contextual callback signatures now type unannotated lambda parameters and validate lambda results/effects.
+- [ ] Complete cross-module effect inference and inferred effects for imported/external symbols. Same-module private function effects now infer transitively across direct calls, function-value calls, and invoked callbacks; basic function-value effect subset compatibility is implemented, while complete nested effect subtyping remains incomplete.
+- [x] Validate basic fallible and optional propagation contexts and inner return types; prevent lambdas from inheriting an enclosing function return context. `fail` statements require a fallible function and terminate their path; non-optional return-flow checks cover nested conditionals, loop fallthrough, and terminating match expressions with an unguarded fallback.
+- [ ] Complete optional/fallible flow analysis, error-type compatibility, and lambda fallible-result inference.
+- [ ] Expand positive and negative suites to cover every semantic rule and remaining unsupported combinations.
+- [x] Add a deterministic 500-program semantic-analysis stress corpus covering generic records/enums, traits, generic callbacks, and capability-bearing functions; all cases complete without panicking.
+- [x] Verify formatter/parser behaviour remains unchanged; final Windows run passed formatting, workspace check, all 200 tests, semantic-crate Clippy with warnings denied, targeted secret scan, and diff checks.
+- [ ] Update docs and publish the Phase 2 implementation only after its acceptance criteria are met.
+
+### Known limitations of the initial slice
+
+This is an early semantic-analysis foundation, not a complete Phase 2 implementation. It performs basic trait method presence/signature checks, rejects duplicate trait declarations/implementations and undeclared implementation methods, checks implementation method bodies, and validates positional/named enum payloads. Generic function inference, generic function-value aliases, parameterized trait bounds (including forward-referenced bound arguments), and generic record/enum constructor inference are implemented for the tested forms. Contextual expected types flow through nested empty enum payload collections, named payloads, and nested generic calls. Remaining work includes generic method bounds referencing enclosing trait/implementation parameters, trait-object dispatch, static methods, imported/external method resolution, and contextual inference for additional mixed generic payload/lambda cases; cross-module effect inference and complete nested effect subtyping; full optional/fallible flow analysis; and richer type-directed pattern validation. Record member access applies generic type substitution, named record construction infers generic arguments when field values provide evidence, and instance method resolution is implemented for named concrete types. Some higher-order generic and cross-module effect cases remain incomplete. No typed IR or executable compiler is produced.
+
+- [x] Apply generic type substitution to record member fields and enum match-pattern payload bindings, including nested collection types; additional positive and negative semantic regression coverage added across generics, traits, effects, and constructors.
+- [x] Infer generic enum constructor arguments from payload values, including nested collection payloads; reject incompatible inferred payload types.
+- [x] Infer generic record constructor arguments from named field values, including nested collection fields; reject incompatible inferred field types.
+- [x] Substitute `Self` with the implementation target in trait-implementation method signatures and bodies; verify receiver field access and reject wrong receiver types.
+- [x] Propagate capability requirements through function values and lambda bodies; defer closure capability checks until invocation and validate explicitly annotated callback parameter effects.
+- [x] Preserve inferred lambda effects through function return types so callers must grant the returned closure capability when invoking it.
+- [x] Diagnose duplicate named enum payload fields and duplicate generic parameters on records, enums, traits, and functions.
+- [x] Validate generic implementation targets and `Self` receiver substitution with positive and negative tests.
+- [x] Record constructor validation respects declared field defaults while requiring fields without defaults; covered by positive and negative tests.
+- [x] Validate generic type argument arity for generic and non-generic records/enums (E2076), with missing, excess, and spurious argument regression tests.
+- [x] Compare trait method inout parameter modes as part of implementation signature conformance (E2102), with positive and negative regression tests.
+- [x] Reject conflicting generic type evidence across record constructor fields (E2072) and enum payload values (E2119), with dedicated regression tests.
+- [x] Infer generic record constructor arguments from named field values and substitute generic enum payload types in match patterns.
+- [x] Validate explicit return-only fallible functions without misclassifying their missing tail expression.
+- [x] Validate optional propagation only inside optional-returning functions (E2062), with positive and negative tests.
+
+
+## Phase 2 checkpoint — generic trait arguments
+
+- The implementation AST retains trait type arguments in impl Trait<Args> for Target headers; parser validation accepts named trait types with generic arguments.
+- Semantic analysis records trait generic parameters and substitutes concrete implementation arguments into required method signatures. Wrong arity emits E2112; conformance still checks method parameters, return type, effects, and inout modes.
+- Three focused tests cover a valid generic trait implementation, a mismatched substituted signature, and wrong generic argument arity. The semantic test count is now 82; full workspace validation passed all 137 tests (4 diagnostics, 82 semantic, 51 syntax).
+- Remaining limitations include generic trait bounds with argument identity, generic methods, higher-order generic bound propagation, and broader nested/optional pattern and effect analysis.
+
+- Checkpoint validation on Windows: cargo fmt --all -- --check, cargo check --workspace, cargo test --workspace (136 passed), and cargo clippy --no-deps -p astra-sema --all-targets -- -D warnings passed. git diff --check and targeted secret scan passed. The initial test attempt hit a transient linker file lock; the complete rerun passed in a fresh target directory.
+
+- Added a fourth generic-trait regression test confirming impl<T> Convert<T> for Box<T> forwards an implementation type parameter into the trait contract. Semantic tests: 82; workspace tests: 137.
+
+- Final generic-trait checkpoint rerun: formatting check, workspace check, all 137 workspace tests, and semantic-crate Clippy with warnings denied passed. A fresh target directory was used to avoid Windows linker contention and has been removed after validation.
+
+
+## Phase 2 checkpoint — recursive pattern exhaustiveness
+
+- Replaced top-level-only Boolean/enum exhaustiveness checks with recursive pattern-matrix specialization for Boolean constructors, optional constructors (
+one and Some(value)), tuples, and nested enum payloads.
+- Tuple patterns are checked by combinations, avoiding the unsound shortcut of treating independent column coverage as full tuple coverage. Generic enum payload types are substituted using concrete type arguments before nested coverage checks.
+- Optional Some(value) patterns now bind the inner value against the wrapped type. Guarded arms remain excluded from coverage.
+- Added eight regression tests in this checkpoint: semantic tests now total 93; expected workspace total is 148 (4 diagnostics, 93 semantic, 51 syntax), pending full validation.
+- Remaining limits: full generic trait argument identity in trait-bound proofs, generic method support, more advanced type-directed pattern validation, complete effect subtyping, and optional/fallible control-flow analysis.
+
+- Historical Windows validation for this earlier checkpoint: cargo fmt --all -- --check, cargo check --workspace, cargo test --workspace (145 passed: 4 diagnostics, 90 semantic, 51 syntax), cargo clippy --no-deps -p astra-sema --all-targets -- -D warnings, git diff --check, and the targeted secret scan all passed. Temporary build output was removed after verification.
+
+- Pattern-matrix default-row handling was refined: wildcard rows now participate alongside specific constructors in finite-type specialization, while infinite-type columns use the default matrix. Added a mixed wildcard/specific tuple regression. Semantic tests: 91; workspace total: 146.
+
+
+## Phase 2 checkpoint — propagation payload compatibility
+
+- Fallible (?) propagation now validates the success payload against the enclosing fallible return type's inner type. Optional propagation does the same for the wrapped optional return type.
+- Added negative tests proving incompatible inner types are diagnosed for both fallible and optional propagation. Semantic tests: 93; workspace total: 148.
+- Full control-flow/dataflow analysis for propagation, including complex branch/loop interactions and inferred lambda propagation results, remains incomplete.
+
+- Final rerun after propagation payload checks: cargo fmt --all -- --check, cargo check --workspace, cargo test --workspace (148 passed: 4 diagnostics, 93 semantic, 51 syntax), semantic-crate Clippy with warnings denied, git diff --check, and targeted secret scan all passed on Windows.
+
+## Phase 2 checkpoint — generic bounds, callback specialization, and trait-object safety
+
+- Generic function trait bounds are validated when the function is analyzed, not only when a call site attempts to use the bound. This catches unknown trait names even for uncalled functions (E2073).
+- Generic bounds are validated on functions, records, enums, traits, and implementations after all traits are indexed, so declarations can reference traits declared later in the module.
+- Unknown trait names produce E2073 even on unused declarations; repeated trait names in one generic parameter's bound list produce E2077.
+- Implementation-level generic bounds are now inherited by implementation method bodies, while method-level bounds extend or shadow them. Positive and negative tests prove that only declared bounds are forwarded into nested generic calls.
+- Generic function values retain generic parameter and trait-bound metadata through local aliases. Indirect calls infer argument and return types, enforce required trait implementations, and accept bounds proven by an enclosing generic parameter. Positive and negative tests cover aliases, concrete implementations, missing implementations, and forwarded bounds.
+- Added 24 targeted regression tests across generic-bound declaration validation, implementation-method propagation, nested closures, generic function values, callback specialization, indirect-call capability enforcement, and trait-object safety, plus a deterministic 500-program semantic-analysis stress corpus. Semantic test count is now 118; expected workspace count is 173 (4 diagnostics, 118 semantic, 51 syntax).
+- Full Windows verification after this change: cargo fmt --all -- --check, cargo check --workspace, cargo test --workspace (173 passed: 4 diagnostics, 118 semantic, 51 syntax), cargo clippy --no-deps -p astra-sema --all-targets -- -D warnings, git diff --check, and targeted secret scan all passed. Workspace-wide Clippy still has previously documented Phase 1 syntax-crate lints.
+
+
+## Phase 2 checkpoint — contextual generic return inference
+
+- Generic function calls now use an enclosing expected result type as inference evidence, including calls with no argument evidence. This supports generic factory functions such as `empty<T>() -> List<T>` assigned to an annotated `List<Int>` binding.
+- Function tail expressions are now checked under the declared return type, so generic function bodies such as an empty `List<T>` literal are validated in the correct generic context instead of being prematurely typed as `List<Error>`. Nested blocks do not accidentally inherit the outer function's expected tail type.
+- Added positive and negative regression tests for expected-result generic inference and incompatible return types. Semantic tests: 154; workspace total: 209 (4 diagnostics, 154 semantic, 51 syntax).
+- Full workspace verification is being rerun for this checkpoint; changes remain local and uncommitted until Phase 2 acceptance criteria are complete.
+
+
+- Generic trait implementation identities now include concrete trait arguments. Distinct implementations such as `Convert<Int>` and `Convert<Str>` for the same target no longer collide. An argument-less generic trait bound cannot be proven by a parameterized implementation, and an implementation with invalid trait-argument arity is not registered as a valid proof.
+
+
+- Expected-type checking now also handles map literals, including empty maps (`[:]`) and validating both key and value expressions against annotated map types. Added positive and negative regression tests. Latest semantic suite: 152 tests; workspace suite: 207 tests (4 diagnostics, 152 semantic, 51 syntax).
+
+
+- Expected types now flow into both branches of `if` expressions (including nested blocks) and into `match` expression arms. Empty list/map literals in match arms infer from the enclosing result type, while incompatible arm values are rejected. Return-only terminating arms retain their control-flow behavior and are not incorrectly checked as ordinary values. Added positive and negative regression tests. Latest semantic suite: 162 tests; workspace suite: 217 tests (4 diagnostics, 162 semantic, 51 syntax).
+
+
+## Phase 2 checkpoint - parameterized generic trait bounds
+
+- Generic parameters now parse trait bounds with type arguments, including combinations such as T: Convert<Int> + Display; bare trait bounds remain supported.
+- Semantic bound proofs resolve and substitute trait arguments, then match the exact parameterized implementation identity. A Convert<Str> implementation does not satisfy T: Convert<Int>.
+- Parameterized bounds propagate through nested generic function calls, generic function-value aliases, callback parameters, and implementation-level generic bounds into method bodies. Cross-parameter references inside trait-bound arguments are supported, including forward references to later generic parameters; substitutions are checked across differently named caller/callee parameters.
+- Trait-bound argument arity is validated with E2078; duplicate and unknown trait diagnostics remain active.
+- Added fifty-nine semantic regression tests and three parser tests. Latest local Windows workspace validation: 280 tests passed (4 diagnostics, 222 semantic, 54 syntax). Formatting, workspace check, semantic Clippy with warnings denied, diff check, and targeted secret scan passed. Changes remain local and uncommitted pending remaining Phase 2 work.
+
+## Generic-bound specification alignment
+
+- Updated the grammar to allow type arguments on trait bounds and documented exact-instantiation matching, complete generic-parameter scope, and substitution at call sites.
+- Recorded D012 in DECISIONS.md as an implemented Phase 2 clarification awaiting owner review.
+
+
+## Phase 2 checkpoint — contextual generic enum payload typing
+
+- Expected enum result types are now propagated into constructor payload expressions before payload inference. This supports nested empty collection payloads, named payload fields, and payloads containing nested generic function calls.
+- Added positive and negative regressions for nested empty collections, named payloads, nested generic calls, and incompatible nested element types.
+- Latest semantic suite: 183 tests; full clean-target workspace validation passed 240 tests (4 diagnostics, 183 semantic, 53 syntax).
+
+
+## Phase 2 checkpoint — generic trait method signatures
+
+- Trait method signatures now parse generic method parameters. Semantic conformance checks compare generic method arity and parameter/result types after alpha-normalizing method parameter names, including methods on parameterized traits.
+- Generic methods are rejected for trait objects as required by object-safety rules. Generic method bounds now support concrete types and other method generic parameters, including forward references and proof propagation into implementation bodies. References to enclosing trait/implementation parameters are rejected with E2122 pending trait-argument substitution; method-call resolution was not yet implemented at this checkpoint.
+- Added six semantic regression tests and one parser test. Latest semantic suite: 189 tests; full clean-target workspace validation passed 247 tests (4 diagnostics, 189 semantic, 54 syntax).
+
+
+## Phase 2 checkpoint — function effect subset compatibility
+
+- Function-value compatibility now accepts an implementation whose required capability set is a subset of the callback type's permitted capability set. Implementations requiring additional capabilities are rejected (E2011).
+- Generic function inference uses the same subset rule when specializing callback types. Added positive and negative higher-order callback tests.
+- Full transitive/private capability inference, cross-module effect inference, and complete nested effect subtyping remain outstanding.
+- Added seven semantic regression tests. Latest semantic suite: 198 tests; full clean-target workspace validation pending for this checkpoint.
+
+
+## Phase 2 checkpoint — private function effect inference
+
+- Private functions now infer required capabilities to a fixed point across same-module direct calls, function-value calls, and invoked higher-order callbacks. Recursive call cycles converge; explicitly declared effects are unioned with inferred effects.
+- Creating a closure does not add its body effects to the enclosing function; invoking the closure does. Public functions still must declare the effects required by private callees (E2051).
+- Added seven semantic regression tests covering direct/transitive effects, recursion, declared/inferred unions, callback invocation, uninvoked closures, and public declaration enforcement.
+- Cross-module/imported/external effect inference and complete nested effect subtyping remain outstanding.
+
+
+## Phase 2 checkpoint — generic trait method bounds
+
+- Generic trait method bounds now retain normalized trait identities and type arguments in method signatures. Method generic names are alpha-normalized, so renamed parameters compare correctly between trait and implementation.
+- Bounds can reference concrete types and other method generic parameters, including later parameters; proofs propagate into implementation method bodies. Unknown traits, wrong trait arity, and duplicate parameterized bounds are diagnosed.
+- References from method bounds to enclosing trait/implementation generic parameters are explicitly rejected with E2122 until trait-argument substitution is implemented. Method-call resolution remains unimplemented.
+- Added nine semantic regression tests. Latest semantic suite: 207 tests; full clean-target workspace validation passed 265 tests (4 diagnostics, 207 semantic, 54 syntax).
+
+
+## Phase 2 checkpoint — concrete instance method resolution
+
+- Method lookup now indexes inherent and trait implementation methods on named types. Inherent methods take precedence; a unique trait method resolves, while multiple matching trait methods produce E2131. Duplicate inherent definitions produce E2130.
+- Generic implementation arguments are inferred from the receiver type, implementation-level generic bounds are checked at the call site, and generic method parameters/bounds are inferred and validated. Private implementation methods infer same-module effects; trait implementation signatures include inferred effects for conformance.
+- Added fifteen semantic regression tests for inherent/trait methods, generic receivers and methods, bound proof checking, ambiguity/duplicates, precedence, and method effects. Latest semantic suite before direct-call inout work: 222 tests; full clean-target workspace validation passed 280 tests (4 diagnostics, 222 semantic, 54 syntax).
+- Trait-object dispatch, static methods, and imported/external method resolution remain outstanding.
+
+
+## Phase 2 checkpoint - direct and aliased function/method-call inout enforcement
+
+- Added an inout marker to call-argument AST nodes and parsed the marker before positional or named call arguments.
+- Function and method signatures now retain inout modes in function types, including direct calls, function-value aliases, chained aliases, and method aliases. Mismatches report E2132; inout arguments that are not mutable local bindings report E2133. Function-type compatibility rejects incompatible inout modes.
+- Added seven positive/negative semantic regression tests covering matching markers, missing markers, unexpected markers, and immutable bindings.
+- Focused semantic suite: 247 tests passed. Fresh-target Windows workspace validation passed 305 tests (4 diagnostics, 247 semantic, 54 syntax); formatting, workspace check, semantic-crate Clippy with warnings denied, diff check, and targeted secret scan passed. Changes remain local and uncommitted.
+
+## Phase 2 checkpoint - inout-aware function types
+
+- Function types now carry per-parameter inout modes. Function-type syntax accepts fn(inout Int) -> Int; aliases, chained aliases, method aliases, and generic substitutions preserve the mode metadata.
+- Direct calls and function-value calls validate E2132 marker mismatches and E2133 mutable-local requirements. Callback compatibility requires identical inout parameter modes.
+- Positive and negative regressions cover direct calls, aliases, method aliases, chained aliases, and callback compatibility. Focused semantic suite: 247 tests passed. Fresh-target full workspace validation passed 305 tests (4 diagnostics, 247 semantic, 54 syntax); formatting, workspace check, semantic-crate Clippy with warnings denied, diff check, and targeted secret scan passed.
+
+\n## Phase 2 checkpoint - enclosing generic method bounds\n\n- Removed the former E2122 restriction on generic method bounds referencing enclosing trait or implementation generic parameters. Trait-method bound arguments are now substituted recursively alongside the function signature when trait arguments are applied; substitutions also flow through generic implementation method resolution.\n- Regression coverage verifies matching parameterized trait bounds at call sites, rejects mismatched concrete trait arguments, and accepts inherent generic method bounds referencing implementation parameters. Historical checkpoint: focused semantic suite had 247 tests; later additions and the final 311-test validation are recorded below.\n
+\n## Phase 2 checkpoint - object-safe trait method dispatch\n\n- Dynamic trait-object values resolve object-safe instance methods from the indexed trait contract. Receiver parameters are removed from the callable signature; declared effects and inout modes are retained. Method values and aliases preserve those modes. Unknown trait members report E2093.\n- Regression tests cover ordinary dispatch, inout dispatch, method-value aliases, inout alias preservation, and unknown members. Focused semantic suite: 247 tests passed. Full fresh-target workspace validation is being rerun.\n
+\n## Phase 2 checkpoint - static associated functions\n\n- Added static associated-function lookup for inherent implementation blocks. A method whose first parameter is the implementation target remains an instance method; functions without that receiver are resolved through TypeName.function(...). Generic function parameters are inferred normally. Unknown static names report E2135. Static functions declared in generic implementation blocks remain unsupported because no receiver exists from which to infer implementation type arguments.\n- Regression coverage includes ordinary static calls, unknown names, and generic static functions. Focused semantic suite: 247 tests passed. Full fresh-target workspace validation is being rerun.\n
+
+## Phase 2 checkpoint - propagation boundaries and external signatures
+
+- Added semantic registration for functions declared inside `extern` blocks. Their parameter and return types now participate in ordinary call checking; duplicate names conflict with local or other external functions using E2002.
+- Added regression coverage for valid external calls, invalid external argument types, optional/fallible propagation through conditional value branches, incompatible propagation payloads inside a branch, and propagation attempted inside a contextually typed lambda.
+- Focused Windows tests passed: 2 external-function tests and 11 propagation tests. Full fresh-target Windows validation passed all 311 workspace tests (4 diagnostics, 253 semantic, 54 syntax); formatting, workspace check, semantic-crate Clippy with warnings denied, `git diff --check`, and targeted secret scan also passed.
+- Imported module symbol loading and cross-module/external capability inference remain incomplete. External declarations are signatures only; this does not link or execute foreign code, and does not implement the unsafe/native ABI boundary.
+
+- Follow-up regression: an external declaration colliding with a local function is rejected with E2002. Final fresh-target verification after this test passed 312 workspace tests (4 diagnostics, 254 semantic, 54 syntax), plus formatting, workspace check, semantic-crate Clippy with warnings denied, and diff check.
+
+
+## Phase 2 checkpoint - native capability on external declarations
+
+- External function signatures now carry the `native` capability. Public callers must declare that capability; missing declarations produce E2051. Private callers infer the effect through the existing same-module private-effect analysis.
+- Regression tests cover accepted declared-native calls, rejected public calls without the capability, private caller effect inference, function-value alias effect preservation, external argument type mismatches, and duplicate external/local names.
+- Focused external regression tests passed: 6/6. Fresh-target full Windows verification passed 315 workspace tests (4 diagnostics, 257 semantic, 54 syntax); `cargo fmt --all -- --check`, `cargo check --workspace`, semantic-crate Clippy with `-D warnings`, `git diff --check`, and targeted secret scan all passed.
+- This does not implement explicit `unsafe`-block enforcement, a native ABI, foreign linking, or execution. Imported module symbol loading and cross-module effect propagation remain incomplete.
+
+- Follow-up regression coverage confirms private callers infer `native` and external function-value aliases retain the capability requirement.
+
+
+## Phase 2 checkpoint - project module function resolution and native unsafe boundary
+
+- Added public `check_project` API accepting a map of canonical dot-separated module names to parsed modules. It indexes public function exports before checking importers, resolves `use path [as alias]` for direct function calls and function values, supports generic imported functions, and checks imported argument/result types and capability effects. Imported external declarations retain their `native` requirement and lexical `unsafe` marker.
+- Project diagnostics: E2140 for missing modules, E2141 for duplicate aliases, and E2142 for private or missing public function access. Tests cover explicit/default/dotted aliases, public/private visibility, missing modules, duplicate aliases, generic calls and aliases, argument mismatch, imported effects, and imported external calls.
+- External calls now require both the `native` capability and a lexical `unsafe { ... }` block. The unsafe marker is retained through function values but is not inferred as a capability. Unsafe scopes do not leak after the block and do not transfer into deferred lambda bodies. E2052 reports missing unsafe boundaries.
+- This does not yet resolve imported types, enums, traits, trait implementations, methods, re-exports, or Python imports. Public imported functions must declare effects; private effect inference remains same-module. Native ABI validation and foreign linking/execution are not implemented.
+- Fresh-target Windows verification passed 329 workspace tests (4 diagnostics, 271 semantic, 54 syntax); `cargo fmt --all -- --check`, `cargo check --workspace`, semantic-crate Clippy with warnings denied, and `git diff --check` passed. Targeted secret scan is rerun before the Phase 2 commit.
+
+
+## Phase 2 checkpoint - catch expressions and typed failure values
+
+- Added `catch` expression syntax with a scoped error binding and block handler. Semantic analysis requires a fallible input, types the handler binding as built-in `Error`, checks success and handler result compatibility, propagates expected result types into generic fallible calls, and permits handler paths that terminate through `return` or `fail`.
+- `fail` now requires a fallible enclosing function and accepts only `Str` or `Error`; invalid payloads report E2065. `catch` on a non-fallible expression reports E2064. `none` is now accepted as a value of an optional type, including generic optional inference.
+- Regression coverage includes parser precedence/recovery, error-binding scope, optional success payloads inside fallible wrappers, generic call result inference, handler type mismatches, terminating handlers, and invalid fail payloads.
+- Fresh-target Windows validation passed 345 workspace tests (4 diagnostics, 284 semantic, 57 syntax); `cargo fmt --all -- --check`, `cargo check --workspace`, and full workspace tests passed. This was the pre-final checkpoint; final post-refactor checks and the 346-test result are recorded in the latest checkpoint below.
+
+- Circular import detection reports E2143 with the discovered module cycle path; regression coverage verifies a two-module cycle.
+- Semantic-crate Clippy with warnings denied, `git diff --check`, and targeted secret scan passed. A broader `cargo clippy --workspace --all-targets -D warnings` was also attempted; it currently reports existing style/test lints in `astra-syntax` (for example, long functions and pattern style), so it is not claimed as passing.
+
+
+## Phase 2 checkpoint - explicit unsafe-call type metadata
+
+- Replaced the temporary internal unsafe marker with a dedicated `unsafe_call` property on semantic function types and indexed function metadata. It remains separate from the declared capability set (`native`).
+- The requirement survives function values, generic substitutions, imported external functions, and method/function-type transformations. Function-type compatibility rejects an unsafe external function where a safe callback type is required. Diagnostics display `unsafe fn(...)` rather than exposing an internal marker.
+- Private callers infer `native` as an effect, but the lexical unsafe requirement is discharged at the source call inside `unsafe { ... }`; callers of that private helper do not need to be unsafe.
+- Fresh-target final Windows validation after this refactor: 346 workspace tests (4 diagnostics, 285 semantic, 57 syntax).
+
+
+## Phase 2 acceptance gate - complete
+
+The Phase 2 deliverable in the master build plan is semantic type/effect analysis for types, traits, generics, matching, and capabilities, with positive and negative test suites green. That gate is complete.
+
+- [x] Type representations, expression checking, lexical scopes, function calls/values, return checking, contextual inference, generic function/record/enum inference, and inout validation.
+- [x] Trait declarations/implementations, generic and parameterized trait bounds, signature conformance, object-safety checks, and concrete method resolution.
+- [x] Recursive pattern-matrix exhaustiveness for Boolean, optional, tuple, and nested enum patterns; guarded patterns do not provide exhaustiveness.
+- [x] Capability/effect checks for direct calls, aliases, callbacks, returned closures, and same-module private call graphs; public functions declare required effects.
+- [x] External function signatures require `native` and lexical `unsafe` invocation; unsafe-call requirements remain separate from capability effects and survive aliases/imports.
+- [x] Project-level aliased public function imports, missing/private import diagnostics, duplicate aliases, and circular-import diagnostics.
+- [x] Optional/fallible propagation, `catch`, scoped `Error` bindings, and typed `fail` validation.
+- [x] Positive and negative semantic/parser suites green: 346 workspace tests (4 diagnostics, 285 semantic, 57 syntax).
+- [x] Final local Windows checks: `cargo fmt --all -- --check`, `cargo check --workspace`, `cargo test --workspace`, `cargo clippy --no-deps -p astra-sema --all-targets -- -D warnings`, `git diff --check`, targeted secret scan, and no `todo!()`/`unimplemented!()` macros in crates.
+
+Known scope limits are documented in README/SPEC: imported type/enum/trait/method resolution, re-exports and Python imports are not implemented; private effect inference is same-module; full nested effect subtyping and complete optional/fallible runtime/error semantics remain future work. No typed IR, interpreter, native backend, runtime, CLI, package manager, or standard library exists yet. The broader workspace Clippy command still reports style/test lints in `astra-syntax`; the Phase 2 semantic crate Clippy gate is clean.
+
+Phase 2 changes are prepared for commit and push to `main`. Phase 3 has not started and requires owner review/approval.
