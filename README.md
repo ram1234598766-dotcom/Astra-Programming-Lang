@@ -58,4 +58,4 @@ irm https://raw.githubusercontent.com/ram1234598766-dotcom/Astra-Programming-Lan
 
 ## Phase 1 source backups
 
-The checksummed source snapshots and sequential parser patches remain available under [backups](backups/). CLAUDE.md is intentionally excluded from backups.
+The checksummed source snapshots and sequential parser patches remain available under [backups](backups/).
