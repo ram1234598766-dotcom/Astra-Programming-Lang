@@ -4,6 +4,9 @@ members = [
     "crates/astra-diagnostics",
     "crates/astra-syntax",
     "crates/astra-sema",
+    "crates/astra-ir",
+    "crates/astra-vm",
+    "crates/astra-cli",
 ]
 
 [workspace.package]

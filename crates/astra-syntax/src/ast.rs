@@ -350,7 +350,17 @@ impl Pattern {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
+pub enum StringPart {
+    Text(String),
+    Expression(Expr),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Expr {
+    InterpolatedString {
+        parts: Vec<StringPart>,
+        span: Span,
+    },
     Name {
         value: String,
         span: Span,
@@ -478,6 +488,7 @@ impl Expr {
             | Self::Integer { span, .. }
             | Self::Float { span, .. }
             | Self::String { span, .. }
+            | Self::InterpolatedString { span, .. }
             | Self::Boolean { span, .. }
             | Self::None { span }
             | Self::List { span, .. }

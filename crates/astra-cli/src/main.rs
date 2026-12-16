@@ -1,0 +1,616 @@
+use astra_cli::{prepare, prepare_tests};
+use astra_vm::{MapKey, Value};
+use std::{
+    env, fs,
+    io::{self, Write},
+    process,
+};
+
+fn main() {
+    let mut args = env::args().skip(1);
+    let Some(command) = args.next() else {
+        usage();
+        process::exit(2);
+    };
+    if command == "repl" {
+        if has_extra_argument(args) {
+            usage();
+            process::exit(2);
+        }
+        run_repl();
+        return;
+    }
+    let Some(path) = args.next() else {
+        usage();
+        process::exit(2);
+    };
+    if command != "check" && command != "run" && command != "test" {
+        usage();
+        process::exit(2);
+    }
+    let source = match fs::read_to_string(&path) {
+        Ok(source) => source,
+        Err(error) => {
+            eprintln!("astra: cannot read {path}: {error}");
+            process::exit(2);
+        }
+    };
+    if command == "test" {
+        let filter = args.next();
+        if has_extra_argument(args) {
+            usage();
+            process::exit(2);
+        }
+        let prepared = match prepare_tests(&path, &source) {
+            Ok(program) => program,
+            Err(diagnostics) => {
+                print_diagnostics(&path, &source, diagnostics);
+                process::exit(1);
+            }
+        };
+        let selected = prepared
+            .tests
+            .iter()
+            .filter(|(label, _)| test_matches(label, filter.as_deref()))
+            .collect::<Vec<_>>();
+        let mut failures = 0;
+        for (label, function) in &selected {
+            match prepared.vm.run(function, vec![]) {
+                Ok(_) => println!("PASS {label}"),
+                Err(error) => {
+                    failures += 1;
+                    eprintln!("FAIL {label}:");
+                    print_runtime_error(&path, &source, &error);
+                }
+            }
+        }
+        println!(
+            "{} tests, {} passed, {} failed",
+            selected.len(),
+            selected.len() - failures,
+            failures
+        );
+        if failures > 0 {
+            process::exit(1);
+        }
+        return;
+    }
+    let prepared = match prepare(&path, &source) {
+        Ok(program) => program,
+        Err(diagnostics) => {
+            print_diagnostics(&path, &source, diagnostics);
+            process::exit(1);
+        }
+    };
+    if command == "check" {
+        if has_extra_argument(args) {
+            usage();
+            process::exit(2);
+        }
+        println!("checked {path}");
+        return;
+    }
+    let function = args.next().unwrap_or_else(|| "main".into());
+    if has_extra_argument(args) {
+        usage();
+        process::exit(2);
+    }
+    match prepared.vm.run(&function, vec![]) {
+        Ok(Value::Fallible(Err(error))) => {
+            eprintln!("unhandled fallible error: {error}");
+            process::exit(1);
+        }
+        Ok(value) => print_value(value),
+        Err(error) => {
+            print_runtime_error(&path, &source, &error);
+            process::exit(1);
+        }
+    }
+}
+
+#[allow(clippy::too_many_lines)]
+fn run_repl() {
+    let stdin = io::stdin();
+    let mut stdout = io::stdout();
+    let mut declarations = String::new();
+    let mut pending = String::new();
+    let mut counter = 0_u64;
+    println!("Astra 0.1 REPL — :help for commands, :quit to exit");
+    loop {
+        if pending.is_empty() {
+            print!("astra> ");
+        } else {
+            print!("....> ");
+        }
+        if stdout.flush().is_err() {
+            break;
+        }
+        let mut line = String::new();
+        match stdin.read_line(&mut line) {
+            Ok(0) | Err(_) => break,
+            Ok(_) => {}
+        }
+        if pending.is_empty() {
+            let command = line.trim();
+            if command.is_empty() {
+                continue;
+            }
+            if command == ":quit" || command == ":q" {
+                break;
+            }
+            if command == ":reset" || command == ":r" {
+                reset_repl_state(&mut declarations, &mut counter);
+                println!("REPL state reset");
+                continue;
+            }
+            if command == ":help" {
+                println!(
+                    "Enter an expression to evaluate it.\nEnter a function declaration to keep it for later expressions.\n:call <function>    invoke a retained zero-argument function and display its result\n:type <expression>  show the result type for supported VM values\n:help               show this help\n:reset              clear retained function declarations\n:quit               exit the REPL\nNote: local variables do not persist between prompts. Multiline expressions and declarations are supported."
+                );
+                continue;
+            }
+            if let Some(function) = command.strip_prefix(":call ") {
+                let function = function.trim();
+                if function.is_empty() {
+                    eprintln!("usage: :call <function>");
+                } else if declarations.trim().is_empty() {
+                    eprintln!("no retained function declarations");
+                } else {
+                    match prepare("<repl>", &declarations) {
+                        Ok(program) => match program.vm.run(function, vec![]) {
+                            Ok(value) => print_value(value),
+                            Err(error) => print_runtime_error(
+                                program.source.name(),
+                                program.source.text(),
+                                &error,
+                            ),
+                        },
+                        Err(diagnostics) => print_diagnostics("<repl>", &declarations, diagnostics),
+                    }
+                }
+                continue;
+            }
+        }
+        pending.push_str(&line);
+        if open_delimiter_count(&pending) > 0 {
+            continue;
+        }
+        let input = pending.trim();
+        if input.is_empty() {
+            pending.clear();
+            continue;
+        }
+        if let Some(expression) = input.strip_prefix(":type ") {
+            match prepare_expression(&declarations, "__astra_repl_type", expression) {
+                Ok((_, inferred)) => println!("{inferred}"),
+                Err((source, diagnostics)) => print_diagnostics("<repl>", &source, diagnostics),
+            }
+        } else if input.starts_with("fn ") || input.starts_with("pub fn ") {
+            let candidate =
+                format!("{declarations}\n{input}\nfn __astra_repl_probe() -> Int {{ 0 }}");
+            match prepare("<repl>", &candidate) {
+                Ok(_) => {
+                    declarations.push_str(input);
+                    declarations.push('\n');
+                    println!("definition accepted");
+                }
+                Err(diagnostics) => print_diagnostics("<repl>", &candidate, diagnostics),
+            }
+        } else {
+            let function = format!("__astra_repl_{counter}");
+            counter = counter.saturating_add(1);
+            match prepare_expression(&declarations, &function, input) {
+                Ok((program, _)) => match program.vm.run(&function, vec![]) {
+                    Ok(value) => print_value(value),
+                    Err(error) => {
+                        print_runtime_error(program.source.name(), program.source.text(), &error);
+                    }
+                },
+                Err((source, diagnostics)) => print_diagnostics("<repl>", &source, diagnostics),
+            }
+        }
+        pending.clear();
+    }
+    println!("Goodbye.");
+}
+
+fn reset_repl_state(declarations: &mut String, counter: &mut u64) {
+    declarations.clear();
+    *counter = 0;
+}
+
+fn open_delimiter_count(source: &str) -> usize {
+    let characters = source.chars().collect::<Vec<_>>();
+    let mut stack = Vec::new();
+    let mut quote: Option<(char, bool, bool)> = None;
+    let mut escaped = false;
+    let mut comment = false;
+    let mut index = 0;
+    while index < characters.len() {
+        let character = characters[index];
+        if comment {
+            if character == '\n' {
+                comment = false;
+            }
+            index += 1;
+            continue;
+        }
+        if let Some((delimiter, triple, raw)) = quote {
+            if triple {
+                if character == delimiter
+                    && characters.get(index + 1) == Some(&delimiter)
+                    && characters.get(index + 2) == Some(&delimiter)
+                {
+                    quote = None;
+                    index += 3;
+                    continue;
+                }
+            } else if escaped {
+                escaped = false;
+            } else if !raw && character == '\\' {
+                escaped = true;
+            } else if character == delimiter {
+                quote = None;
+            }
+            index += 1;
+            continue;
+        }
+        match character {
+            '#' => comment = true,
+            '\'' => quote = Some((character, false, false)),
+            '"' => {
+                let triple = characters.get(index + 1) == Some(&'"')
+                    && characters.get(index + 2) == Some(&'"');
+                let raw = index > 0 && characters[index - 1] == 'r';
+                quote = Some((character, triple, raw));
+                index += if triple { 3 } else { 1 };
+                continue;
+            }
+            '(' | '[' | '{' => stack.push(character),
+            ')' if stack.last() == Some(&'(') => {
+                stack.pop();
+            }
+            ']' if stack.last() == Some(&'[') => {
+                stack.pop();
+            }
+            '}' if stack.last() == Some(&'{') => {
+                stack.pop();
+            }
+            _ => {}
+        }
+        index += 1;
+    }
+    stack.len() + usize::from(quote.is_some())
+}
+
+fn prepare_expression(
+    declarations: &str,
+    function: &str,
+    expression: &str,
+) -> Result<(astra_cli::PreparedProgram, String), (String, Vec<astra_diagnostics::Diagnostic>)> {
+    // The current executable IR requires an explicit function result type. Probe the
+    // supported result types in order; the first fully checked/lowerable candidate is
+    // the expression's type. This keeps REPL inference aligned with the VM subset.
+    const CANDIDATES: &[&str] = &[
+        "Int",
+        "Float",
+        "Bool",
+        "Str",
+        "List<Int>",
+        "List<Float>",
+        "List<Bool>",
+        "List<Str>",
+        "List<List<Int>>",
+        "Map<Int, Int>",
+        "Map<Int, Str>",
+        "Map<Str, Int>",
+        "Map<Str, Str>",
+        "Map<Bool, Int>",
+        "(Int, Int)",
+        "(Int, Str)",
+        "(Str, Int)",
+        "(Bool, Bool)",
+        "(Int, Int, Int)",
+    ];
+    let mut last_error = None;
+    for inferred_type in CANDIDATES {
+        let source =
+            format!("{declarations}\nfn {function}() -> {inferred_type} {{ {expression} }}");
+        match prepare("<repl>", &source) {
+            Ok(program) => return Ok((program, (*inferred_type).to_owned())),
+            Err(diagnostics) => last_error = Some((source, diagnostics)),
+        }
+    }
+    Err(last_error.expect("the REPL type candidate list is non-empty"))
+}
+
+fn print_runtime_error(name: &str, source: &str, error: &astra_vm::VmError) {
+    let file = astra_diagnostics::SourceFile::new(name, source);
+    eprintln!("runtime error: {}", error.0);
+    if let Some(span) = error.1 {
+        let (line, column) = file.line_column(span.start);
+        eprintln!(" --> {}:{line}:{column}", file.name());
+    }
+    if !error.2.is_empty() {
+        eprintln!(" call stack:");
+        for frame in error.2.iter().rev() {
+            if let Some(span) = frame.span {
+                let (line, column) = file.line_column(span.start);
+                eprintln!("  at {} ({}:{line}:{column})", frame.function, file.name());
+            } else {
+                eprintln!("  at {}", frame.function);
+            }
+        }
+    }
+}
+
+fn print_diagnostics(name: &str, source: &str, diagnostics: Vec<astra_diagnostics::Diagnostic>) {
+    let file = astra_diagnostics::SourceFile::new(name, source);
+    for diagnostic in diagnostics {
+        eprint!("{}", diagnostic.render(&file));
+    }
+}
+
+fn print_value(value: Value) {
+    match value {
+        Value::Unit => println!("()"),
+        Value::Int(v) => println!("{v}"),
+        Value::Float(v) => println!("{v}"),
+        Value::Bool(v) => println!("{v}"),
+        Value::Str(v) => println!("{v}"),
+        Value::Error(v) => println!("Error({v})"),
+        Value::Fallible(Ok(value)) => println!("Ok({})", value_string(*value)),
+        Value::Fallible(Err(error)) => println!("Err({error})"),
+        Value::Optional(None) => println!("None"),
+        Value::Optional(Some(value)) => println!("Some({})", value_string(*value)),
+        Value::Enum {
+            enum_name,
+            variant,
+            payload,
+        } => {
+            if payload.is_empty() {
+                println!("{enum_name}.{variant}");
+            } else {
+                println!(
+                    "{enum_name}.{variant}({})",
+                    payload
+                        .iter()
+                        .cloned()
+                        .map(value_string)
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                );
+            }
+        }
+        Value::Record {
+            record_name,
+            fields,
+        } => {
+            println!(
+                "{}",
+                value_string(Value::Record {
+                    record_name,
+                    fields
+                })
+            );
+        }
+        Value::List(values) => println!("{}", value_string(Value::List(values))),
+        Value::Map(values) => println!("{}", value_string(Value::Map(values))),
+        Value::Set(values) => println!("{}", value_string(Value::Set(values))),
+        Value::Tuple(values) => println!("{}", value_string(Value::Tuple(values))),
+        Value::Closure(_) => println!("<closure>"),
+    }
+}
+
+fn value_string(value: Value) -> String {
+    match value {
+        Value::Unit => "()".into(),
+        Value::Int(v) => v.to_string(),
+        Value::Float(v) => v.to_string(),
+        Value::Bool(v) => v.to_string(),
+        Value::Str(v) => format!("\"{v}\""),
+        Value::Error(v) => format!("Error(\"{v}\")"),
+        Value::Fallible(Ok(value)) => format!("Ok({})", value_string(*value)),
+        Value::Fallible(Err(error)) => format!("Err(\"{error}\")"),
+        Value::Optional(None) => "None".into(),
+        Value::Optional(Some(value)) => format!("Some({})", value_string(*value)),
+        Value::Enum {
+            enum_name,
+            variant,
+            payload,
+        } => {
+            if payload.is_empty() {
+                format!("{enum_name}.{variant}")
+            } else {
+                format!(
+                    "{enum_name}.{variant}({})",
+                    payload
+                        .iter()
+                        .cloned()
+                        .map(value_string)
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                )
+            }
+        }
+        Value::Record {
+            record_name,
+            fields,
+        } => format!(
+            "{}({})",
+            record_name,
+            fields
+                .iter()
+                .cloned()
+                .map(value_string)
+                .collect::<Vec<_>>()
+                .join(", ")
+        ),
+        Value::List(values) => format!(
+            "[{}]",
+            values
+                .iter()
+                .cloned()
+                .map(value_string)
+                .collect::<Vec<_>>()
+                .join(", ")
+        ),
+        Value::Map(values) => format!(
+            "[{}]",
+            values
+                .iter()
+                .map(|(key, value)| format!(
+                    "{}: {}",
+                    map_key_string(key.clone()),
+                    value_string(value.clone())
+                ))
+                .collect::<Vec<_>>()
+                .join(", ")
+        ),
+        Value::Set(values) => format!(
+            "Set({})",
+            values
+                .iter()
+                .cloned()
+                .map(map_key_string)
+                .collect::<Vec<_>>()
+                .join(", ")
+        ),
+        Value::Tuple(values) => format!(
+            "({})",
+            values
+                .iter()
+                .cloned()
+                .map(value_string)
+                .collect::<Vec<_>>()
+                .join(", ")
+        ),
+        Value::Closure(_) => "<closure>".into(),
+    }
+}
+
+fn map_key_string(key: MapKey) -> String {
+    match key {
+        MapKey::Int(value) => value.to_string(),
+        MapKey::Bool(value) => value.to_string(),
+        MapKey::Str(value) => format!("\"{value}\""),
+    }
+}
+
+fn test_matches(label: &str, filter: Option<&str>) -> bool {
+    filter.is_none_or(|needle| label.contains(needle))
+}
+
+fn has_extra_argument(mut args: impl Iterator<Item = String>) -> bool {
+    args.next().is_some()
+}
+
+fn usage() {
+    eprintln!(
+        "Astra 0.1 - interpreter-first compiler prototype\n\nUSAGE:\n  astra check <file.astra>\n  astra run <file.astra> [function]\n  astra test <file.astra> [filter]\n  astra repl"
+    );
+}
+#[cfg(test)]
+mod repl_tests {
+    use super::*;
+
+    #[test]
+    fn repl_reset_clears_declarations_and_expression_counter() {
+        let mut declarations = "fn retained() -> Int { 42 }\\n".to_owned();
+        let mut counter = 17;
+        reset_repl_state(&mut declarations, &mut counter);
+        assert_eq!(declarations, "");
+        assert_eq!(counter, 0);
+    }
+
+    #[test]
+    fn cli_rejects_unexpected_trailing_arguments() {
+        assert!(!has_extra_argument(Vec::<String>::new().into_iter()));
+        assert!(has_extra_argument(
+            vec!["unexpected".to_owned()].into_iter()
+        ));
+        assert!(has_extra_argument(
+            vec!["first".to_owned(), "second".to_owned()].into_iter()
+        ));
+    }
+
+    #[test]
+    fn test_filter_matches_labels_by_substring_and_allows_empty_selection() {
+        assert!(test_matches("math adds numbers", None));
+        assert!(test_matches("math adds numbers", Some("adds")));
+        assert!(!test_matches("math adds numbers", Some("strings")));
+        assert!(test_matches("math adds numbers", Some("")));
+    }
+
+    #[test]
+    fn repl_delimiter_tracking_ignores_strings_and_comments() {
+        assert_eq!(open_delimiter_count("fn value() {\n if true { 42 }\n}"), 0);
+        assert_eq!(
+            open_delimiter_count("fn value() { let text = \\\"} [ (\\\" # ignored }\n"),
+            2
+        );
+        assert_eq!(open_delimiter_count("fn value() { # ignored }\n 42\n}"), 0);
+        assert_eq!(
+            open_delimiter_count(r#"fn value() { let text = """{ [ ( inside } ] )""" 42 }"#),
+            0
+        );
+        assert_eq!(open_delimiter_count("let text = \\\"still open"), 1);
+        assert_eq!(open_delimiter_count("([{"), 3);
+    }
+
+    #[test]
+    fn repl_infers_and_executes_integer_expressions() {
+        let (program, inferred) = prepare_expression("", "__repl", "40 + 2").unwrap();
+        assert_eq!(inferred, "Int");
+        assert_eq!(program.vm.run("__repl", vec![]).unwrap(), Value::Int(42));
+    }
+
+    #[test]
+    fn repl_supports_boolean_and_string_expressions() {
+        let (boolean, bool_type) = prepare_expression("", "__bool", "true").unwrap();
+        assert_eq!(bool_type, "Bool");
+        assert_eq!(boolean.vm.run("__bool", vec![]).unwrap(), Value::Bool(true));
+        let (string, string_type) = prepare_expression("", "__string", "\"hello\"").unwrap();
+        assert_eq!(string_type, "Str");
+        assert_eq!(
+            string.vm.run("__string", vec![]).unwrap(),
+            Value::Str("hello".into())
+        );
+    }
+
+    #[test]
+    fn repl_infers_supported_collection_and_tuple_types() {
+        let (list, list_type) = prepare_expression("", "__list", "[1, 2, 3]").unwrap();
+        assert_eq!(list_type, "List<Int>");
+        assert_eq!(
+            list.vm.run("__list", vec![]).unwrap(),
+            Value::list(vec![Value::Int(1), Value::Int(2), Value::Int(3)])
+        );
+
+        let (map, map_type) = prepare_expression("", "__map", "[\"answer\": 42]").unwrap();
+        assert_eq!(map_type, "Map<Str, Int>");
+        assert_eq!(
+            map.vm.run("__map", vec![]).unwrap(),
+            Value::map(std::collections::BTreeMap::from([(
+                MapKey::Str("answer".into()),
+                Value::Int(42),
+            )]))
+        );
+
+        let (tuple, tuple_type) = prepare_expression("", "__tuple", "(42, \"answer\")").unwrap();
+        assert_eq!(tuple_type, "(Int, Str)");
+        assert_eq!(
+            tuple.vm.run("__tuple", vec![]).unwrap(),
+            Value::tuple(vec![Value::Int(42), Value::Str("answer".into())])
+        );
+    }
+
+    #[test]
+    fn repl_retains_function_declarations_between_expressions() {
+        let declarations = "fn add(a: Int, b: Int) -> Int { a + b }";
+        let (program, inferred) =
+            prepare_expression(declarations, "__call", "add(19, 23)").unwrap();
+        assert_eq!(inferred, "Int");
+        assert_eq!(program.vm.run("__call", vec![]).unwrap(), Value::Int(42));
+    }
+}

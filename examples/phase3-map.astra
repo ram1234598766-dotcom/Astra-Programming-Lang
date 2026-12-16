@@ -1,0 +1,6 @@
+fn main() -> Map<Str, Int> {
+    var values = ["answer": 41]
+    values["answer"] = 42
+    values["meaning"] = 42
+    values
+}

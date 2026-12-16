@@ -1,0 +1,12 @@
+fn apply(operation: fn(Int) -> Int) -> Int {
+    operation(2)
+}
+
+fn make_adder(base: Int) -> fn(Int) -> Int {
+    (value: Int) => base + value
+}
+
+fn main() -> Int {
+    let add = make_adder(40)
+    apply(add)
+}

@@ -1,0 +1,19 @@
+fn classify(value: Int) -> Int {
+    match value {
+        0 => 10,
+        1 if value == 1 => 20,
+        selected if selected > 1 => selected + 40,
+        _ => 0
+    }
+}
+
+fn main() -> Int {
+    classify(2)
+}
+
+fn classify_pair(value: (Int, Int)) -> Int {
+    match value {
+        (first, 2) => first + 40,
+        _ => 0
+    }
+}

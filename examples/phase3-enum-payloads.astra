@@ -1,0 +1,26 @@
+enum Result {
+    Ok(Int),
+    Error(message: Str)
+}
+
+enum Message {
+    Text(value: Str, code: Int)
+}
+
+fn result_value(value: Result) -> Int {
+    match value {
+        Ok(answer) => answer,
+        Error(_) => 0
+    }
+}
+
+fn sample() -> Message {
+    Message.Text(code: 42, value: "answer")
+}
+
+fn main() -> Int {
+    match sample() {
+        Text(text, code) if text == "answer" => result_value(Result.Ok(code)),
+        Text(_, _) => 0
+    }
+}

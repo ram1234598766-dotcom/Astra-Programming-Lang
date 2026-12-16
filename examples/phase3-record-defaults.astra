@@ -1,0 +1,7 @@
+type Point { x: Int = 40 + 2, label: Str = "default", y: Int }
+type Box<T> { value: T = 42 }
+fn main() -> Int {
+    let point = Point(y: 0)
+    let box = Box()
+    point.x + box.value
+}

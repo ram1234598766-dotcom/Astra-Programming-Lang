@@ -1,0 +1,10 @@
+fn succeed(value: Int) -> Int! { value }
+fn failer() -> Int! { fail "unavailable" }
+fn relay() -> Int! { failer()? }
+fn relay_explicit() -> Int! { return failer()? }
+fn handled() -> Int { failer() catch err { 42 } }
+fn typed_error(value: Int!) -> Int { value catch err { let message: Error = err
+ 42 } }
+fn forward() -> Int! { failer() catch err { fail err } }
+fn consume(value: Int!) -> Int { value catch err { 0 } }
+fn main() -> Int { handled() + (succeed(1) catch err { 0 }) + typed_error(failer()) }

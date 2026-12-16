@@ -1,0 +1,20 @@
+[package]
+name = "astra-cli"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "astra"
+path = "src/main.rs"
+
+[dependencies]
+astra-diagnostics = { path = "../astra-diagnostics" }
+astra-ir = { path = "../astra-ir" }
+astra-sema = { path = "../astra-sema" }
+astra-syntax = { path = "../astra-syntax" }
+astra-vm = { path = "../astra-vm" }
+
+[lints]
+workspace = true

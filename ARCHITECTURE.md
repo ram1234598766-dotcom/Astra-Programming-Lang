@@ -29,7 +29,7 @@ astra/
 ├── crates/
 │   ├── astra-syntax/           # lexer, lossless syntax tree, parser, spans
 │   ├── astra-diagnostics/      # diagnostic model, codes, renderers
-│   ├── astra-types/            # scopes, name resolution, types, effects
+│   ├── astra-sema/             # scopes, name resolution, types, effects
 │   ├── astra-ir/               # typed IR, lowering, optimisation, ownership
 │   ├── astra-vm/               # bytecode compiler and interpreter
 │   ├── astra-llvm/             # LLVM IR generation and target emission
@@ -136,6 +136,12 @@ Optimisations must be deterministic and individually testable. The first impleme
 - Bytecode format internal to the compiler release (not promised as a stable user-facing ABI in 0.1).
 - Bytecode compiler from typed IR.
 - Interpreter for values, calls, control flow, error propagation, closures, and tests.
+- The Phase 3 VM prototype now supports typed closure values, generated closure functions, by-value snapshots of referenced free lexical locals, nested/returned closures, local function-value invocation, and function-typed parameters/results. Closure capture layouts and signatures are checked at runtime; captured collection containers participate in VM lifetime tracking.
+- The Phase 3 IR/VM lowers expression-valued match arms for Bool/Int/Float/Str literals, wildcard and binding patterns, guards, nested tuple patterns, and enum variants with supported nested payload patterns, including concrete generic enum instantiations. It evaluates the subject once, scopes binding slots to the matching arm, preserves arm order, checks variant tags before extracting payloads, and traps defensively if no arm matches. Under approved decision D022, optional values use a distinct runtime representation with `Some(value)` and `none` construction, `Some(binding)`/`none` match patterns, guard fallback, semantic exhaustiveness checks, contextual construction inside lists, maps, and tuples, and recursive host-boundary validation of nested optional values. Under approved decision D024, postfix `?` unwraps `Some(value)` and immediately returns `none` from an optional-returning function when absence is encountered, including explicit-return paths; the operand is evaluated once and absence remains distinct from fallible errors. Under approved decision D023, fallible values use a distinct success/error runtime wrapper; successful returns are wrapped, `fail` constructs or forwards message-bearing errors, `?` propagates failures through fallible callers, and `catch` branches to a handler with a scoped `Error` binding. Runtime panics remain separate from fallible errors. Approved D030 adds source-mapped stack traces; approved D031 represents expected fallible errors as structured message-and-cause values. Under approved D025, `astra run` converts an unhandled top-level fallible error into a concise stderr message and exit status 1, while successful results retain exit status 0 and REPL `:call` continues displaying errors interactively.
+- The Phase 3 IR/VM supports unit and payload-bearing enums under approved decision D015. Runtime values carry nominal enum identity, variant tag, and ordered payload values. Concrete generic instantiations are monomorphized into distinct identities such as `Option<Int>` and `Option<Str>`; generic parameters are substituted through supported collection and tuple payload shapes before constructor, pattern, and host-boundary validation. Generic enum constructors infer arguments from primitive, list, map, and tuple payload values, and other expressions with statically known types such as local values and function results, when the evidence is complete and consistent; payload-free variants require contextual typing. Named constructor arguments are normalized to declaration order, and payload extraction occurs only after the variant tag matches.
+- Under approved decision D017, map iteration materializes a deterministic ascending-key snapshot at loop entry; each loop binding receives a two-element `(key, value)` tuple, and source-map mutation cannot alter the active traversal. The snapshot is charged to the shared collection-element budget.
+- The Phase 3 IR/VM supports records under approved decision D016 and generic record instantiation under D020–D021. Runtime values carry nominal record identity and ordered field values; metadata is specialized per concrete generic identity and retains both concrete generic arguments and substituted field types. Constructors require all fields by name, infer generic arguments from field-value types (including nested generic record values), and normalize values to declaration order. Nested generic fields such as `Envelope<T> { payload: Box<List<T>> }` are recursively instantiated with distinct concrete identities. Placeholder metadata safely resolves recursive generic record declarations without unbounded expansion. Field access lowers to a checked indexed projection that verifies nominal identity. Host-boundary validation checks identity, field count, and recursively substituted nested field types. Field defaults are evaluated as typed compile-time constants during lowering under D027; direct field mutation is supported only through mutable local record bindings under D026.
+- Lambda-local `return` statements infer and validate closure result types, including conditionals whose branches both return. The current executable closure subset infers lambda parameter types from expected function types supplied by local annotations, function arguments/returns, and conditional results; context-free lambdas still require explicit parameter types. It excludes `inout` lambda parameters and effect-bearing function types. This prototype does not yet implement the full runtime ownership model described below.
 - The same runtime value semantics as native code, including copy-on-write and `Shared` behaviour.
 - `comptime` runs in a restricted VM instance with no host capabilities and strict step/memory fuel.
 - Runtime panics include original `.astra` source locations.
@@ -315,3 +321,30 @@ The recommendations for all seven Phase 0 questions are in `SPEC.md` §20. The a
 7. Performance targets that may be unrealistic for an early implementation; results must be measured rather than asserted.
 
 No code is implemented by this document. Phase 1 starts only after explicit approval.
+## Phase 3 record mutation boundary
+
+Direct record-field assignment lowers to a dedicated IR statement and VM instruction. The source-level root must be a mutable local; the field is resolved against concrete record metadata and the replacement is type-checked. The VM verifies nominal identity and field layout before replacing the declaration-order slot. Nested paths and shared mutable aliases are intentionally excluded; record values remain value-owned.
+
+## Phase 3 record default boundary
+
+Record field defaults are evaluated during lowering by the same fuel-bounded, side-effect-free constant evaluator used for `comptime`. The supported subset is literal and pure scalar expressions; names, calls, statements, and effects are rejected. Defaults are stored as typed IR constants in declaration order. Constructor arguments are resolved by field name; explicit values override defaults, and omitted fields without defaults are errors. Generic defaults are validated after type substitution and may provide generic inference evidence. The VM receives fully materialized record fields and does not execute initializer expressions.
+
+
+## Phase 3 string interpolation boundary
+
+Ordinary quoted strings lower to a sequence of literal text and typed expressions. The VM evaluates each expression once in source order, accepts only `Str`, `Int`, `Float`, and `Bool`, and concatenates their deterministic scalar display. `{{` and `}}` are decoded as literal braces. Raw and triple-quoted strings remain literal. The semantic checker rejects unsupported values before bytecode execution; the VM retains a defensive type guard.
+
+
+## Phase 3 source-mapped runtime diagnostics (D030)
+
+Each compiled bytecode instruction retains a source span aligned with its instruction index. The VM records the active instruction span and decorates runtime failures with structured source location and ordered function frames as recursive calls unwind. The innermost failing span is preserved; caller frames retain their call-site spans. The CLI resolves byte offsets through the source file's Unicode-aware line/column mapper and prints the runtime error plus an ordered call stack. This is diagnostic context for VM panics and invalid runtime states; expected `T!` values remain ordinary fallible results and are not converted into panics. Source maps currently identify the enclosing lowered statement/expression region rather than guaranteeing token-level precision for every synthetic instruction.
+
+
+### Structured fallible errors
+
+The VM represents expected failures with a public `ErrorValue`: a message and an optional boxed cause. `ErrorValue::new` creates a root error and `ErrorValue::with_cause` constructs a causal chain; `message()` and `cause()` expose read-only inspection. `Value::Error` and the error arm of `Value::Fallible` retain this structure. `fail Error`, postfix `?`, and `catch` forward or bind the intact value without flattening causes. Display remains intentionally concise and shows only the outer message. This model applies only to recoverable `T!` failures; VM panics remain separate and are not caught by `catch`.
+
+
+### D032 lexical defer execution (approved; implemented and validated 2026-12-16)
+
+The IR preserves lexical scope boundaries and lowers deferred expressions without evaluating them at registration. The VM compiles each deferred expression into out-of-line bytecode, retains an instruction-aligned source map, and executes registered expressions in LIFO order against the live lexical frame when the scope exits. Cleanup runs on normal scope exit, function return, fallible and optional propagation, loop `break`/`continue`, runtime-error unwinding, and host-panic unwinding. Cleanup continues after secondary cleanup failures; the original runtime error or panic remains primary. Regression tests cover live local reads, all supported exit paths, nested scopes, cleanup failures, panic preservation, and source-map alignment.

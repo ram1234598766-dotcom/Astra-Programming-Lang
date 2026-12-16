@@ -1,0 +1,18 @@
+enum Option<T> { Some(T), None }
+enum Packet<T> { Items(List<T>), Empty }
+fn make_option() -> Option<Int> {
+    let value = Option.Some(42)
+    value
+}
+fn make_packet() -> Packet<Str> { Packet.Items(["answer"]) }
+fn main() -> Int {
+    let option = make_option()
+    let packet = make_packet()
+    match option {
+        Some(answer) => match packet {
+            Items(items) => if items[0] == "answer" { answer } else { 0 },
+            Empty => 0
+        },
+        None => 0
+    }
+}

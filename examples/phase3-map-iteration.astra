@@ -1,0 +1,11 @@
+fn main() -> Int {
+    let scores: Map<Str, Int> = ["zeta": 2, "alpha": 40]
+    var total = 0
+    for entry in scores {
+        let key = entry[0]
+        let value = entry[1]
+        if key == "alpha" { total += value }
+        else { total += value }
+    }
+    total
+}

@@ -1,0 +1,10 @@
+enum Color { Red, Green, Blue }
+fn selected() -> Color { Color.Green() }
+fn score(color: Color) -> Int {
+    match color {
+        Red => 0,
+        Green => 42,
+        Blue => 1
+    }
+}
+fn main() -> Int { score(selected()) }

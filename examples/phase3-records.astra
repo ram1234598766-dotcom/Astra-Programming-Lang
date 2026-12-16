@@ -1,0 +1,28 @@
+type Point {
+    x: Int,
+    label: Str
+}
+
+type Box {
+    point: Point,
+    enabled: Bool
+}
+
+type ValueBox<T> {
+    value: T
+}
+
+fn make_point() -> Point {
+    Point(label: "answer", x: 42)
+}
+
+fn main() -> Int {
+    let point = make_point()
+    let box = Box(enabled: true, point: point)
+    let generic = ValueBox(value: box.point.x)
+    if box.enabled {
+        generic.value
+    } else {
+        0
+    }
+}

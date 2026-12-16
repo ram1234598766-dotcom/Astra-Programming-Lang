@@ -32,7 +32,32 @@ pub struct ParseResult {
 }
 
 /// Parses one complete Astra source file.
+/// Parses one standalone expression fragment, used by string interpolation.
 #[must_use]
+pub fn parse_expression_fragment(source: &str) -> (Option<Expr>, Vec<Diagnostic>) {
+    parse_expression_fragment_at(source, 0)
+}
+
+fn parse_expression_fragment_at(source: &str, offset: usize) -> (Option<Expr>, Vec<Diagnostic>) {
+    let padded = format!("{}{}", " ".repeat(offset), source);
+    let LexResult {
+        tokens,
+        mut diagnostics,
+    } = lex(&padded);
+    let mut parser = Parser::new(&padded, &tokens);
+    let expression = parser.parse_expression(0);
+    parser.skip_all_trivia();
+    if !parser.at_eof() {
+        parser.diagnostics.push(Diagnostic::error(
+            "E0103",
+            "unexpected tokens after interpolated expression",
+            parser.current_span(),
+        ));
+    }
+    diagnostics.extend(parser.diagnostics);
+    (expression, diagnostics)
+}
+
 pub fn parse(source: &str) -> ParseResult {
     let LexResult {
         tokens,
@@ -54,6 +79,137 @@ struct Parser<'source, 'tokens> {
     cursor: usize,
     diagnostics: Vec<Diagnostic>,
     suppress_lambda: bool,
+}
+
+fn parse_interpolated_parts(
+    lexeme: &str,
+    span: Span,
+) -> Result<Option<Vec<crate::ast::StringPart>>, Diagnostic> {
+    let content = lexeme.get(1..lexeme.len().saturating_sub(1)).unwrap_or("");
+    if !content.contains('{') && !content.contains('}') {
+        return Ok(None);
+    }
+    let mut parts = Vec::new();
+    let mut text = String::new();
+    let mut chars = content.char_indices().peekable();
+    let mut has_interpolation_syntax = false;
+    while let Some((index, ch)) = chars.next() {
+        if ch == '{' {
+            if chars.peek().is_some_and(|(_, next)| *next == '{') {
+                chars.next();
+                text.push('{');
+                has_interpolation_syntax = true;
+                continue;
+            }
+            if !text.is_empty() {
+                parts.push(crate::ast::StringPart::Text(std::mem::take(&mut text)));
+            }
+            let expression_start = index + 1;
+            let suffix = &content[expression_start..];
+            // Normalize escaped quote delimiters inside interpolation expressions
+            // while preserving byte offsets for diagnostics and source spans.
+            let mut normalized_bytes = suffix.as_bytes().to_vec();
+            let mut inside_embedded_string = false;
+            let mut index = 0;
+            while index + 1 < normalized_bytes.len() {
+                if normalized_bytes[index] == b'\\' && normalized_bytes[index + 1] == b'"' {
+                    if inside_embedded_string {
+                        normalized_bytes[index] = b'"';
+                        normalized_bytes[index + 1] = b' ';
+                    } else {
+                        normalized_bytes[index] = b' ';
+                        normalized_bytes[index + 1] = b'"';
+                    }
+                    inside_embedded_string = !inside_embedded_string;
+                    index += 2;
+                } else {
+                    index += 1;
+                }
+            }
+            let normalized_suffix =
+                String::from_utf8(normalized_bytes).expect("quote normalization preserves UTF-8");
+            let LexResult { tokens, .. } = lex(&normalized_suffix);
+            let mut brace_depth = 0usize;
+            let mut expression_end = None;
+            for token in tokens {
+                match token.kind {
+                    TokenKind::Punct(Punct::LBrace) => brace_depth += 1,
+                    TokenKind::Punct(Punct::RBrace) if brace_depth == 0 => {
+                        expression_end = Some(token.span.start);
+                        break;
+                    }
+                    TokenKind::Punct(Punct::RBrace) => brace_depth -= 1,
+                    TokenKind::Eof => break,
+                    _ => {}
+                }
+            }
+            let Some(expression_end) = expression_end else {
+                return Err(Diagnostic::error(
+                    "E0130",
+                    "unterminated string interpolation; expected `}`",
+                    span,
+                ));
+            };
+            let expression_source = &normalized_suffix[..expression_end];
+            let absolute_offset = span.start + 1 + expression_start;
+            let (expression, diagnostics) =
+                parse_expression_fragment_at(expression_source, absolute_offset);
+            if let Some(diagnostic) = diagnostics.into_iter().next() {
+                return Err(Diagnostic::error(
+                    "E0132",
+                    format!(
+                        "invalid string interpolation expression: {}",
+                        diagnostic.message
+                    ),
+                    span,
+                ));
+            }
+            let Some(expression) = expression else {
+                return Err(Diagnostic::error(
+                    "E0130",
+                    "expected an expression inside string interpolation",
+                    span,
+                ));
+            };
+            parts.push(crate::ast::StringPart::Expression(expression));
+            has_interpolation_syntax = true;
+            // Consume through the matching closing brace. The cursor is byte-based,
+            // while char_indices keeps all subsequent slicing on UTF-8 boundaries.
+            let consumed_end = expression_start + expression_end;
+            while chars
+                .peek()
+                .is_some_and(|(offset, _)| *offset < consumed_end)
+            {
+                chars.next();
+            }
+            let Some((_, closing)) = chars.next() else {
+                return Err(Diagnostic::error(
+                    "E0130",
+                    "unterminated string interpolation; expected `}`",
+                    span,
+                ));
+            };
+            debug_assert_eq!(closing, '}');
+        } else if ch == '}' {
+            if chars.peek().is_some_and(|(_, next)| *next == '}') {
+                chars.next();
+                text.push('}');
+                has_interpolation_syntax = true;
+            } else {
+                return Err(Diagnostic::error(
+                    "E0131",
+                    "unmatched `}` in interpolated string; use `}}` for a literal brace",
+                    span,
+                ));
+            }
+        } else {
+            text.push(ch);
+        }
+    }
+    if !text.is_empty() {
+        parts.push(crate::ast::StringPart::Text(text));
+    }
+    Ok(has_interpolation_syntax.then_some(parts))
 }
 
 impl<'source, 'tokens> Parser<'source, 'tokens> {
@@ -1230,11 +1386,28 @@ impl<'source, 'tokens> Parser<'source, 'tokens> {
             }
             TokenKind::IntegerLiteral(value) => Some(Expr::Integer { value, span }),
             TokenKind::FloatLiteral(value) => Some(Expr::Float { value, span }),
-            TokenKind::StringLiteral { kind, lexeme } => Some(Expr::String {
-                kind,
-                value: lexeme,
-                span,
-            }),
+            TokenKind::StringLiteral { kind, lexeme } => {
+                if kind == StringKind::Quoted {
+                    match parse_interpolated_parts(&lexeme, span) {
+                        Ok(Some(parts)) => Some(Expr::InterpolatedString { parts, span }),
+                        Ok(None) => Some(Expr::String {
+                            kind,
+                            value: lexeme,
+                            span,
+                        }),
+                        Err(diagnostic) => {
+                            self.diagnostics.push(diagnostic);
+                            None
+                        }
+                    }
+                } else {
+                    Some(Expr::String {
+                        kind,
+                        value: lexeme,
+                        span,
+                    })
+                }
+            }
             TokenKind::Keyword(Keyword::True) => Some(Expr::Boolean { value: true, span }),
             TokenKind::Keyword(Keyword::False) => Some(Expr::Boolean { value: false, span }),
             TokenKind::Keyword(Keyword::None) => Some(Expr::None { span }),
@@ -2110,6 +2283,73 @@ mod tests {
             result.diagnostics
         );
         result
+    }
+
+    #[test]
+    fn parses_interpolated_strings_and_escaped_braces() {
+        let result = parse(r#"fn main(name: Str) -> Str { "hello {name}! {{ok}}" }"#);
+        assert!(result.diagnostics.is_empty(), "{:?}", result.diagnostics);
+        let Item::Function(function) = &result.module.items[0] else {
+            panic!("expected function");
+        };
+        let Some(Expr::InterpolatedString { parts, .. }) = function.body.tail.as_deref() else {
+            panic!("expected interpolated string");
+        };
+        assert_eq!(parts.len(), 3);
+        assert!(matches!(parts[1], crate::ast::StringPart::Expression(_)));
+        assert_eq!(parts[2], crate::ast::StringPart::Text("! {ok}".into()));
+    }
+
+    #[test]
+    fn parses_literal_escaped_braces_without_interpolation() {
+        let result = parse(r#"fn main() -> Str { "{{literal}}" }"#);
+        assert!(result.diagnostics.is_empty(), "{:?}", result.diagnostics);
+        let Item::Function(function) = &result.module.items[0] else {
+            panic!("expected function");
+        };
+        let Some(Expr::InterpolatedString { parts, .. }) = function.body.tail.as_deref() else {
+            panic!("expected escaped-brace string");
+        };
+        assert_eq!(parts, &[crate::ast::StringPart::Text("{literal}".into())]);
+    }
+
+    #[test]
+    fn interpolation_scanner_ignores_braces_inside_embedded_strings_and_blocks() {
+        let result = parse(r#"fn main() -> Str { "value={if true { \"}}\" } else { \"{{\" }}" }"#);
+        assert!(result.diagnostics.is_empty(), "{:?}", result.diagnostics);
+        let Item::Function(function) = &result.module.items[0] else {
+            panic!("expected function");
+        };
+        assert!(matches!(
+            function.body.tail.as_deref(),
+            Some(Expr::InterpolatedString { .. })
+        ));
+    }
+
+    #[test]
+    fn rejects_unmatched_and_empty_interpolation_braces() {
+        let unmatched = parse(r#"fn main() -> Str { "bad }" }"#);
+        assert!(
+            unmatched
+                .diagnostics
+                .iter()
+                .any(|diagnostic| diagnostic.code == "E0131")
+        );
+        let empty = parse(r#"fn main() -> Str { "bad {}" }"#);
+        assert!(
+            empty
+                .diagnostics
+                .iter()
+                .any(|diagnostic| diagnostic.code == "E0132")
+        );
+    }
+
+    #[test]
+    fn raw_and_multiline_strings_remain_non_interpolating() {
+        let result = parse(r#"fn main() { let raw = r"{name}" let multi = """{name}""" }"#);
+        assert!(result.diagnostics.is_empty(), "{:?}", result.diagnostics);
+        let debug = format!("{:?}", result.module);
+        assert!(!debug.contains("InterpolatedString"));
     }
 
     #[test]

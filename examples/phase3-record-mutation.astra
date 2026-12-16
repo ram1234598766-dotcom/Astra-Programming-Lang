@@ -1,0 +1,10 @@
+type Point {
+    x: Int,
+    label: Str
+}
+
+fn main() -> Int {
+    var point = Point(x: 1, label: "before")
+    point.x = 42
+    if point.x == 42 { 42 } else { 0 }
+}

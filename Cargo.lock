@@ -3,8 +3,27 @@
 version = 4
 
 [[package]]
+name = "astra-cli"
+version = "0.1.0"
+dependencies = [
+ "astra-diagnostics",
+ "astra-ir",
+ "astra-sema",
+ "astra-syntax",
+ "astra-vm",
+]
+
+[[package]]
 name = "astra-diagnostics"
 version = "0.1.0"
+
+[[package]]
+name = "astra-ir"
+version = "0.1.0"
+dependencies = [
+ "astra-diagnostics",
+ "astra-syntax",
+]
 
 [[package]]
 name = "astra-sema"
@@ -19,4 +38,14 @@ name = "astra-syntax"
 version = "0.1.0"
 dependencies = [
  "astra-diagnostics",
+]
+
+[[package]]
+name = "astra-vm"
+version = "0.1.0"
+dependencies = [
+ "astra-diagnostics",
+ "astra-ir",
+ "astra-sema",
+ "astra-syntax",
 ]

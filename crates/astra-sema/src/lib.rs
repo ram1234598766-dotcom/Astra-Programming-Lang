@@ -24,6 +24,7 @@ pub enum Type {
     F32,
     List(Box<Type>),
     Map(Box<Type>, Box<Type>),
+    Set(Box<Type>),
     Tuple(Vec<Type>),
     Named(String, Vec<Type>),
     Optional(Box<Type>),
@@ -40,7 +41,9 @@ pub enum Type {
     DynamicTrait(String),
 }
 impl Type {
-    fn show(&self) -> String {
+    /// Return a stable, source-like name for diagnostics and interactive tooling.
+    #[must_use]
+    pub fn display_name(&self) -> String {
         match self {
             Self::Error => "<error>".into(),
             Self::Int => "Int".into(),
@@ -54,15 +57,19 @@ impl Type {
             Self::U32 => "U32".into(),
             Self::U64 => "U64".into(),
             Self::F32 => "F32".into(),
-            Self::List(t) => format!("List<{}>", t.show()),
-            Self::Map(k, v) => format!("Map<{}, {}>", k.show(), v.show()),
+            Self::List(t) => format!("List<{}>", t.display_name()),
+            Self::Map(k, v) => format!("Map<{}, {}>", k.display_name(), v.display_name()),
+            Self::Set(t) => format!("Set<{}>", t.display_name()),
             Self::Tuple(v) => format!(
                 "({})",
-                v.iter().map(Self::show).collect::<Vec<_>>().join(", ")
+                v.iter()
+                    .map(Self::display_name)
+                    .collect::<Vec<_>>()
+                    .join(", ")
             ),
             Self::Named(n, _) => n.clone(),
-            Self::Optional(t) => format!("{} | none", t.show()),
-            Self::Fallible(t) => format!("{}!", t.show()),
+            Self::Optional(t) => format!("{} | none", t.display_name()),
+            Self::Fallible(t) => format!("{}!", t.display_name()),
             Self::DynamicTrait(n) => format!("dyn {n}"),
             Self::Function {
                 parameters,
@@ -74,12 +81,18 @@ impl Type {
                 if *unsafe_call { "unsafe " } else { "" },
                 parameters
                     .iter()
-                    .map(Self::show)
+                    .map(Self::display_name)
                     .collect::<Vec<_>>()
                     .join(", "),
-                result.show()
+                result.display_name()
             ),
         }
+    }
+
+    /// Backwards-compatible shorthand used by existing diagnostics and tests.
+    #[must_use]
+    pub fn show(&self) -> String {
+        self.display_name()
     }
 }
 #[derive(Clone, Debug, Default)]
@@ -615,6 +628,14 @@ fn type_to_syntax(ty: &Type) -> ast::TypeSyntax {
             ast::TypeKind::Named {
                 name: "Map".into(),
                 arguments: vec![type_to_syntax(key), type_to_syntax(value)],
+            },
+            false,
+            false,
+        ),
+        Type::Set(element) => (
+            ast::TypeKind::Named {
+                name: "Set".into(),
+                arguments: vec![type_to_syntax(element)],
             },
             false,
             false,
@@ -1190,6 +1211,8 @@ struct Checker<'a> {
     active_generic_bounds: BTreeMap<String, BTreeSet<String>>,
     active_generic_traits: BTreeMap<String, Vec<ResolvedTraitBound>>,
     scopes: Vec<BTreeMap<String, Binding>>,
+    lambda_scope_depths: Vec<usize>,
+    lambda_return_collectors: Vec<Vec<Type>>,
     active_uses: BTreeSet<String>,
     unsafe_depth: usize,
     effect_collectors: Vec<BTreeSet<String>>,
@@ -1246,6 +1269,8 @@ impl<'a> Checker<'a> {
             active_generic_bounds: BTreeMap::new(),
             active_generic_traits: BTreeMap::new(),
             scopes: vec![],
+            lambda_scope_depths: Vec::new(),
+            lambda_return_collectors: Vec::new(),
             active_uses: BTreeSet::new(),
             unsafe_depth: 0,
             effect_collectors: Vec::new(),
@@ -2371,6 +2396,9 @@ impl<'a> Checker<'a> {
                     if self.return_type != Type::None {
                         self.expect_return_value(&got, *span);
                     }
+                    if let Some(returns) = self.lambda_return_collectors.last_mut() {
+                        returns.push(got);
+                    }
                 }
                 Statement::Fail { value, span } => {
                     let error_type = self.expr(value);
@@ -2408,6 +2436,16 @@ impl<'a> Checker<'a> {
                     let rhs = self.expr(value);
                     if let Expr::Name { value: n, .. } = target {
                         if let Some(b) = self.lookup(n) {
+                            if self.lambda_scope_depths.last().is_some_and(|boundary| {
+                                self.lookup_scope_index(n)
+                                    .is_some_and(|index| index < *boundary)
+                            }) {
+                                self.err(
+                                    "E2064",
+                                    format!("cannot assign to captured binding {n}; closures capture values"),
+                                    *span,
+                                );
+                            }
                             if !b.mutable {
                                 self.err(
                                     "E2010",
@@ -2421,8 +2459,48 @@ impl<'a> Checker<'a> {
                         } else {
                             self.err("E2003", format!("unknown binding {n}"), target.span());
                         }
+                    } else if let Expr::Member { base, name, .. } = target {
+                        if let Expr::Name {
+                            value: local_name, ..
+                        } = base.as_ref()
+                        {
+                            if let Some(binding) = self.lookup(local_name) {
+                                if !binding.mutable {
+                                    self.err(
+                                        "E2010",
+                                        format!("cannot mutate record through immutable binding {local_name}"),
+                                        *span,
+                                    );
+                                }
+                                let base_type = self.expr(base);
+                                let (field_type, _) =
+                                    self.member_type(base_type, name, target.span());
+                                if !expression_has_no_fallthrough(value) {
+                                    self.expect(&field_type, &rhs, value.span());
+                                }
+                            } else {
+                                self.err(
+                                    "E2003",
+                                    format!("unknown binding {local_name}"),
+                                    base.span(),
+                                );
+                            }
+                        } else {
+                            self.err(
+                                "E2066",
+                                "record field assignment requires a direct named local record",
+                                target.span(),
+                            );
+                        }
+                    } else if matches!(target, Expr::Index { .. }) {
+                        let _ = self.expr(target);
                     } else {
                         let _ = self.expr(target);
+                        self.err(
+                            "E2066",
+                            "only local variables, collection indices, and direct record fields can be assigned",
+                            target.span(),
+                        );
                     }
                 }
                 Statement::While {
@@ -2443,6 +2521,8 @@ impl<'a> Checker<'a> {
                     let t = self.expr(iterable);
                     let element = match t {
                         Type::List(x) => *x,
+                        Type::Map(key, value) => Type::Tuple(vec![*key, *value]),
+                        Type::Set(element) => *element,
                         Type::Named(ref n, _) if n == "Range" => Type::Int,
                         Type::Error => Type::Error,
                         x => {
@@ -2499,6 +2579,20 @@ impl<'a> Checker<'a> {
     fn pattern_matrix_exhaustive(&self, types: &[Type], rows: Vec<Vec<Option<&Pattern>>>) -> bool {
         if types.is_empty() {
             return !rows.is_empty();
+        }
+        if rows.iter().all(|row| {
+            row.first().is_some_and(|pattern| {
+                matches!(
+                    pattern,
+                    None | Some(Pattern::Wildcard { .. } | Pattern::Binding { .. })
+                )
+            })
+        }) {
+            let defaults = rows
+                .into_iter()
+                .map(|row| row.into_iter().skip(1).collect())
+                .collect();
+            return self.pattern_matrix_exhaustive(&types[1..], defaults);
         }
         let constructors: Vec<(String, Vec<Type>)> = match &types[0] {
             Type::Bool => vec![("bool:true".into(), vec![]), ("bool:false".into(), vec![])],
@@ -2736,17 +2830,11 @@ impl<'a> Checker<'a> {
         if let Expr::Tuple { items, .. } = expression {
             if let Type::Tuple(expected_items) = expected {
                 if items.len() == expected_items.len() {
-                    let actual_items = items
-                        .iter()
-                        .zip(expected_items)
-                        .map(|(item, expected_item)| {
-                            let got =
-                                self.expr_with_expected(item, expected_item, generic_parameters);
-                            self.expect(expected_item, &got, item.span());
-                            got
-                        })
-                        .collect();
-                    return Type::Tuple(actual_items);
+                    for (item, expected_item) in items.iter().zip(expected_items) {
+                        let got = self.expr_with_expected(item, expected_item, generic_parameters);
+                        self.expect(expected_item, &got, item.span());
+                    }
+                    return Type::Tuple(expected_items.clone());
                 }
             }
         }
@@ -2786,13 +2874,23 @@ impl<'a> Checker<'a> {
                 );
             }
             self.effect_collectors.push(BTreeSet::new());
+            self.lambda_return_collectors.push(Vec::new());
             let previous_return_type = std::mem::replace(&mut self.return_type, Type::None);
             let previous_loop_depth = std::mem::replace(&mut self.loop_depth, 0);
             let previous_unsafe_depth = std::mem::replace(&mut self.unsafe_depth, 0);
-            let actual_result = self.expr_with_expected(body, expected_result, generic_parameters);
+            let body_result = self.expr_with_expected(body, expected_result, generic_parameters);
+            let returns = self.lambda_return_collectors.pop().unwrap_or_default();
             self.unsafe_depth = previous_unsafe_depth;
             self.loop_depth = previous_loop_depth;
             self.return_type = previous_return_type;
+            let actual_result = if body_result == Type::None && !returns.is_empty() {
+                returns.first().cloned().unwrap_or(Type::None)
+            } else {
+                body_result
+            };
+            for returned in &returns {
+                self.expect(&actual_result, returned, body.span());
+            }
             self.expect(expected_result, &actual_result, body.span());
             let uses = self.effect_collectors.pop().unwrap_or_default();
             self.scopes.pop();
@@ -3032,6 +3130,20 @@ impl<'a> Checker<'a> {
             Expr::Integer { .. } => Type::Int,
             Expr::Float { .. } => Type::Float,
             Expr::String { .. } => Type::Str,
+            Expr::InterpolatedString { parts, .. } => {
+                for part in parts {
+                    if let astra_syntax::StringPart::Expression(expression) = part {
+                        let ty = self.expr(expression);
+                        if !matches!(
+                            ty,
+                            Type::Str | Type::Int | Type::Float | Type::Bool | Type::Error
+                        ) {
+                            self.err("E2075", "string interpolation supports only Str, Int, Float, and Bool values", expression.span());
+                        }
+                    }
+                }
+                Type::Str
+            }
             Expr::Boolean { .. } => Type::Bool,
             Expr::None { .. } => Type::None,
             Expr::Name { value, span } => {
@@ -3136,6 +3248,97 @@ impl<'a> Checker<'a> {
                 // Consume the expected result at this call node so it cannot leak
                 // into nested calls evaluated while checking its arguments.
                 let expected_call_result = self.expected_call_result.take();
+                if let Expr::Member { base, name, .. } = callee.as_ref() {
+                    if matches!(name.as_str(), "insert" | "contains" | "remove") {
+                        if !matches!(base.as_ref(), Expr::Name { .. }) {
+                            self.err(
+                                "E2090",
+                                format!("Set.{name} requires a local set binding"),
+                                base.span(),
+                            );
+                            return Type::Error;
+                        }
+                        let receiver = self.expr(base);
+                        if let Type::Set(element) = receiver {
+                            if arguments.len() != 1 || arguments[0].name.is_some() {
+                                self.err(
+                                    "E2090",
+                                    format!("Set.{name} expects exactly one positional argument"),
+                                    *span,
+                                );
+                                return Type::Error;
+                            }
+                            if matches!(name.as_str(), "insert" | "remove") {
+                                let mutable = match base.as_ref() {
+                                    Expr::Name { value, .. } => {
+                                        self.lookup(value).is_some_and(|binding| binding.mutable)
+                                    }
+                                    _ => false,
+                                };
+                                if !mutable {
+                                    self.err(
+                                        "E2090",
+                                        format!("Set.{name} requires a mutable set binding"),
+                                        base.span(),
+                                    );
+                                }
+                            }
+                            let argument = self.expr(&arguments[0].value);
+                            self.expect(&element, &argument, arguments[0].span);
+                            return if name == "insert" {
+                                Type::Named("Unit".into(), Vec::new())
+                            } else {
+                                Type::Bool
+                            };
+                        }
+                    }
+                }
+                if let Expr::Member { base, name, .. } = callee.as_ref() {
+                    if matches!(base.as_ref(), Expr::Name { value, .. } if value == "Set")
+                        && name == "from"
+                    {
+                        if arguments.len() != 1 || arguments[0].name.is_some() {
+                            self.err(
+                                "E2090",
+                                "Set.from expects exactly one positional List argument",
+                                *span,
+                            );
+                            return Type::Error;
+                        }
+                        let list_type = self.expr(&arguments[0].value);
+                        if let Type::List(element) = list_type {
+                            if matches!(*element, Type::Int | Type::Bool | Type::Str | Type::Error)
+                                || matches!(&*element, Type::Named(generic, _) if self.generic_types.contains(generic))
+                            {
+                                return Type::Set(element);
+                            }
+                            self.err(
+                                "E2090",
+                                "Set element type must be Int, Bool, or Str",
+                                arguments[0].span,
+                            );
+                        } else {
+                            self.err(
+                                "E2090",
+                                "Set.from expects a List argument",
+                                arguments[0].span,
+                            );
+                        }
+                        return Type::Error;
+                    }
+                }
+                if matches!(callee.as_ref(), Expr::Name { value, .. } if value == "Some") {
+                    if arguments.len() != 1 || arguments[0].name.is_some() {
+                        self.err(
+                            "E2090",
+                            "Some expects exactly one positional payload",
+                            *span,
+                        );
+                        return Type::Error;
+                    }
+                    let payload = self.expr(&arguments[0].value);
+                    return Type::Optional(Box::new(payload));
+                }
                 if let Expr::Member {
                     base,
                     name: variant_name,
@@ -3307,6 +3510,31 @@ impl<'a> Checker<'a> {
                                     format!("record {n} has no field {field_name}"),
                                     argument.span,
                                 );
+                            }
+                        }
+                        if let Some(declaration) = self.module.items.iter().find_map(|item| {
+                            if let Item::Type(declaration) = item {
+                                (declaration.name == n).then_some(declaration)
+                            } else {
+                                None
+                            }
+                        }) {
+                            for field in &declaration.fields {
+                                if supplied.contains(&field.name) {
+                                    continue;
+                                }
+                                let Some(default) = &field.default else {
+                                    continue;
+                                };
+                                let actual = self.expr(default);
+                                if !infer_generic_types(
+                                    fields.get(&field.name).expect("indexed record field"),
+                                    &actual,
+                                    &generic_set,
+                                    &mut substitutions,
+                                ) {
+                                    generic_conflict = true;
+                                }
                             }
                         }
                         if generic_conflict {
@@ -3718,7 +3946,7 @@ impl<'a> Checker<'a> {
                 t => {
                     self.err(
                         "E2060",
-                        format!("cannot propagate non-fallible type {}", t.show()),
+                        format!("cannot propagate non-fallible type {}", t.display_name()),
                         *span,
                     );
                     Type::Error
@@ -3770,9 +3998,36 @@ impl<'a> Checker<'a> {
                         self.expect(&Type::Int, &i, index.span());
                         Type::Str
                     }
+                    Type::Tuple(items) => {
+                        self.expect(&Type::Int, &i, index.span());
+                        if let Expr::Integer { value, .. } = index.as_ref() {
+                            let Ok(position) = value.replace('_', "").parse::<usize>() else {
+                                self.err(
+                                    "E2035",
+                                    "tuple index is outside the supported range",
+                                    index.span(),
+                                );
+                                return Type::Error;
+                            };
+                            items.get(position).cloned().unwrap_or_else(|| {
+                                self.err("E2035", "tuple index is out of bounds", *span);
+                                Type::Error
+                            })
+                        } else if let Some(first) = items.first() {
+                            if items.iter().all(|item| item == first) {
+                                first.clone()
+                            } else {
+                                self.err("E2035", "dynamic tuple indexing requires all elements to have the same type", index.span());
+                                Type::Error
+                            }
+                        } else {
+                            self.err("E2035", "cannot index an empty tuple", *span);
+                            Type::Error
+                        }
+                    }
                     Type::Error => Type::Error,
                     t => {
-                        self.err("E2035", format!("cannot index {}", t.show()), *span);
+                        self.err("E2035", format!("cannot index {}", t.display_name()), *span);
                         Type::Error
                     }
                 }
@@ -3814,7 +4069,9 @@ impl<'a> Checker<'a> {
             Expr::Lambda {
                 parameters, body, ..
             } => {
+                let capture_boundary = self.scopes.len();
                 self.scopes.push(BTreeMap::new());
+                self.lambda_scope_depths.push(capture_boundary);
                 for p in parameters {
                     let t = p.ty.as_ref().map_or(Type::Error, |x| self.ty(x));
                     self.bind(
@@ -3827,14 +4084,25 @@ impl<'a> Checker<'a> {
                     );
                 }
                 self.effect_collectors.push(BTreeSet::new());
+                self.lambda_return_collectors.push(Vec::new());
                 let previous_return_type = std::mem::replace(&mut self.return_type, Type::None);
                 let previous_loop_depth = std::mem::replace(&mut self.loop_depth, 0);
                 let previous_unsafe_depth = std::mem::replace(&mut self.unsafe_depth, 0);
-                let result = self.expr(body);
+                let body_result = self.expr(body);
+                let returns = self.lambda_return_collectors.pop().unwrap_or_default();
                 self.unsafe_depth = previous_unsafe_depth;
                 self.loop_depth = previous_loop_depth;
                 self.return_type = previous_return_type;
+                let result = if body_result == Type::None && !returns.is_empty() {
+                    returns.first().cloned().unwrap_or(Type::None)
+                } else {
+                    body_result
+                };
+                for returned in &returns {
+                    self.expect(&result, returned, body.span());
+                }
                 let uses = self.effect_collectors.pop().unwrap_or_default();
+                self.lambda_scope_depths.pop();
                 self.scopes.pop();
                 Type::Function {
                     parameters: parameters
@@ -3902,6 +4170,9 @@ impl<'a> Checker<'a> {
                 Box::new(Self::substitute_type(key, substitutions)),
                 Box::new(Self::substitute_type(value, substitutions)),
             ),
+            Type::Set(element) => {
+                Type::Set(Box::new(Self::substitute_type(element, substitutions)))
+            }
             Type::Tuple(items) => Type::Tuple(
                 items
                     .iter()
@@ -3989,6 +4260,20 @@ impl<'a> Checker<'a> {
                     "List" if args.len() == 1 => Type::List(Box::new(args[0].clone())),
                     "Map" if args.len() == 2 => {
                         Type::Map(Box::new(args[0].clone()), Box::new(args[1].clone()))
+                    }
+                    "Set" if args.len() == 1 => {
+                        if !matches!(args[0], Type::Int | Type::Bool | Type::Str | Type::Error)
+                            && !matches!(&args[0], Type::Named(generic, _) if self.generic_types.contains(generic))
+                        {
+                            self.err(
+                                "E2090",
+                                "Set element type must be Int, Bool, or Str",
+                                t.span,
+                            );
+                            Type::Error
+                        } else {
+                            Type::Set(Box::new(args[0].clone()))
+                        }
                     }
                     _ if name == "Self" => self
                         .self_type
@@ -4371,6 +4656,9 @@ impl<'a> Checker<'a> {
     fn lookup(&self, n: &str) -> Option<Binding> {
         self.scopes.iter().rev().find_map(|s| s.get(n).cloned())
     }
+    fn lookup_scope_index(&self, n: &str) -> Option<usize> {
+        self.scopes.iter().rposition(|scope| scope.contains_key(n))
+    }
     fn expect_return_value(&mut self, actual: &Type, span: Span) {
         let expected = self.return_type.clone();
         match expected {
@@ -4472,6 +4760,7 @@ fn nested_type_compatible(expected: &Type, actual: &Type) -> bool {
         | (Type::Fallible(expected_item), Type::Fallible(actual_item)) => {
             nested_type_compatible(expected_item, actual_item)
         }
+        (Type::Set(expected), Type::Set(actual)) => nested_type_compatible(expected, actual),
         (Type::Map(expected_key, expected_value), Type::Map(actual_key, actual_value)) => {
             nested_type_compatible(expected_key, actual_key)
                 && nested_type_compatible(expected_value, actual_value)
@@ -4560,6 +4849,18 @@ fn infer_generic_types(
                 infer_generic_types(
                     expected_item,
                     actual_item,
+                    generic_parameters,
+                    substitutions,
+                )
+            } else {
+                !contains_unresolved_generic(expected, generic_parameters)
+            }
+        }
+        Type::Set(expected_element) => {
+            if let Type::Set(actual_element) = actual {
+                infer_generic_types(
+                    expected_element,
+                    actual_element,
                     generic_parameters,
                     substitutions,
                 )
@@ -4685,6 +4986,7 @@ fn substitute_generics(ty: &Type, substitutions: &BTreeMap<String, Type>) -> Typ
             Box::new(substitute_generics(key, substitutions)),
             Box::new(substitute_generics(value, substitutions)),
         ),
+        Type::Set(element) => Type::Set(Box::new(substitute_generics(element, substitutions))),
         Type::Tuple(items) => Type::Tuple(
             items
                 .iter()
@@ -4742,6 +5044,7 @@ fn contains_unresolved_generic(ty: &Type, generic_parameters: &BTreeSet<String>)
             contains_unresolved_generic(key, generic_parameters)
                 || contains_unresolved_generic(value, generic_parameters)
         }
+        Type::Set(element) => contains_unresolved_generic(element, generic_parameters),
         Type::Tuple(items) => items
             .iter()
             .any(|item| contains_unresolved_generic(item, generic_parameters)),
@@ -5151,6 +5454,62 @@ mod tests {
     }
 
     #[test]
+    fn accepts_set_types_and_iteration_for_supported_primitives() {
+        let result = run("fn visit(values: Set<Int>) { for value in values { let copy = value } }");
+        assert!(result.diagnostics.is_empty(), "{:?}", result.diagnostics);
+    }
+
+    #[test]
+    fn rejects_set_mutation_through_immutable_binding() {
+        let result = run("fn update() { let values = Set.from([1])\n values.insert(2) }");
+        assert!(
+            result
+                .diagnostics
+                .iter()
+                .any(|diagnostic| diagnostic.code == "E2090")
+        );
+    }
+
+    #[test]
+    fn infers_generic_parameters_through_set_types() {
+        let result = run(
+            "fn identity<T>(values: Set<T>) -> Set<T> { values }\nfn main() -> Set<Int> { identity(Set.from([1, 2])) }",
+        );
+        assert!(result.diagnostics.is_empty(), "{:?}", result.diagnostics);
+    }
+
+    #[test]
+    fn accepts_set_from_list_construction() {
+        let result = run("fn build() -> Set<Int> { Set.from([1, 2, 2]) }");
+        assert!(result.diagnostics.is_empty(), "{:?}", result.diagnostics);
+    }
+
+    #[test]
+    fn accepts_set_from_an_empty_list_with_an_expected_result_type() {
+        let result = run("fn build() -> Set<Int> { Set.from([]) }");
+        assert!(result.diagnostics.is_empty(), "{:?}", result.diagnostics);
+    }
+
+    #[test]
+    fn allows_membership_checks_on_immutable_set_bindings() {
+        let result =
+            run("fn has_value() -> Bool { let values = Set.from([1, 2])\n values.contains(2) }");
+        assert!(result.diagnostics.is_empty(), "{:?}", result.diagnostics);
+    }
+
+    #[test]
+    fn rejects_unsupported_set_element_types() {
+        let result = run("
+fn visit(values: Set<Float>) {}");
+        assert!(
+            result
+                .diagnostics
+                .iter()
+                .any(|diagnostic| diagnostic.code == "E2090")
+        );
+    }
+
+    #[test]
     fn annotated_empty_list_infers_its_element_type() {
         let r = run("fn main() { let values: List<Int> = [] }");
         assert!(!r.has_errors(), "{:?}", r.diagnostics);
@@ -5478,6 +5837,44 @@ mod tests {
             "{:?}",
             r.diagnostics
         );
+    }
+
+    #[test]
+    fn lambda_cannot_reassign_captured_mutable_binding() {
+        let result = run(
+            "fn main() { var count = 1\n let increment = () => { count = count + 1 }\n increment() }",
+        );
+        assert!(
+            result
+                .diagnostics
+                .iter()
+                .any(|diagnostic| diagnostic.code == "E2064"),
+            "{:?}",
+            result.diagnostics
+        );
+    }
+
+    #[test]
+    fn nested_lambda_cannot_reassign_an_enclosing_lambda_parameter() {
+        let result = run(
+            "fn make() { let outer = (inout value: Int) => { let inner = () => { value = value + 1 }\n inner() } }",
+        );
+        assert!(
+            result
+                .diagnostics
+                .iter()
+                .any(|diagnostic| diagnostic.code == "E2064"),
+            "{:?}",
+            result.diagnostics
+        );
+    }
+
+    #[test]
+    fn lambda_can_reassign_its_own_mutable_parameter() {
+        let result = run(
+            "fn apply() { let update = (inout value: Int) => { value = value + 1 }\n var number = 1\n update(inout number) }",
+        );
+        assert!(!result.has_errors(), "{:?}", result.diagnostics);
     }
 
     #[test]
@@ -6377,6 +6774,14 @@ mod tests {
         assert!(!r.has_errors(), "{:?}", r.diagnostics);
     }
     #[test]
+    fn infers_generic_record_type_arguments_from_default_values() {
+        let r = run(
+            "type Box<T> { value: T = 42 }\nfn main() -> Int { let value = Box() value.value }",
+        );
+        assert!(!r.has_errors(), "{:?}", r.diagnostics);
+    }
+
+    #[test]
     fn rejects_conflicting_generic_record_field_types() {
         let r = run(
             "type Pair<T> { left: T, right: T }\nfn make() -> Pair<Int> { Pair(left: 1, right: \"two\") }",
@@ -6847,6 +7252,18 @@ mod tests {
     fn checks_nested_enum_payload_exhaustiveness() {
         let r = run(
             "enum Flag { On(Bool), Off }\nfn value(x: Flag) -> Int { match x { On(true) => 1, On(false) => 2, Off => 0 } }",
+        );
+        assert!(
+            !r.diagnostics.iter().any(|d| d.code == "E2080"),
+            "{:?}",
+            r.diagnostics
+        );
+    }
+
+    #[test]
+    fn recursive_enum_payload_with_irrefutable_nested_pattern_terminates() {
+        let r = run(
+            "enum Chain { Link(Int, Chain), End }\nfn head(x: Chain) -> Int { match x { Link(value, _) => value, End => 0 } }",
         );
         assert!(
             !r.diagnostics.iter().any(|d| d.code == "E2080"),

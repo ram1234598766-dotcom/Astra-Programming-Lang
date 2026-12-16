@@ -1,0 +1,12 @@
+fn from_list(values: List<Int | none>) -> Int { match values[0] { Some(value) => value, none => 0 } }
+fn from_map(values: Map<Str, Int | none>) -> Int { match values["x"] { Some(value) => value, none => 0 } }
+fn from_tuple(values: (Int | none, Int | none)) -> Int { match values[0] { Some(value) => value, none => 0 } }
+fn propagate(value: Int | none) -> Int | none { value? }
+fn check_present() -> Int { match propagate(Some(0)) { Some(value) => value, none => -1 } }
+fn check_absent() -> Int { match propagate(none) { Some(value) => -1, none => 0 } }
+fn main() -> Int {
+    let values: List<Int | none> = [Some(20), none]
+    let lookup: Map<Str, Int | none> = ["x": Some(20), "y": none]
+    let pair: (Int | none, Int | none) = (Some(2), none)
+    from_list(values) + from_map(lookup) + from_tuple(pair) + check_present() + check_absent()
+}

@@ -55,7 +55,7 @@ The supported literals are:
 
 Underscores in numeric literals are separators only; they cannot appear at the beginning, end, or consecutively. Integer literals must fit the destination type. A literal without an expected numeric type defaults to `Int` or `Float` according to its spelling.
 
-String interpolation expressions are parsed as Astra expressions. A literal brace is escaped using `{{` or `}}`. **Proposed clarification:** triple-quoted strings are raw with respect to newlines but still support interpolation; this must be confirmed in Phase 0 review.
+Ordinary quoted strings support interpolation using `{expression}`. Expressions are evaluated once, from left to right, and converted to text only for `Str`, `Int`, `Float`, and `Bool` values. Literal braces are escaped using `{{` or `}}`. Raw and triple-quoted strings do not interpolate in the initial executable subset; the behavior of triple-quoted interpolation remains a future language-design clarification.
 
 ### 2.4 Newlines and statement boundaries
 
@@ -215,6 +215,10 @@ A `let` binding that contains a handle fixes which handle the name refers to; it
 - `Byte`, `Bytes`.
 - Interoperability/performance types: `I32`, `U32`, `U64`, `F32`.
 - Generic collections: `List<T>`, `Map<K, V>`, `Set<T>`.
+
+#### Initial `Set<T>` contract (D033)
+
+The initial executable set subset accepts only `Set<Int>`, `Set<Bool>`, and `Set<Str>`. Construct a set with `Set.from(list)`, where `list` is a `List<T>`; duplicate input values collapse into one member. An empty source list must have an explicit `List<T>` annotation in the current compiler subset. Instance methods are `insert(value) -> Unit`, `contains(value) -> Bool`, and `remove(value) -> Bool`. Inserting an existing value is a no-op; `remove` returns `true` only when it removed a present member. Sets are iterable with `for`, yielding each member once in deterministic ascending order: numeric order for integers, `false` before `true`, and Unicode scalar-value lexicographic order for strings. Equality compares membership and is independent of construction/insertion order. There is no set literal syntax in this subset. Other element types are rejected until the language defines executable equality and ordering contracts for them. In this initial executable subset, instance-method receivers must be named local set bindings; `insert` and `remove` require a mutable binding, while `contains` also works on an immutable binding. Generic `Set<T>` signatures are accepted by semantic analysis, but generic-function execution is not yet supported by the Phase 3 IR subset.
 - Tuples, user-defined records, and enums.
 - Function values: `fn(Args...) -> Result` with an optional capability set.
 - Optionals: `T | none`.
@@ -233,7 +237,7 @@ A type checker must avoid cascading diagnostics: after an expression has an erro
 
 ### 5.3 Records and enums
 
-Records use `type Name { field: Type }`. Fields may have default expressions. Enums are tagged, algebraic data types. Records and enums derive equality, hashing, printing, JSON conversion, and database row conversion when every field supports the relevant operation.
+Records use `type Name { field: Type }` and may declare generic parameters. Each concrete generic record instantiation has a distinct nominal runtime identity (for example, `Box<Int>` and `Box<Str>`); in the current Phase 3 VM subset, named field values infer generic arguments through supported primitive, list, map, and tuple shapes, and field types are substituted before construction and recursively checked at host boundaries. Generic records with no field inference evidence require a concrete expected type. Nested generic record compositions recursively substitute concrete arguments through nested record, list, map, and tuple types, retain distinct nominal identities for each instantiation, and validate nested identities and fields at host boundaries; recursive record declarations use bounded placeholder metadata during instantiation. Inference flows from nested record values into enclosing generic records. The current executable record subset requires named construction and supports read-only field access plus direct field assignment through a mutable local record binding (for example, point.x = 42). Assignment through immutable bindings, unknown fields, and nested field paths is rejected; record values remain value-owned without shared mutable aliases. Field-default expressions are evaluated as typed compile-time constants during lowering in the Phase 3 executable subset; defaults are materialized before VM execution. Fields may have default expressions. Enums are tagged, algebraic data types and may declare generic parameters. Each concrete generic enum instantiation has a distinct nominal runtime identity (for example, `Option<Int>` and `Option<Str>` are different types); payload types are substituted before executable lowering and recursively checked at host boundaries. In the current Phase 3 VM subset, generic enum constructors infer type arguments from primitive, list, map, and tuple payload values, as well as other statically typed expressions such as local values and function results, when all generic parameters are evidenced consistently; payload-free variants require a concrete expected type from a function parameter/return or an explicitly annotated local. Records and enums derive equality, hashing, printing, JSON conversion, and database row conversion when every field supports the relevant operation.
 
 Methods are declared in `impl Type`. A mutating receiver must be explicitly `inout self`. An enum `match` must be exhaustive. Guards do not count as coverage for a variant; the compiler reports missing cases.
 
@@ -267,19 +271,19 @@ Closures capture variables by value. Assigning to a captured variable is rejecte
 
 ## 7. Control flow and pattern matching
 
-`if` is an expression. Conditions must be `Bool`. `for` iterates over ranges and iterable values. `while` repeats while its condition is true. `break` and `continue` apply to the innermost eligible loop. `match` is exhaustive and supports enum, tuple, literal, and binding patterns. Pattern matching does not perform implicit numeric or string conversions.
+`if` is an expression. Conditions must be `Bool`. `for` iterates over ranges and iterable values. Iterating a `Map<K, V>` visits entries in deterministic ascending key order using a snapshot captured when the loop starts; mutations to the source map during iteration do not change the captured entries. Each loop binding receives a two-element tuple `(key, value)`, where index `0` is the key and index `1` is the value. `while` repeats while its condition is true. `break` and `continue` apply to the innermost eligible loop. `match` is exhaustive and supports enum, tuple, literal, and binding patterns. Pattern matching does not perform implicit numeric or string conversions.
 
 `defer expression` evaluates the expression when the current lexical scope exits, including on ordinary early return and fallible return. Defers execute in last-in, first-out order. A panic also runs safe defers during stack unwinding where possible; the panic path must not mask the original panic with a second panic.
 
 ## 8. Optionals, errors, and panics
 
-`T | none` represents optional absence. There is no other null value. `T!` represents either a value of type `T` or an error.
+`T | none` represents an optional value. `Some(value)` constructs a present value and `none` constructs absence; matching uses `Some(binding)` and `none`, and a match must be exhaustive. Guards do not count toward exhaustiveness. There is no other null value. `T!` represents either a value of type `T` or an error.
 
-`?` propagates a fallible error to the caller. At top level, an unhandled error is displayed and the process exits non-zero. `value catch err { handler }` handles a fallible value: the success value and handler result must have the same type, `err` is a scoped `Error` binding, and the handler may terminate by returning or failing. `catch` does not handle optional absence. `fail` is valid only in a fallible function and accepts either a `Str` message or an `Error` value.
+For an optional value, postfix `?` unwraps `Some(value)`; if the value is `none`, the current function immediately returns `none` and must itself have an optional result type. The operand is evaluated once. Optional absence remains distinct from fallible errors, and `catch` does not handle it. For a fallible value, postfix `?` propagates an error to the caller without converting it into a panic. `value catch err { handler }` handles a fallible value: the success value and handler result must have the same type, `err` is a scoped `Error` binding, and the handler may terminate by returning or failing. `catch` does not handle optional absence. `fail` is valid only in a fallible function and accepts either a `Str` message or an `Error` value. The Phase 3 VM implements this flow for the executable subset; `astra run` prints successful `Ok(value)` results and exits 0; an unhandled top-level `Err(message)` is printed to stderr and exits 1. The REPL displays fallible results without terminating.
 
-Expected failures use the fallible type and are not hidden exceptions. Panics represent programmer errors or violated runtime invariants, including out-of-range indexing, integer overflow, division by zero, and failed assertions. A panic reports a stack trace with `.astra` source locations. Ignoring an unused `T!` value is a compile error.
+Expected failures use the fallible type and are not hidden exceptions. Panics represent programmer errors or violated runtime invariants, including out-of-range indexing, integer overflow, division by zero, and failed assertions. VM panics remain separate runtime errors and are not caught by `catch`; source-mapped runtime diagnostics include the failing source region and ordered call stack. Ignoring an unused `T!` value is a compile error.
 
-`Error` is the semantic type of values bound by `catch`; `fail Str` constructs an error and `fail Error` forwards an existing error. The stable runtime representation and cause/context chain are still pending. `T!` is a result wrapper. No arbitrary exception-catching is introduced in v1. Panic recovery is not a general control-flow feature.
+`Error` is the semantic type of values bound by `catch`; `fail Str` constructs a root error and `fail Error` forwards an existing structured error. The VM error value carries a message and optional nested cause. Hosts can construct errors with `ErrorValue::new` and `ErrorValue::with_cause`, and inspect them through `message()` and `cause()`. Postfix `?` and `catch` preserve the complete value; default display remains concise and shows the outer message. Source-mapped runtime diagnostics include the failing source region and ordered call stack. `T!` is a result wrapper. No arbitrary exception-catching is introduced in v1. Panic recovery is not a general control-flow feature.
 
 ## 9. Values, ownership, and memory
 
@@ -469,7 +473,15 @@ The following items are too consequential to leave implicit:
 9. The AI module needs provider-neutral interfaces, structured output semantics, and a mock-provider contract before implementation.
 10. The stated speed targets are ambitious and machine-dependent; they need benchmark methodology and published baselines.
 
+### Record field defaults (D027)
+
+A record field may declare a default expression. A named record constructor may omit a field only when that field has a default; explicitly supplied values override defaults. Defaults are pure compile-time expressions evaluated during lowering, must match the concrete field type after generic substitution, and cannot reference locals, call functions, or perform effects. The initial executable subset supports scalar literals and the bounded constant operators documented in the architecture. Missing fields without defaults remain errors. Record storage remains in declaration order, with all defaults materialized before VM execution.
+
 Phase 0 approval was recorded on 2026-12-14. Phase 1 syntax work is underway; later phases remain gated by their own acceptance criteria and project-owner review.
 \n### Generic method bounds and enclosing parameters\nGeneric method bounds may reference generic parameters declared by the enclosing trait or implementation. When an implementation supplies concrete trait arguments or a method is resolved on a concrete generic receiver, those arguments are substituted recursively into the bound before checking the required trait proof.\n
 \n### Object-safe trait-object dispatch\nA value typed as dyn TraitName supports calls to object-safe instance methods declared by that trait. The receiver is supplied by member access; the callable signature exposes only the remaining parameters. Method effects and inout modes remain part of the callable contract, including when the method value is stored in a local binding. Unknown members are rejected.\n
 \n### Static associated functions\nAn inherent implementation may declare a function without an implicit receiver parameter. It is called through TypeName.function(arguments). Generic parameters declared on the function are inferred from call arguments. Static functions inside generic implementation blocks are currently unsupported when implementation type arguments cannot be inferred from a receiver.\n
+
+### Runtime diagnostics (D030)
+
+Runtime failures retain source spans and function-call context through VM execution. The CLI reports the failing file, one-based line and column, and the ordered call stack when source text is available. These diagnostics describe VM runtime failures; a returned `T!` error remains an expected fallible value and follows the separate unhandled-fallible CLI behavior.

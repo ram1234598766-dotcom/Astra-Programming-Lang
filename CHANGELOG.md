@@ -6,7 +6,107 @@ The project is in pre-release development. Changes remain under **Unreleased** u
 
 ## [Unreleased]
 
+### Phase 3 source-mapped runtime diagnostics - 2026-12-16
+
+- Implemented approved D030: bytecode functions retain a source span aligned with each instruction. Runtime errors preserve the innermost failing span and accumulate ordered function frames with caller call-site spans as calls unwind.
+- The CLI now reports the source file, one-based line and column, and ordered call stack for VM runtime failures. Expected `T!` errors remain fallible values and retain the separate unhandled-fallible behavior.
+- Added VM and process-level CLI regressions for a nested call failure, exact failing expression location, and caller-frame ordering. Source maps currently identify the enclosing lowered statement/expression region rather than token-level positions for every synthetic instruction.
+
+
+### Phase 3 mutable record-field assignment - 2026-12-16
+
+- Implemented approved D026: direct assignment such as point.x = 42 is supported only when the root record is stored in a mutable local (var). Field existence and replacement types are checked during semantic analysis and IR lowering.
+- The VM updates the ordered field slot in the value-owned local record, verifies nominal record identity and existing record integrity, and validates the replacement against the concrete field type, including generic record instantiations. Immutable bindings, unknown fields, incompatible values, and nested field paths are rejected.
+- Added VM regressions for direct and generic record-field updates and negative cases for immutable bindings, wrong types, unknown fields, and nested paths. Fresh Windows validation passed all 533 workspace tests (4 diagnostics, 8 CLI integration, 3 D025 CLI integration, 4 CLI unit, 32 IR, 311 semantic, 58 syntax, and 113 VM). Formatting, workspace check, strict semantic and Phase 3 Clippy gates, git diff --check, all thirteen example CLI checks/runs, and targeted secret scanning across 50 tracked files passed. Phase 3 remains local and unaccepted.
+
+### Phase 3 nested generic record composition - 2026-12-16
+
+- Implemented approved D021: generic record fields can contain other concrete generic record instantiations, including nested collection arguments such as `Envelope<T> { payload: Box<List<T>> }`. Generic arguments are retained in `RecordInfo`, recursively substituted through nested record/list/map/tuple types, and used to preserve concrete nominal identities.
+- Nested generic record declarations are instantiated before their containing record metadata is finalized. Placeholder metadata prevents unbounded expansion for recursive declarations such as `Node<T> { next: Node<T> }`. Nested-value inference uses the nested record's concrete generic arguments rather than inferring from its substituted field shape.
+- Added IR regressions for nested composition and recursive generic metadata, plus `examples/phase3-nested-generic-records.astra` to exercise a nested generic record across a typed function boundary. Fresh Windows workspace validation passed 522 tests (4 diagnostics, 8 CLI integration, 4 CLI unit, 32 IR, 311 semantic, 58 syntax, and 105 VM). Formatting, workspace compilation, strict semantic and Phase 3 Clippy gates, `git diff --check`, all ten example CLI checks and runs, and targeted credential scanning passed. The nested generic example returns `42`; changes remain local and uncommitted.
+
+### Phase 3 generic record runtime - 2026-12-16
+
+- Implemented approved D020: generic records are monomorphized into distinct nominal identities such as `Box<Int>` and `Box<Str>`. Named field values provide type-inference evidence; generic parameters are substituted through supported nested list, map, and tuple field types. Field metadata is concrete and ordered, and generic record values retain their concrete identity through projections and function boundaries.
+- Added eager instantiation for generic record types in function signatures and annotated locals, plus iterative host-boundary tests rejecting wrong concrete identities and substituted field types. Regression tests cover primitive fields, nested collection fields, chained record-field expression inference, distinct instantiations, function parameter boundaries, contextual field-free construction, and conflicting inference.
+- Field defaults and record-field mutation remain unsupported. Constructors without field evidence require a concrete contextual type, including field-free generic records. Fresh Windows validation passed all 519 workspace tests (4 diagnostics, 8 CLI integration, 4 CLI unit, 30 IR, 311 semantic, 58 syntax, and 104 VM). Formatting, workspace compilation, strict semantic and Phase 3 Clippy gates, all nine example CLI checks, generic enum/record example execution, `git diff --check`, and targeted secret scanning across 65 repository files passed. Phase 3 remains local and uncommitted.
+
+### Phase 3 generic enum constructor inference - 2026-12-16
+
+- Implemented approved D019: generic enum constructors infer type arguments from primitive, named or positional payloads, nested `List<T>`, `Map<K, V>`, and tuple payload shapes, and statically typed expressions such as local values and function-call results. Repeated generic parameters must agree; conflicting or incomplete evidence is rejected by semantic checking. Payload-free generic variants still require contextual typing.
+- Added runtime tests for primitive, named, and function-result payload inference, combined list/map/tuple inference, conflicting payload types, and context-free unit-variant rejection. The generic enum example now demonstrates payload inference without an annotation. Fresh Windows validation passed all 510 workspace tests (4 diagnostics, 8 CLI integration, 4 CLI unit, 29 IR, 311 semantic, 58 syntax, and 96 VM). Formatting, workspace compilation, strict semantic and Phase 3 Clippy gates, all nine example CLI checks, `git diff --check`, and targeted secret scanning passed. Changes remain local and uncommitted.
+
+### Phase 3 generic enum runtime - 2026-12-16
+
+- Implemented approved D018 for concrete contextual instantiations: generic enum declarations are retained as templates, concrete argument types produce distinct nominal identities (for example, `Option<Int>`), and generic payload types are substituted through supported collection and tuple shapes before constructor and pattern lowering.
+- Runtime host-boundary validation checks the concrete enum identity, variant, payload arity, and recursively substituted payload types. At the D018 checkpoint, generic enum constructors required contextual types; approved D019 subsequently added payload-driven inference.
+- Added VM regression tests for generic `Option<T>` and collection-bearing `Packet<T>` construction/matching, annotated locals, contextual unit variants, and rejection of a mismatched concrete generic identity. Added `examples/phase3-generic-enums.astra`; CLI check succeeds and execution returns `42`. Fresh Windows validation passed all 504 workspace tests (4 diagnostics, 8 CLI integration, 4 CLI unit, 29 IR, 311 semantic, 58 syntax, and 90 VM). Formatting, workspace compilation, strict semantic and Phase 3 Clippy gates, all nine example CLI checks, `git diff --check`, and targeted secret scanning across 65 repository files passed. Changes remain local and uncommitted.
+
+### Phase 3 map iteration - 2026-12-16
+
+- Implemented approved D017: `Map<K, V>` is now iterable in deterministic ascending key order. Each loop binding receives a two-element tuple containing the key at index `0` and value at index `1`.
+- Added typed IR lowering to ordered key-value tuples and VM map-entry snapshot materialization charged against the shared collection-element budget. Empty maps, source-map mutation during iteration, and `break` / `continue` behavior are covered by regression tests.
+- Added `examples/phase3-map-iteration.astra`; CLI check succeeds and execution returns `42`. Fresh Windows validation passed all 501 workspace tests (4 diagnostics, 8 CLI integration, 4 CLI unit, 29 IR, 311 semantic, 58 syntax, and 87 VM). Formatting, workspace compilation, strict semantic and Phase 3 Clippy gates, and `git diff --check` passed. Changes remain local and uncommitted.
+
+### Phase 3 record runtime - 2026-12-16
+
+- Implemented approved D016: non-generic records lower to nominal record types with ordered field values and IR metadata retaining declared field names and concrete field types. Forward-declared record field types are supported.
+- Added named-only record construction; field names are checked for missing, unknown, duplicate, and mixed/positional arguments, then normalized to declaration order. Added chained read-only field access with a VM nominal-identity check. Record values work inside lists, nested records, and enum payloads, and structural equality is available for values of the same nominal record type.
+- Added iterative host-boundary validation for record identity, field count, and recursively nested field types. Added regression coverage for malformed host records, nested records, forward references, invalid constructor fields/types, unknown field access, generic record rejection, and field-default rejection.
+- Added `examples/phase3-records.astra`; all seven Phase 3 examples pass CLI check/run, the record example returns `42`, and `make_point` prints `Point(42, "answer")`. The proof source test passes.
+- Fresh Windows validation passed all 498 workspace tests (4 diagnostics, 8 CLI integration, 4 CLI unit, 29 IR, 311 semantic, 58 syntax, and 84 VM). Formatting, workspace compilation, strict semantic and Phase 3 Clippy gates, `git diff --check`, and targeted secret scan across 63 repository files passed. Changes remain local and uncommitted; Phase 3 remains in progress.
+
+### Phase 3 CLI argument validation - 2026-12-16
+
+- CLI commands now reject unexpected trailing arguments with the usage message and exit code 2. This applies to `check`, `run`, `test`, and `repl`, preventing misspelled or misplaced arguments from being silently ignored.
+- Added regression coverage for empty and non-empty trailing-argument iterators. Windows CLI smoke checks verified exit code 2 for extra arguments to all four commands.
+- Full Windows workspace validation passed 479 tests; formatting, workspace check, strict semantic and Phase 3 Clippy gates, and `git diff --check` passed. Changes remain local and uncommitted.
+
+### Phase 3 payload enum runtime - 2026-12-16
+
+- Implemented approved D015: enum values carry nominal enum identity, a variant tag, and ordered payload values. IR metadata retains declared named-field labels and concrete payload types; named constructor arguments are normalized to declaration order.
+- Added positional and named payload construction, payload-pattern extraction with variant guards, nested enum patterns, guard fallback, and host-boundary validation of enum identity, variant, payload arity, and payload types. Unit variants remain supported; payload variants cannot be referenced as constructors without arguments.
+- Enum declarations are pre-indexed before payload type lowering, so non-generic payload types may refer to enums declared later in the module. The semantic pattern-matrix checker now short-circuits irrefutable recursive payload columns, preventing stack overflow on recursive enum patterns while preserving finite coverage checks. Generic enum runtime lowering remains unsupported until concrete type substitution is available.
+- Added `examples/phase3-enum-payloads.astra` and regression coverage for positional/named construction, nested patterns, forward-declared payload types, invalid arity/types, malformed host values, invalid named-field sets, and payload variants used without constructor arguments. Fresh Windows validation passed all 488 workspace tests (4 diagnostics, 8 CLI integration, 4 CLI unit, 25 IR, 311 semantic, 58 syntax, and 78 VM). Formatting, workspace check, strict semantic and Phase 3 Clippy gates, `git diff --check`, and targeted secret scan across 62 repository files passed. All six Phase 3 examples passed CLI check/run; the payload example returned `42`, its `sample` function rendered `Message.Text("answer", 42)`, and the proof source test passed. Changes remain local and uncommitted; Phase 3 remains in progress.
+
+### Phase 3 unit enum runtime - 2026-12-16
+
+- Added runtime representations and nominal type checking for non-generic enums with unit variants. `Enum.Variant()` constructs a tagged enum value; CLI output prints the canonical `Enum.Variant` form.
+- Added executable enum variant patterns, including runtime tag checks, and reused the semantic checker's exhaustiveness diagnostics. Enum values from a different nominal type are rejected at function boundaries.
+- Generic enums and payload-bearing variants remain explicitly unsupported in the executable IR and produce diagnostics instead of silently lowering incorrectly.
+- Added `examples/phase3-enums.astra` and regressions for constructors, variant matching, nominal type mismatch, and explicit payload-enum rejection. The latest full workspace test run passes 476 tests (4 diagnostics, 7 CLI integration, 4 CLI unit, 25 IR, 310 semantic, 58 syntax, and 68 VM).
+
+### Phase 3 match-expression lowering - 2026-12-16
+
+- Added executable match-expression lowering for Bool, Int, Float, and Str literal patterns, wildcard patterns, binding patterns, and guards. Arms preserve source order and produce expression values.
+- Match subjects are evaluated exactly once into a dedicated local. Binding patterns create arm-local immutable bindings visible to guards and arm values. Guard failure continues to the next arm; impossible fallthrough raises a controlled VM runtime error.
+- Added `examples/phase3-match.astra` and IR/VM regression coverage for literal selection, binding visibility, guard fallback, boolean/string/float matching, single subject evaluation, nested tuple patterns, and explicit rejection of unsupported enum-variant runtime patterns.
+- Latest focused and full-workspace validation includes 473 tests (4 diagnostics, 7 CLI integration, 4 CLI unit, 25 IR, 310 semantic, 58 syntax, and 65 VM). Strict semantic and Phase 3 Clippy gates passed.
+
 ### Added
+- Implemented typed closure creation and invocation across IR, bytecode, and VM. Closures capture only referenced free lexical bindings by value; later reassignment of an original mutable binding does not change the captured snapshot. Added nested and returned closures, lambda-local `return` with inferred result types, local function-value calls, typed function parameter/return support, and runtime validation of closure capture layouts and signatures. Semantic analysis rejects reassignment of captured bindings with E2064. Lambda parameter types are inferred from expected function types at annotations, function arguments/returns, and conditional results; context-free lambdas still need explicit parameter types. `inout` lambda parameters and effect-bearing function types are not yet executable.
+- Added `examples/phase3-closures.astra`, which returns 42 through a closure returned from a named function and passed through a typed function parameter. Added IR and VM regressions for scalar and collection by-value snapshots, nested/returned closures, function-value parameter passing, contextual lambda-parameter inference, precise free-variable capture selection, lambda return-flow/type inference, captured-container lifetime release, unsupported `inout` lambda parameters, and diagnostic propagation for invalid lambda bodies.
+- Latest Phase 3 Windows validation after closure runtime support: 467 workspace tests passed (4 diagnostics, 7 CLI integration, 4 CLI unit, 24 IR, 310 semantic, 58 syntax, and 60 VM). Formatting, workspace compilation, semantic and Phase 3 strict Clippy gates, and `git diff --check` passed.
+- Added Float compound assignment for mutable local `Float` bindings: `+=`, `-=`, `*=`, and `/=`. Integer-only `//=` and `%=` are rejected for Float locals; `/=` remains rejected for Int locals because `/` returns Float. Added IR lowering and VM execution regression tests.
+- Corrected executable division semantics: `/` now returns `Float` for both integer and floating-point operands, while `//` remains integer division truncating toward zero. Added regression coverage for positive/negative integer division and division by zero.
+- Added executable integer compound assignment for mutable local `Int` bindings: `+=`, `-=`, `*=`, `//=`, and `%=`. `/=` is explicitly rejected for `Int`, because `/` returns `Float`. The IR lowers supported operations to checked binary operations followed by a local store; unsupported targets/types receive explicit diagnostics. Added IR and VM regression coverage.
+- Added `:reset` / `:r` to the interactive REPL. It clears retained function declarations and resets the generated expression counter; `:help` documents the command. Added a regression test for reset state.
+- Added substring filtering to `astra test <file.astra> [filter]`. Only tests whose labels contain the supplied filter are executed; an unmatched filter reports `0 tests` and exits successfully. Added regression coverage for matching, non-matching, and absent filters.
+- Added per-execution RAII tracking for VM-created list/map/tuple containers, including clone/drop accounting. `VmRunStats` now reports live VM-owned collection containers at return, and `Vm::run_and_drop_with_stats` discards a result and verifies zero tracked containers remain on both success and runtime-error paths. This is container-count tracking, not byte-level heap accounting, and does not count host-created values or string buffers.
+- Latest Phase 3 Windows validation after Float compound-assignment support: 450 workspace tests passed (4 diagnostics, 7 CLI integration, 4 CLI unit, 19 IR, 307 semantic, 58 syntax, and 51 VM). Formatting, workspace compilation, both strict Clippy gates, proof/map CLI run/check/test, targeted secret scan, and `git diff --check` passed.
+- Extended the interactive `astra repl` type probing to cover supported scalar, homogeneous/nested list, typed map, and selected tuple result types. Added REPL regressions that verify list/map/tuple values and their displayed types. The REPL now accepts multiline expressions and function declarations using delimiter-aware continuation prompts; expression-local variables do not persist between prompts, and `:type` is limited to the executable VM type subset.
+- Added the first executable `astra test <file.astra>` workflow: source `test` blocks are independently lowered into VM functions, executed with shared module functions available, and reported as PASS/FAIL with a non-zero exit on failures. Added passing/failing assertion regressions and a test block to the Phase 3 proof example.
+- Replaced recursive runtime argument-shape validation with iterative validation, including explicit 1,024-level depth and 1,000,000-node limits. This prevents deeply nested host-supplied list/map/tuple values from consuming unbounded Rust call stack during VM entry or nested calls. Added depth-boundary, nested-map, and malformed-key regressions.
+- Added a configurable, per-execution collection-element budget shared across nested calls. List, map, and tuple construction consume the budget, as do new map-key insertions; replacing an existing map value does not consume another element. Added tests for each collection type, nested collection accounting, exact/zero budget boundaries, nested-call accumulation, and map replacement versus insertion.
+- Added mutable `Map<K, V>` assignment with checked key/value types, insertion of new keys, replacement of existing values, and rejection through immutable bindings. Added IR and VM regression tests for insertion, replacement, and type/mutability errors.
+- Added executable homogeneous `List<T>` values, nested list literals, explicitly typed empty lists, checked indexing, mutation through mutable list bindings, recursive runtime list-argument validation, and list iteration with scoped immutable bindings plus nested-loop-aware `break` / `continue`. Added heterogeneous tuple runtime values, tuple parameter/result typing, compile-time checked literal tuple indexing, bounds-checked dynamic indexing for homogeneous tuples, and recursive tuple argument validation. Added typed map literals and empty-map annotations, deterministic map storage, `Int`/`Bool`/`Str` keys, checked lookup, recursive parameter validation, and CLI map rendering. String literal lowering now strips delimiters and decodes common quoted escapes while preserving raw-string content.
+- Added executable runtime `assert` statements to the Phase 3 typed IR and VM. Assertions require a `Bool`; a false condition produces a clear VM assertion error. Added passing and failing assertion regression coverage.
+- Started Phase 3 with `astra-ir`, `astra-vm`, and `astra-cli` workspace crates. The first typed IR slice lowers primitive function signatures, local bindings, literals, arithmetic/comparison/logical expressions, and direct named calls; unsupported syntax is diagnosed rather than dropped.
+- Added stack bytecode compilation and a bounded interpreter with value-producing `if` branches (including branch-local bindings and expression statements), statement-form `if` with explicit returns, short-circuit `and` / `or`, mutable local variables and type-checked reassignment, bounded `while` loops and integer-range `for` loops with nested-loop-aware `break` and `continue`, a shared VM instruction budget to stop runaway loops and recursion, checked integer arithmetic, runtime argument count/type checks, call-depth limits, local-slot allocation limits, and operand-stack limits.
+- Added restricted pure-expression `comptime` evaluation during IR lowering with a 10,000-step fuel budget; names, calls, and statements are rejected.
+- Added `astra check` and `astra run` CLI commands plus `examples/phase3-proof.astra`; the proof program passes compile/check and executes to output `42`.
+- Phase 3 list, tuple, and map runtime plus dynamic tuple indexing and mutation validation on Windows: 432 workspace tests passed (4 diagnostics, 307 semantic, 58 syntax, 16 IR, 45 VM, 2 CLI). Formatting, workspace check, strict Clippy for semantic and Phase 3 crates, whitespace checks, targeted secret scan, and CLI proof run/check passed. The CLI proof program exercises list construction/iteration, map lookup, and tuple indexing and prints `42`; `examples/phase3-map.astra` demonstrates map insertion, replacement, and deterministic rendering.
+- Earlier Phase 3 Windows checkpoint: 404 workspace tests passed (4 diagnostics, 307 semantic, 58 syntax, 9 IR, 24 VM, 2 CLI), including branch-local slot isolation, short-circuit runtime tests, explicit returns from both `if` branches, mutable local reassignment, immutable assignment rejection, bounded `while` execution, nested-loop `break`, `continue`, and runaway-loop instruction-budget enforcement.
 - Expanded Phase 2 project imports to resolve public records, generic records, enums, traits, trait objects, generic trait bounds, inherent and trait methods, and transitive public module re-exports.
 - Added recursive function-effect subtyping for nested function values, contravariant callback-parameter checks, imported public effect propagation, and terminating-expression return-flow checks.
 - Added regression coverage for cross-module effects, imported symbols and constructors, generic trait dispatch, transitive re-exports, callback effect variance, and branch-terminating initializers/assignments.
@@ -151,3 +251,69 @@ one / Some(value)), tuples, nested enum payloads, and concrete generic enum payl
 ### CI workflow repair
 - Replaced the obsolete Phase 1 snapshot reconstruction/promotion workflow with read-only validation of the current workspace. It runs formatting, workspace check/tests, semantic Clippy, whitespace checks, and targeted secret scanning.
 - Removed write permission and automatic source promotion; CI now validates the committed repository rather than reconstructing and copying an old source snapshot.
+
+### Phase 3 - D022 executable optional values
+
+- Added a distinct optional runtime type/value with Some(value) and none construction, Some(binding) and none match execution, guard fallback, semantic exhaustiveness enforcement, and recursive host-boundary validation.
+- Added guarded optional matching and malformed/nested host-value regression coverage plus examples/phase3-optionals.astra.
+- D022 is implemented and locally validated; Phase 3 remains in progress and unpublished pending full acceptance.
+### Phase 3 - D023 executable fallible runtime
+
+- Added a distinct fallible result type/value with successful return wrapping, message-bearing errors, fail construction/forwarding, postfix ? propagation, and catch handlers with scoped Error bindings.
+- Added recursive host-boundary validation for fallible success payloads and regression coverage for nested values, panic separation, propagation, and error forwarding.
+- Added examples/phase3-fallible.astra; the CLI example returns 85 and demonstrates propagated Err(unavailable) results.
+- D023 is implemented and locally validated. Phase 3 remains in progress and unpublished pending full acceptance.
+
+### Phase 3 - D024 executable optional propagation
+
+- Added a dedicated optional-propagation IR node and VM instruction. `Some(value)?` continues with the payload; `none?` returns absence from the current optional-returning function.
+- Verified implicit tail and explicit-return propagation, with invalid propagation from a non-optional function rejected by semantic checking. The optional operand is compiled once; absence remains separate from fallible errors.
+- Extended `examples/phase3-optionals.astra` to exercise both present-value continuation and early absence return.
+- D024 is implemented and locally validated. Fresh Windows validation passed 528 workspace tests; formatting, workspace check, strict Clippy gates, all twelve example CLI checks/runs, whitespace validation, and targeted secret scanning passed. Phase 3 remains in progress and unpublished pending full acceptance.
+
+### Phase 3 - D025 CLI fallible exit behavior
+
+- `astra run` now writes an unhandled top-level `Err(message)` to stderr and exits with status 1; successful `Ok(value)` results retain status 0.
+- The REPL `:call` command continues to display `Err(message)` interactively and exits normally. `astra test` behavior is unchanged.
+- Added process-level regression tests for failed and successful `astra run` invocations and REPL fallible display. All three D025 CLI integration tests passed.
+- Fresh Windows workspace validation passed 531 tests (4 diagnostics, 8 CLI integration, 3 D025 CLI integration, 4 CLI unit, 32 IR, 311 semantic, 58 syntax, and 111 VM). Formatting, workspace compilation, strict semantic and Phase 3 Clippy gates, all twelve example CLI checks/runs, `git diff --check`, and targeted secret scanning across 45 text files passed. Phase 3 remains in progress and unpublished pending full acceptance.
+
+### Phase 3 - D027 record field defaults
+
+- Record fields may declare pure compile-time defaults. The restricted evaluator supports literals, grouping, unary numeric negation/boolean not, and the implemented constant arithmetic, comparison, and boolean operators; it is fuel-bounded and rejects names, calls, statements, and unsupported operations.
+- Named constructors may omit defaulted fields, explicit values override defaults, and constructed values retain declaration-order layout. Missing required fields, mixed/positional arguments, duplicate/unknown fields, and type mismatches remain errors.
+- Generic defaults are checked after concrete type substitution and can provide inference evidence for otherwise omitted generic fields. Defaults are stored as typed IR constants; the VM does not evaluate arbitrary initialization code.
+- Added examples/phase3-record-defaults.astra. The Windows CLI check passed and execution returned 84. Added IR, semantic, and VM regression coverage.
+- Fresh Windows validation passed 537 workspace tests (4 diagnostics, 8 CLI integration, 3 D025 CLI integration, 4 CLI unit, 34 IR, 312 semantic, 58 syntax, and 114 VM). Formatting, workspace compilation, strict semantic and Phase 3 Clippy gates, `git diff --check`, all fourteen example CLI checks/runs, and targeted secret scanning across 48 source/config/docs files passed.
+- D027 is implemented locally. Full Phase 3 acceptance and publication remain pending.
+
+### Phase 3 - D028 string interpolation
+
+- Ordinary quoted strings now support `{expression}` interpolation with single evaluation in left-to-right order. `Str`, `Int`, `Float`, and `Bool` have deterministic scalar display; unsupported types are rejected during semantic checking. Escaped `{{` and `}}` produce literal braces. Raw and triple-quoted strings remain non-interpolating.
+- Added parser coverage and VM regressions for interpolation, scalar formatting, escaped braces, and unsupported types. Added `examples/phase3-string-interpolation.astra`; CLI check and run passed.
+- D028 is implemented and owner-approved. Full Windows workspace validation passed 548 tests (4 diagnostics, 11 CLI integration, 4 CLI unit, 34 IR, 312 semantic, 63 syntax, and 120 VM). Formatting, workspace check, strict semantic and Phase 3 Clippy gates, `git diff --check`, and all fifteen example CLI checks/runs passed. Phase 3 remains in progress; full Phase 3 acceptance and publication are not claimed.
+
+
+### Phase 3 - D029 runtime allocation-byte budget
+
+- Added a configurable cumulative per-run allocation-byte budget (64 MiB default) and exposed admitted estimated bytes through `VmRunStats::allocation_bytes`. The VM reports a clear error when the budget is exceeded.
+- Accounts estimated string literal/interpolation buffers, list and tuple backing storage, map entries and growth, and map-iteration snapshots. The estimates are deterministic guards, not allocator-exact or live-heap measurements; host-created values and all clone/mutation allocation paths are not fully instrumented. Existing RAII collection tracking continues to verify container release after result drop and tested failures.
+- Added exact-budget, over-budget, statistics, and cleanup regressions. Fresh isolated Windows validation passed all 549 workspace tests, workspace check, formatting, and strict VM Clippy.
+- D029 is owner-approved, implemented, and locally validated. Phase 3 remains in progress and unpublished pending full acceptance.
+
+
+### Phase 3 - D031 structured fallible error values
+
+- Replaced message-only runtime error payloads with `ErrorValue`, carrying a message and optional nested cause. Added host-facing constructors and read-only cause/message accessors.
+- `fail Str` creates a root error; `fail Error`, postfix `?`, and `catch` preserve the complete structured value. Default CLI/value display remains concise and prints the outer message. VM panics remain separate and are not caught by `catch`.
+- Added VM regression coverage for host-created nested causes, fail forwarding, propagation, and catch preservation. Fresh isolated-target Windows validation passed all 552 workspace tests; workspace check, strict VM/CLI Clippy, formatting, and `git diff --check` passed.
+
+
+### Phase 3 - D032 lexical defer execution
+
+- Added lexical-scope defer registration and LIFO cleanup on normal scope exit, return, fallible/optional propagation, and loop `break`/`continue`. Deferred expressions execute at scope exit against the live local frame.
+- Runtime errors trigger remaining cleanup without replacing the original error. Host panics remain Rust panics; VM unwinding drains active scopes, continues after secondary cleanup panics, and resumes the original panic payload.
+- Deferred bytecode retains an instruction-aligned source map: nested expression instructions keep their own spans, while compiler-generated instructions fall back to the enclosing expression span. A deterministic nested-scope panic-injection regression verifies outer cleanup continues after an inner cleanup panic and the original execution panic is preserved.
+- Added coverage for cleanup panics triggered after recoverable runtime errors; remaining nested scopes still drain and the host panic remains distinct from `VmError`. Deferred bytecode source maps cover generated control-flow instructions and stay aligned with the synthetic function bytecode. Fresh isolated-target Windows workspace validation passed 563 tests; workspace check, strict VM Clippy (`--no-deps`), formatting, and `git diff --check` passed. D032 implementation is complete and remains unpublished.
+
+- D033 approved: documented the initial deterministic `Set<T>` contract. Added ordered VM set storage, deduplicating construction, idempotent insertion, membership/removal operations, sorted iteration snapshots, primitive VM tests, semantic `Set<T>` typing with primitive-only element restrictions, and source-level `for`-iteration lowering. Added source-level `Set.from(list)`, `insert`, `contains`, and `remove` lowering with VM integration tests; end-to-end sorted iteration and order-independent equality are covered. Added collection-element and allocation-byte budget tests for set construction, idempotent insertion, iteration snapshots, and cleanup after budget exhaustion. Added source-level coverage for absent-member removal and duplicate insertion. Generic Set<T> typing is accepted, while generic-function execution remains outside the Phase 3 IR subset. Method receivers remain limited to named local set bindings. Follow-up regressions verify empty-set construction through an explicitly typed empty `List<T>` and membership checks on immutable set bindings. The specification now records the current compiler boundary: set instance methods require named local bindings, mutation requires `var`, and an empty list needs an explicit `List<T>` annotation. Generic `Set<T>` signatures type-check, but generic-function execution remains outside the Phase 3 IR subset. Added an allocation-byte budget regression for insertion, covering exact-limit success, limit exhaustion, and cleanup. D033 is implemented within the documented initial executable subset. Final workspace validation passes with 585 tests; workspace check, strict VM Clippy, formatting, and diff checks pass.

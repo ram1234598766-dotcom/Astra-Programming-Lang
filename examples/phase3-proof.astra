@@ -1,0 +1,20 @@
+fn double(value: Int) -> Int {
+    value * 2
+}
+
+fn main() -> Int {
+    let base = comptime { 20 + 1 }
+    var values = [double(base), 1]
+    values[1] = 0
+    var total = 0
+    for value in values {
+        total = total + value
+    }
+    let facts = ["answer": total]
+    let pair = (facts["answer"], true)
+    pair[0]
+}
+
+test "proof program returns the expected value" {
+    assert main() == 42
+}

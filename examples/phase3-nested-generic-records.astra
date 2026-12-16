@@ -1,0 +1,16 @@
+type Box<T> {
+    value: T
+}
+
+type Envelope<T> {
+    payload: Box<List<T>>
+}
+
+fn accept(value: Envelope<Int>) -> Int {
+    value.payload.value[0]
+}
+
+fn main() -> Int {
+    let outer: Envelope<Int> = Envelope(payload: Box(value: [42]))
+    accept(outer)
+}

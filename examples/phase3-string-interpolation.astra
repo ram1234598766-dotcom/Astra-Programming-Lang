@@ -1,0 +1,6 @@
+fn main() -> Str {
+    let name = "Astra"
+    let version = 3
+    let ready = true
+    "Hello {name}! Version {version}; ready={ready}; braces={{ok}}"
+}
