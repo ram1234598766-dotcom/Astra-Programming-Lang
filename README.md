@@ -490,6 +490,181 @@ Open an issue in the [GitHub repository](https://github.com/ram1234598766-dotcom
 
 </details>
 
+## Interactive Astra explorer
+
+> GitHub README files cannot run custom JavaScript or embedded applications. This guide uses native GitHub interactions—collapsible panels, linked examples, Mermaid diagrams, task lists, and copy-ready terminal commands—so the experience stays usable on GitHub, mobile, and plain Markdown viewers.
+
+### Choose your path
+
+| I want to… | Start here |
+|---|---|
+| Understand the language quickly | [Astra language tour](#astra-language-tour) |
+| Run a working program | [First program](#first-program-5-minutes) |
+| Explore compiler internals | [Architecture](#architecture) and [workspace map](#workspace-map) |
+| See what is truly executable | [Feature maturity guide](#feature-maturity-guide) |
+| Contribute or validate a change | [Build, test, and contribute](#build-test-and-contribute) |
+| Check a design decision | [DECISIONS.md](DECISIONS.md) |
+
+### First program: 5 minutes
+
+<details open>
+<summary><strong>Step 1 — create a file named hello.astra</strong></summary>
+
+```astra
+fn main() -> Str {
+    let name = "Astra"
+    let version = 3
+    let ready = true
+    "Hello {name}! Version {version}; ready={ready}"
+}
+```
+
+</details>
+
+<details>
+<summary><strong>Step 2 — check and run it</strong></summary>
+
+```powershell
+cargo run -p astra-cli -- check hello.astra
+cargo run -p astra-cli -- run hello.astra
+```
+
+Run these from the repository root. The commands build the CLI from source; there is not yet a published installer or release binary.
+
+</details>
+
+<details>
+<summary><strong>Step 3 — explore interactively</strong></summary>
+
+```powershell
+cargo run -p astra-cli -- repl
+```
+
+In the REPL, try `:help`, `:type`, `:reset`, and `:quit`. Function declarations remain available between prompts; ordinary local variables do not persist between prompts.
+
+</details>
+
+### Feature maturity guide
+
+Astra deliberately separates language constructs understood by the front end from the smaller subset currently executable by the VM. Use this table as a guide before relying on a feature in a program.
+
+| Layer | What it means | Where to verify |
+|---|---|---|
+| **Syntax** | The lexer/parser can recognize the construct and build its syntax representation. | `crates/astra-syntax` tests |
+| **Semantic analysis** | Names, types, effects, and constraints are checked for the documented subset. | `crates/astra-sema` tests and `STATUS.md` |
+| **Typed IR** | The executable subset can be lowered into typed intermediate representation. | `crates/astra-ir` tests |
+| **VM execution** | The bytecode VM can execute the construct with runtime checks and budgets. | `crates/astra-vm` tests and runnable examples |
+| **CLI workflow** | The behavior is reachable through `astra check`, `run`, `test`, or `repl`. | `crates/astra-cli` tests |
+
+<details>
+<summary><strong>How to read feature claims</strong></summary>
+
+- A feature listed in the language specification is a language design or syntax commitment; it is not automatically executable today.
+- A semantic-analysis test proves checking behavior, not VM execution.
+- A runnable example plus an end-to-end CLI test is stronger evidence of an executable path.
+- The [status report](STATUS.md) is the authoritative, detailed checklist. If this overview and the status report differ, prefer the status report.
+
+</details>
+
+### Follow a value through the compiler
+
+```mermaid
+flowchart TD
+    A[.astra source] --> B[Lexer and parser]
+    B --> C[Syntax tree]
+    C --> D[Semantic analysis]
+    D --> E[Typed IR]
+    E --> F[Bytecode compiler]
+    F --> G[Bounded virtual machine]
+    G --> H[Result or source-mapped runtime diagnostic]
+```
+
+<details>
+<summary><strong>What happens at each stage?</strong></summary>
+
+1. **Lexing and parsing** turn UTF-8 source text into structured tokens and syntax nodes while retaining source spans.
+2. **Semantic analysis** resolves declarations and checks types, generic constraints, traits, effects, and supported control-flow rules.
+3. **Typed lowering** converts the executable subset into an IR with explicit type information.
+4. **Bytecode compilation** translates IR operations into VM instructions.
+5. **Execution** runs under instruction, call-depth, stack, collection, and estimated-allocation budgets.
+6. **Diagnostics** connect failures to source locations and, for runtime errors, ordered call-stack information.
+
+</details>
+
+### Explore by example
+
+Open a panel, inspect the matching source file, then run it with the CLI command shown below.
+
+<details>
+<summary><strong>Text and interpolation</strong></summary>
+
+- Source: [phase3-string-interpolation.astra](examples/phase3-string-interpolation.astra)
+- Try: `cargo run -p astra-cli -- run examples/phase3-string-interpolation.astra`
+- Focus: embedded expressions and escaped braces.
+
+</details>
+<details>
+<summary><strong>Collections: maps and sets</strong></summary>
+
+- Source: [phase3-map.astra](examples/phase3-map.astra) · [phase3-map-iteration.astra](examples/phase3-map-iteration.astra)
+- Source: [phase3-proof.astra](examples/phase3-proof.astra) for the current set proof path.
+- Focus: typed keys and values, mutation, membership, and deterministic iteration in the supported subset.
+
+</details>
+<details>
+<summary><strong>Functions and closures</strong></summary>
+
+- Source: [phase3-closures.astra](examples/phase3-closures.astra)
+- Try: `cargo run -p astra-cli -- run examples/phase3-closures.astra`
+- Focus: function values, by-value captures, and returned closures.
+
+</details>
+<details>
+<summary><strong>Records and enums</strong></summary>
+
+- Source: [phase3-records.astra](examples/phase3-records.astra) · [phase3-enums.astra](examples/phase3-enums.astra)
+- Source: [phase3-nested-generic-records.astra](examples/phase3-nested-generic-records.astra) for nested generic records.
+- Focus: nominal values, payloads, field access, and concrete generic instantiations.
+
+</details>
+<details>
+<summary><strong>Optionals and fallible results</strong></summary>
+
+- Source: [phase3-optionals.astra](examples/phase3-optionals.astra) · [phase3-fallible.astra](examples/phase3-fallible.astra)
+- Try: `cargo run -p astra-cli -- run examples/phase3-fallible.astra`
+- Focus: absence, `Ok`/`Err`, propagation, and scoped error handling.
+
+</details>
+
+### Validate the project locally
+
+<details>
+<summary><strong>Recommended validation commands</strong></summary>
+
+```powershell
+cargo fmt --all -- --check
+cargo check --workspace
+cargo test --workspace
+cargo clippy -p astra-vm --all-targets --no-deps -- -D warnings
+git diff --check
+```
+
+These are the core checks used for the current Phase 3 workspace. Some phase-specific CI gates may be narrower or additional; consult the workflow files and `STATUS.md` when changing a particular crate.
+
+</details>
+
+### Quick troubleshooting
+
+| Symptom | What to check |
+|---|---|
+| `cargo` is not recognized | Install Rust with rustup, reopen the terminal, then run `rustc --version` and `cargo --version`. |
+| A program parses but does not run | Syntax and semantic support are broader than the current VM subset; check `STATUS.md` and the IR/VM tests. |
+| An empty collection cannot infer its type | Add an explicit collection type annotation before using the value. |
+| A closure parameter needs a type | Lambda inference requires a supported expected function type; otherwise annotate the parameter. |
+| A runtime program exceeds a budget | Review loops and collection growth; the VM intentionally enforces execution and resource limits. |
+| A command works in the repository but not elsewhere | Run Cargo commands from the repository root and pass the correct relative source path. |
+
+---
 ## License
 
 Astra is distributed under the [MIT License](LICENSE).
