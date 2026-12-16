@@ -614,6 +614,24 @@ fn rename_method_bound_type(
     }
 }
 
+fn primitive_type_name(ty: &Type) -> &'static str {
+    match ty {
+        Type::Error => "<error>",
+        Type::Int => "Int",
+        Type::Float => "Float",
+        Type::Bool => "Bool",
+        Type::Str => "Str",
+        Type::None => "None",
+        Type::Byte => "Byte",
+        Type::Bytes => "Bytes",
+        Type::I32 => "I32",
+        Type::U32 => "U32",
+        Type::U64 => "U64",
+        Type::F32 => "F32",
+        _ => unreachable!(),
+    }
+}
+
 fn type_to_syntax(ty: &Type) -> ast::TypeSyntax {
     let (kind, optional, fallible) = match ty {
         Type::List(inner) => (
@@ -686,31 +704,14 @@ fn type_to_syntax(ty: &Type) -> ast::TypeSyntax {
             false,
             false,
         ),
-        other => {
-            let name = match other {
-                Type::Error => "<error>",
-                Type::Int => "Int",
-                Type::Float => "Float",
-                Type::Bool => "Bool",
-                Type::Str => "Str",
-                Type::None => "None",
-                Type::Byte => "Byte",
-                Type::Bytes => "Bytes",
-                Type::I32 => "I32",
-                Type::U32 => "U32",
-                Type::U64 => "U64",
-                Type::F32 => "F32",
-                _ => unreachable!(),
-            };
-            (
-                ast::TypeKind::Named {
-                    name: name.into(),
-                    arguments: Vec::new(),
-                },
-                false,
-                false,
-            )
-        }
+        other => (
+            ast::TypeKind::Named {
+                name: primitive_type_name(other).into(),
+                arguments: Vec::new(),
+            },
+            false,
+            false,
+        ),
     };
     ast::TypeSyntax {
         kind,
