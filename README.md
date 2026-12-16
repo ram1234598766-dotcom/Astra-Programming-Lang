@@ -1,96 +1,503 @@
 # Astra
 
-Astra is a general-purpose, statically typed programming language project implemented in Rust.
+<p align="center">
+  <strong>A statically typed programming language, compiler, and interpreter built in Rust.</strong>
+  <br />
+  <em>Designed around explicit semantics, useful diagnostics, deterministic execution, and a compiler pipeline that can grow safely.</em>
+</p>
 
-## Current status
+<p align="center">
+  <a href="https://github.com/ram1234598766-dotcom/Astra-Programming-Lang/actions/workflows/phase1-validation.yml"><img src="https://github.com/ram1234598766-dotcom/Astra-Programming-Lang/actions/workflows/phase1-validation.yml/badge.svg?branch=main" alt="Astra workspace validation" /></a>
+  <img src="https://img.shields.io/badge/language-Astra-7257d5" alt="Astra language" />
+  <img src="https://img.shields.io/badge/implementation-Rust-orange" alt="Implemented in Rust" />
+  <img src="https://img.shields.io/badge/edition-2024-blue" alt="Rust edition 2024" />
+  <img src="https://img.shields.io/badge/license-MIT-green" alt="MIT license" />
+  <img src="https://img.shields.io/badge/status-Phase%203%20prototype-yellow" alt="Phase 3 prototype" />
+</p>
 
-**Phase 2 is accepted. Phase 3 is in progress:** the typed IR, bytecode VM, compile-time constant evaluation, and CLI slice are implemented locally. The workspace contains diagnostics, syntax, semantic analysis, IR, VM, and CLI crates. Approved D015-D032 runtime features have been implemented and locally validated; Phase 3 has not yet been accepted. The IR/VM execute typed closures with by-value captures, nested/returned closures, local function-value calls, and typed function parameters/results. Captured bindings cannot be reassigned from inside a closure (E2064).
+Astra is an evolving general-purpose language project. Its Rust workspace currently contains a UTF-8-aware lexer and parser, static semantic analysis, typed intermediate representation (IR), bytecode compiler, bounded virtual machine (VM), and a command-line interface (CLI).
 
-Implemented foundations:
-- UTF-8-safe lexer, source spans, trivia retention, structured diagnostics, and Unicode-aware rendering.
-- Typed syntax AST, recursive-descent / Pratt parser, and canonical formatter.
-- Semantic type checking for primitive, collection, tuple, function, optional, fallible, record, enum, trait, and trait-object types.
-- Generic function/value inference, expected-type propagation, parameterized trait-bound proof checking, and generic record/enum constructor inference for the covered language subset.
-- Record field and constructor validation, trait conformance, object-safety checks, concrete/static/inherent/trait/trait-object method resolution, and `inout` argument-mode enforcement.
-- Recursive finite-pattern exhaustiveness for booleans, optionals, tuples, and nested enum payloads, with guarded/refutable arms excluded from coverage.
-- Capability/effect checking for direct and indirect calls, closures, returned function values, nested callback types, and imported public APIs.
-- Optional and fallible `?` propagation, scoped `Error` bindings, `catch` result checks, `fail` validation, and terminating-path return-flow checks for the supported subset.
-- Project-level import checking for public functions, records, generic records, enums, traits, methods, trait objects, and transitive public re-exports, including visibility, duplicate alias, missing module, and cycle diagnostics.
-- External declarations require the `native` capability and an explicit lexical `unsafe` block at invocation; aliases preserve this requirement.
+> [!IMPORTANT]
+> **Astra is a development-stage language, not a finished production compiler.** Phase 1 and Phase 2 are accepted for their supported scopes. Phase 3 has a working but deliberately limited executable subset and remains under development and owner review. The current VM is a prototype; do not assume every construct accepted by semantic analysis can already execute.
 
-Private functions infer capabilities to a fixed point across direct calls, function-value calls, and invoked callbacks. Declared effects on imported public functions propagate into private callers. Function-effect compatibility is recursive through nested function values and applies contravariant callback-parameter checks; closure creation alone remains effect-free.
+---
 
-The semantic slice has 312 focused tests. The latest isolated-target Phase 3 Windows workspace validation after D032 has 563 tests (4 diagnostics, 12 CLI unit, 3 CLI integration, 1 runtime-diagnostics integration, 34 IR, 312 semantic, 63 syntax, and 134 VM). Formatting, workspace compilation, strict VM/CLI Clippy, whitespace checks, and all fifteen example CLI checks/runs passed. The CLI proof program at `examples/phase3-proof.astra` runs through the semantic checker, typed IR, bytecode compiler, and VM and returns 42. `examples/phase3-map.astra` demonstrates map insertion, replacement, and deterministic CLI output. `examples/phase3-match.astra` demonstrates scalar and nested-tuple literal, binding, guard, and wildcard match execution. `examples/phase3-enums.astra` demonstrates unit enum construction and exhaustive variant matching. `examples/phase3-enum-payloads.astra` demonstrates positional and named payload construction, nested payload matching, and guarded fallback. `examples/phase3-generic-enums.astra` demonstrates concrete `Option<Int>` / `Packet<Str>` monomorphization, payload-driven generic argument inference without annotations (including typed function results), collection payload substitution, and nested matching. `examples/phase3-records.astra` demonstrates named record construction, nested records, chained field access, and generic `ValueBox<T>` inference from a nested record-field expression. `examples/phase3-nested-generic-records.astra` demonstrates recursive substitution through `Envelope<T> { payload: Box<List<T>> }`, nested generic nominal identities, and validation at a typed function boundary. `examples/phase3-optionals.astra` demonstrates `Some`/`none` construction and matching inside lists, maps, and tuples, typed function-boundary validation, and optional `?` propagation for both present and absent values. `examples/phase3-fallible.astra` demonstrates `T!` success/error results, `fail`, `?`, `catch`, and typed error bindings. `astra run` now reports source-mapped runtime failures with file/line/column and an ordered call stack. Expected `T!` errors remain distinct. It exits with status 1 and writes an unhandled top-level fallible error to stderr; successful `Ok(value)` results remain exit status 0. The REPL's `:call` command continues to display `Err(message)` without terminating. Run `cargo run -p astra-cli -- run examples/phase3-records.astra make_point` to print `Point(42, "answer")`. Match subjects are evaluated once, and impossible runtime fallthrough traps safely. Pure literal/operator expressions in `comptime { ... }` are evaluated during lowering with a 10,000-step fuel limit. The VM enforces call-depth, local-slot, operand-stack, total instruction-execution, and cumulative collection-element and estimated allocation-byte limits (64 MiB default). VM-created list/map/tuple containers are tracked across clones and drops; `Vm::run_with_stats` reports live containers at return, and `Vm::run_and_drop_with_stats` verifies that tracked containers are released after the result is discarded. Allocation-byte statistics estimate VM-created string and collection backing buffers; they are not allocator-exact or live-heap measurements and do not comprehensively cover host-created values or every clone/mutation path. Host-supplied nested arguments are validated iteratively with depth and node-count limits.
+## Explore Astra
 
-## Important limitations
+<details open>
+<summary><strong>Contents — click to expand or collapse</strong></summary>
 
-Astra is not yet a complete compiler. The semantic crate exposes `check_project` for dot-separated module maps. It resolves aliased public functions, records, generic records, enums, traits, trait objects, generic bounds, inherent and trait methods, and transitive public module re-exports. It preserves declared effects on imported public APIs and propagates them into private callers. Python-library imports are parsed but are not yet resolved to callable signatures or a runtime bridge. Some mixed generic expected-type inference cases and the complete optional/fallible control-flow and error model still need additional work. External calls require both the `native` capability and an explicit lexical `unsafe` block, including through function-value aliases; this is semantic enforcement only, not ABI or runtime implementation. The Phase 3 IR/VM currently supports a deliberately small executable subset: primitive function parameters and results, local bindings, integer/float/boolean/string literals, homogeneous `List<T>` values (including nested and explicitly typed empty lists), typed `Map<K, V>` values, heterogeneous tuple values with statically checked literal indexing and dynamic indexing for homogeneous tuples, list and map indexing, list and map mutation through mutable local bindings, direct named function calls, and typed function values/closures with by-value captures of referenced free lexical variables, nested/returned closures, and invocation through local variables. Closure lambda parameter types are inferred from an expected function type supplied by local annotations, function arguments/returns, or conditional results; context-free lambdas still need explicit parameter types. `inout` closure parameters and effect-bearing function types are not in the executable subset. It supports value-producing `if` expressions with branch-local `let` bindings and expression statements, statement-form `if` with explicit branch returns, short-circuit evaluation for `and` / `or`, runtime `assert` statements, mutable local variables with type-checked reassignment, `Int` compound assignments (`+=`, `-=`, `*=`, `//=`, `%=`), and `Float` compound assignments (`+=`, `-=`, `*=`, `/=`); integer `/=` and Float `//=`, `%=` are rejected to preserve operator result types, and bounded `while` loops plus integer-range and list-iterating `for` loops with nested-loop-aware `break` and `continue`; list and map lookups are checked at runtime; list elements and map keys/values are recursively validated at function boundaries. Maps currently support `Int`, `Bool`, and `Str` keys, explicit annotations for empty maps, checked lookup, deterministic key-ordered iteration as key-value tuples, and recursive function-argument validation. Ordinary quoted strings support left-to-right, single-evaluation `{expression}` interpolation for `Str`, `Int`, `Float`, and `Bool`; `{{` and `}}` encode literal braces. Raw and triple-quoted strings remain non-interpolating, and unsupported interpolation types are rejected during semantic checking. Match lowering currently supports Bool, Int, Float, and Str literal patterns, wildcard and binding patterns, guards, and expression-valued arms; semantic analysis enforces exhaustiveness, the subject is evaluated once, and an impossible fallthrough traps. Payload-bearing enums are executable for positional/named construction and supported nested variant patterns; named fields are stored in declaration order, and host values are validated against nominal identity and payload types. Concrete generic enum instantiations are monomorphized with distinct nominal identities and substituted payload types. Constructors infer generic arguments from primitive, list, map, and tuple payload values when all parameters can be determined consistently; payload-free variants still require contextual enum types. Optional values use a distinct runtime representation: `Some(value)` constructs a present value and `none` constructs absence; `Some(binding)` and `none` patterns execute with guard fallback and semantic exhaustiveness checks. Host-supplied optional payloads are recursively validated, including inside collections; nested tuple patterns and unit enum variants are executable when their component patterns are supported. Records are executable through named construction, nested record values, read-only field access, and nominally checked host-boundary validation. Record fields are stored in declaration order; named constructors may omit fields only when pure compile-time defaults are declared, and explicit values override defaults. Generic record constructors infer concrete type arguments from named field values, including nested collection and generic-record compositions; concrete identities such as `Box<Int>` and `Box<List<Int>>` remain distinct. Generic arguments are retained in IR metadata, nested generic field types are recursively instantiated (including recursive record declarations), and substituted nested field types are checked at function boundaries. Record defaults are evaluated as typed constants during lowering; generic defaults are checked after substitution and may provide type-inference evidence. Direct assignment to a declared record field is supported only through a mutable local record binding; nested field paths and mutation through shared aliases are rejected. Trait dispatch and foreign calls are not yet executable. The fallible runtime subset executes `T!` success/error results, `fail`, `?`, `catch`, scoped `Error` bindings, and recursive host-boundary validation; source-mapped stack traces and structured error cause chains are implemented under D030 and D031. Lexical `defer` cleanup and panic-safe unwinding are implemented under D032. `astra run` exits 1 for an unhandled top-level fallible error. `comptime` currently accepts only pure literal/operator expressions and rejects names/calls/statements. The VM is a prototype, not a production runtime; `Vm::run_with_stats` exposes per-run instruction, collection-element, and VM-owned live-container accounting; `Vm::run_and_drop_with_stats` checks for unreleased tracked collection containers. Full allocator-exact heap/byte accounting and comprehensive host-created-value/clone tracking are not implemented. LLVM/native/WebAssembly, scheduler/concurrency, package manager, and standard library remain unimplemented. The first REPL supports multiline expressions and function declarations, `:type`, `:help`, `:reset` / `:r`, `:quit`, and function declarations retained between prompts until reset. `:type` currently recognizes the supported scalar types, selected homogeneous/nested list and map types, and selected tuple shapes by checking candidate types against the VM subset; it is not a general-purpose type-inference API. Local variables do not persist between prompts. Multiline continuation currently uses balanced delimiter tracking and is intended for block/declaration input.
+- [At a glance](#at-a-glance)
+- [Project status](#project-status)
+- [What Astra can do today](#what-astra-can-do-today)
+- [Try Astra](#try-astra)
+- [Astra language tour](#astra-language-tour)
+- [Architecture](#architecture)
+- [Workspace map](#workspace-map)
+- [Examples gallery](#examples-gallery)
+- [CLI reference](#cli-reference)
+- [Build, test, and contribute](#build-test-and-contribute)
+- [Known limitations](#known-limitations)
+- [Roadmap and design decisions](#roadmap-and-design-decisions)
+- [Documentation](#documentation)
+- [FAQ](#faq)
+- [License](#license)
 
-The read-only GitHub Actions workspace validation workflow completed successfully in run [49594666724](https://github.com/ram1234598766-dotcom/Astra-Programming-Lang/actions/runs/49594666724).
+</details>
 
-## Build and test from source
+## At a glance
 
-Requirements: Rust 1.85 or newer and Cargo.
+| | |
+|---|---|
+| **Project** | Astra |
+| **Repository** | [ram1234598766-dotcom/Astra-Programming-Lang](https://github.com/ram1234598766-dotcom/Astra-Programming-Lang) |
+| **Implementation** | Rust |
+| **Rust edition** | 2024 |
+| **Minimum Rust version** | 1.85 |
+| **Workspace version** | 0.1.0 (development) |
+| **License** | MIT |
+| **Current milestone** | Phase 3: typed IR, bytecode VM, compile-time constants, and CLI |
+| **Current executable path** | Source → parser → semantic checker → typed IR → bytecode → VM |
 
-~~~powershell
+## Project status
+
+<details open>
+<summary><strong>Current milestone and verified snapshot</strong></summary>
+
+**Phase 3 is in progress.** The current implementation includes:
+
+- Six active workspace crates: diagnostics, syntax, semantic analysis, IR, VM, and CLI.
+- A typed IR and stack-bytecode interpreter for a growing language subset.
+- `astra check`, `astra run`, `astra test`, and `astra repl` CLI workflows.
+- Compile-time evaluation for pure literal/operator expressions.
+- Runtime support for collections, tuples, closures, records, enums, optionals, fallible values, string interpolation, lexical `defer`, and deterministic sets within the documented subset.
+- Source-mapped runtime diagnostics and structured expected-error causes.
+- A bounded VM with instruction, stack, depth, collection-element, and estimated allocation-byte budgets.
+
+**Latest local verification snapshot:** 585 workspace tests passed; workspace check, strict VM Clippy, formatting, and diff checks passed. The GitHub Actions validation workflow also passed on the latest code before this README update. The badge above always reflects the current `main` workflow state.
+
+This snapshot is not a claim that Phase 3 is complete. See [STATUS.md](STATUS.md) for the detailed, authoritative feature checklist and scope notes.
+
+</details>
+
+## What Astra can do today
+
+The table distinguishes implemented foundations from the narrower executable VM subset.
+
+| Area | Current implementation |
+|---|---|
+| Source processing | UTF-8-safe lexing, byte spans, trivia retention, structured diagnostics |
+| Parsing | Typed syntax AST, recursive-descent declarations/statements, Pratt expression parser |
+| Formatting | Canonical token-aware formatter with idempotence and preservation tests |
+| Static semantics | Name/scope resolution, type checking, inference, generics, traits, effects, exhaustiveness |
+| Project imports | Public declarations, aliases, and transitive public re-exports for the supported module-map API |
+| Intermediate representation | Typed lowering and source-aware IR for the executable subset |
+| Runtime | Stack bytecode and bounded interpreter |
+| CLI | Check, run, test, and REPL commands |
+| Compile-time evaluation | Restricted pure literal/operator expressions with a fuel limit |
+| Diagnostics | Structured compile-time errors and source-mapped runtime locations/call stacks |
+
+<details>
+<summary><strong>Implemented language/runtime feature groups</strong></summary>
+
+- **Types:** `Int`, `Float`, `Bool`, `Str`, `Byte`, `Bytes`, selected fixed-width numeric types, lists, maps, tuples, optionals, fallible values, records, enums, functions, traits, and trait objects in the semantic model.
+- **Functions and closures:** typed functions, function values, by-value closure captures, nested and returned closures, local function-value calls, and contextual lambda parameter inference in supported contexts.
+- **Collections:** homogeneous and nested lists, typed maps, tuples, and deterministic `Set<Int>`, `Set<Bool>`, and `Set<Str>` support.
+- **Control flow:** conditional expressions, short-circuit boolean operators, assertions, bounded loops, integer-range/list iteration, and nested-loop-aware `break` / `continue`.
+- **Pattern matching:** supported scalar literal, wildcard, binding, guard, tuple, enum, and optional patterns with semantic exhaustiveness checking.
+- **Records and enums:** nominal identities, named construction, supported payloads, generic instantiation, checked field access, record defaults, and restricted mutable record-field assignment.
+- **Errors:** optional absence, `T!` fallible values, `fail`, postfix `?`, `catch`, structured error causes, source-mapped runtime failures, and lexical LIFO `defer`.
+- **Strings:** ordinary quoted-string interpolation for `Str`, `Int`, `Float`, and `Bool`; doubled braces encode literal braces.
+- **Resource limits:** bounded execution and collection/allocation budgets; allocation-byte figures are deterministic estimates, not allocator-exact heap measurements.
+
+</details>
+
+## Try Astra
+
+### 1. Install Rust
+
+Install Rust 1.85 or newer with Cargo from [rustup.rs](https://rustup.rs/).
+
+Verify the toolchain:
+
+```sh
+rustc --version
+cargo --version
+```
+
+### 2. Clone the repository
+
+```sh
+git clone https://github.com/ram1234598766-dotcom/Astra-Programming-Lang.git
+cd Astra-Programming-Lang
+```
+
+### 3. Build and validate the workspace
+
+```sh
 cargo fmt --all -- --check
 cargo check --workspace
 cargo test --workspace
+```
 
-# Run the Phase 3 proof program
+### 4. Run your first program
+
+```sh
 cargo run -p astra-cli -- run examples/phase3-proof.astra
+```
 
-# Run the closure capture / function-value example (prints 42)
-cargo run -p astra-cli -- run examples/phase3-closures.astra
+The proof program exercises compile-time evaluation, a function call, mutable list updates, iteration, map lookup, and tuple indexing. Its expected result is `42`.
 
-# Check a source file without executing it
-cargo run -p astra-cli -- check examples/phase3-proof.astra
+### 5. Try the interactive REPL
 
-# Execute all source-level test blocks
-cargo run -p astra-cli -- test examples/phase3-proof.astra
-
-# Run only tests whose labels contain a substring
-cargo run -p astra-cli -- test examples/phase3-proof.astra proof
-
-# Start the interactive interpreter (`:reset` clears retained functions)
+```sh
 cargo run -p astra-cli -- repl
-~~~
+```
 
-## Install
+The current REPL supports multiline input, function declarations retained between prompts, `:type`, `:help`, `:reset` / `:r`, and `:quit`. Local variables do not persist between prompts.
 
-**macOS / Linux**
-~~~sh
-curl -fsSL https://raw.githubusercontent.com/ram1234598766-dotcom/Astra-Programming-Lang/main/install.sh | sh
-~~~
+> [!NOTE]
+> No tested binary release is published yet. The repository's installer scripts intentionally report that no release is available until platform archives and a `SHA256SUMS` manifest exist. Build from source for now.
 
-**Windows PowerShell**
-~~~powershell
-irm https://raw.githubusercontent.com/ram1234598766-dotcom/Astra-Programming-Lang/main/install.ps1 | iex
-~~~
+## Astra language tour
 
-**No installable release is published yet.** The installers deliberately report that no tested release is available until platform archives and a SHA256SUMS manifest are published. Do not treat source code as an installable binary.
+The following snippets are drawn from the repository's executable examples. They demonstrate the current syntax; they do not imply support for every feature of the full language specification in the VM.
 
-## Design and progress
+<details open>
+<summary><strong>Functions, types, and compile-time expressions</strong></summary>
 
-- [SPEC.md](SPEC.md) — language specification
-- [ARCHITECTURE.md](ARCHITECTURE.md) — compiler architecture
-- [DECISIONS.md](DECISIONS.md) — recorded decisions
-- [STATUS.md](STATUS.md) — verified implementation status
-- [CHANGELOG.md](CHANGELOG.md) — project changes
-- [LICENSE](LICENSE) — MIT License
+```astra
+fn double(value: Int) -> Int {
+    value * 2
+}
 
-## Phase 1 source backups
+fn main() -> Int {
+    let base = comptime { 20 + 1 }
+    double(base)
+}
+```
 
-The checksummed source snapshots and sequential parser patches remain available under [backups](backups/).
+</details>
 
-The new record mutation proof is examples/phase3-record-mutation.astra; it checks and executes direct field assignment through a mutable record local. The record-default proof is examples/phase3-record-defaults.astra; it checks and executes constant defaults, generic inference from a default, and explicit field values.
+<details>
+<summary><strong>String interpolation</strong></summary>
 
+```astra
+fn main() -> Str {
+    let name = "Astra"
+    let version = 3
+    let ready = true
+    "Hello {name}! Version {version}; ready={ready}; braces={{ok}}"
+}
+```
 
-### Runtime diagnostics
+Interpolation expressions are evaluated once from left to right. Raw and triple-quoted strings do not interpolate in the current runtime subset.
 
-The Phase 3 VM preserves source spans on bytecode instructions and adds source location plus call-stack frames to runtime failures. `astra run` renders file/line/column context and the ordered call stack. Expected `T!` errors remain separate from VM runtime failures. Source mapping is statement/expression-region precise, not token-level for every synthetic instruction.
+</details>
 
+<details>
+<summary><strong>Maps and mutation</strong></summary>
 
-### Structured fallible errors
+```astra
+fn main() -> Map<Str, Int> {
+    var values = ["answer": 41]
+    values["answer"] = 42
+    values["meaning"] = 42
+    values
+}
+```
 
-Phase 3 D031 adds structured expected `T!` errors with a message and optional nested cause. The VM host API exposes `ErrorValue::new`, `ErrorValue::with_cause`, `message()`, and `cause()`. Error forwarding, postfix `?`, and `catch` preserve causes; default display remains concise. VM panics remain distinct from recoverable fallible errors.
+Map keys currently support `Int`, `Bool`, and `Str`. Iteration is deterministic and yields key-value pairs as tuples.
+
+</details>
+
+<details>
+<summary><strong>Closures and function values</strong></summary>
+
+```astra
+fn apply(operation: fn(Int) -> Int) -> Int {
+    operation(2)
+}
+
+fn make_adder(base: Int) -> fn(Int) -> Int {
+    (value: Int) => base + value
+}
+
+fn main() -> Int {
+    let add = make_adder(40)
+    apply(add)
+}
+```
+
+Closures capture referenced free lexical variables by value. Reassignment of a captured enclosing binding from inside a closure is rejected.
+
+</details>
+
+<details>
+<summary><strong>Fallible values and error handling</strong></summary>
+
+```astra
+fn failer() -> Int! {
+    fail "unavailable"
+}
+
+fn handled() -> Int {
+    failer() catch err {
+        42
+    }
+}
+```
+
+Expected `T!` errors are distinct from VM panics. `?` propagates fallible errors, while `catch` handles them.
+
+</details>
+
+<details>
+<summary><strong>Sets</strong></summary>
+
+```astra
+fn main() -> Int {
+    let source: List<Int> = [3, 1, 3, 2]
+    var values = Set.from(source)
+    values.insert(4)
+    values.contains(2)
+    values.remove(1)
+    var total = 0
+    for value in values {
+        total += value
+    }
+    total
+}
+```
+
+Set elements are unique and iteration is sorted. The current runtime supports `Int`, `Bool`, and `Str`; instance methods operate on named local set bindings. `insert` and `remove` require a mutable binding.
+
+</details>
+
+## Architecture
+
+Astra uses one semantic pipeline before executable lowering. The current VM path is implemented; the native/LLVM path shown in the long-term architecture is planned, not available.
+
+```mermaid
+flowchart TD
+    A["UTF-8 Astra source"] --> B["Lexer and lossless syntax"]
+    B --> C["Parser and diagnostics"]
+    C --> D["Module and name resolution"]
+    D --> E["Type checking, inference, traits, effects"]
+    E --> F["Typed intermediate representation"]
+    F --> G["Bytecode compiler"]
+    G --> H["Bounded Astra VM"]
+    H --> I["astra run / test / repl"]
+    E -. "future backend" .-> J["Native / WebAssembly code generation"]
+```
+
+### Design principles
+
+1. **One semantic pipeline:** parsing, type checking, effects, and typed IR should be shared by future backends.
+2. **Correctness before optimisation:** lowering and optimisation must be testable and preserve observable behaviour.
+3. **Lossless source handling:** retain comments, trivia, and spans for formatting and editor tooling.
+4. **Explicit effects and ownership:** make capability and ownership rules visible in compiler representations.
+5. **Interpreter first:** check/run/repl/test should not require LLVM.
+6. **Safe package handling:** future dependency installation must not execute package code as part of resolution or extraction.
+7. **Cross-platform design:** keep host services behind narrow interfaces.
+
+## Workspace map
+
+| Path | Responsibility | State |
+|---|---|---|
+| `crates/astra-diagnostics` | Diagnostic codes, labels, rendering | Implemented |
+| `crates/astra-syntax` | Lexer, syntax representation, parser, formatter | Implemented |
+| `crates/astra-sema` | Names, types, inference, traits, effects, project checking | Implemented for documented subset |
+| `crates/astra-ir` | Typed IR and lowering | Phase 3 subset |
+| `crates/astra-vm` | Bytecode and interpreter | Phase 3 subset |
+| `crates/astra-cli` | CLI orchestration and REPL | Initial commands implemented |
+
+The architecture document also describes future boundaries for LLVM, runtime, package manager, LSP, standard library, and templates. Those components are **not** present as active workspace crates yet.
+
+## Examples gallery
+
+Open an example directly in GitHub to explore the source. Run it with `cargo run -p astra-cli -- run <path>` where applicable.
+
+| Example | What it demonstrates |
+|---|---|
+| [phase3-proof.astra](examples/phase3-proof.astra) | End-to-end proof program; compile-time expression, functions, list/map/tuple operations |
+| [phase3-closures.astra](examples/phase3-closures.astra) | Closure capture, function values, returned closures |
+| [phase3-string-interpolation.astra](examples/phase3-string-interpolation.astra) | Scalar interpolation and escaped braces |
+| [phase3-map.astra](examples/phase3-map.astra) | Map insertion and replacement |
+| [phase3-map-iteration.astra](examples/phase3-map-iteration.astra) | Deterministic map iteration |
+| [phase3-match.astra](examples/phase3-match.astra) | Literal patterns, bindings, guards, tuples |
+| [phase3-enums.astra](examples/phase3-enums.astra) | Unit enums and exhaustive matching |
+| [phase3-enum-payloads.astra](examples/phase3-enum-payloads.astra) | Positional/named enum payloads and nested patterns |
+| [phase3-generic-enums.astra](examples/phase3-generic-enums.astra) | Concrete generic enum instantiation and inference |
+| [phase3-records.astra](examples/phase3-records.astra) | Records, nested values, generic inference |
+| [phase3-nested-generic-records.astra](examples/phase3-nested-generic-records.astra) | Recursive nested generic record substitution |
+| [phase3-record-defaults.astra](examples/phase3-record-defaults.astra) | Compile-time field defaults |
+| [phase3-record-mutation.astra](examples/phase3-record-mutation.astra) | Mutable local record field assignment |
+| [phase3-optionals.astra](examples/phase3-optionals.astra) | Optional values, patterns, and propagation |
+| [phase3-fallible.astra](examples/phase3-fallible.astra) | Fallible results, `fail`, `?`, `catch`, typed errors |
+
+## CLI reference
+
+Run commands from the repository root:
+
+| Command | Purpose |
+|---|---|
+| `cargo run -p astra-cli -- check <file.astra>` | Parse and check a source file |
+| `cargo run -p astra-cli -- run <file.astra> [function]` | Execute a source file; an optional function entry point can be supplied |
+| `cargo run -p astra-cli -- test <file.astra>` | Execute source-level test blocks |
+| `cargo run -p astra-cli -- test <file.astra> <filter>` | Run tests whose labels contain a substring |
+| `cargo run -p astra-cli -- repl` | Start the interactive interpreter |
+
+For command-specific options, use the CLI help:
+
+```sh
+cargo run -p astra-cli -- --help
+```
+
+The CLI is an early development interface. Command flags and output may evolve before a stable release.
+
+## Build, test, and contribute
+
+### Requirements
+
+- Rust 1.85 or newer
+- Cargo
+- Git
+
+No LLVM installation is needed for the current interpreter workflow.
+
+### Recommended validation
+
+```sh
+cargo fmt --all -- --check
+cargo check --workspace
+cargo test --workspace
+cargo clippy -p astra-vm --all-targets --no-deps -- -D warnings
+git diff --check
+```
+
+The CI workflow runs formatting, workspace checks, workspace tests, strict semantic-analysis Clippy, whitespace validation, and a source credential-pattern scan. Check the live [Actions page](https://github.com/ram1234598766-dotcom/Astra-Programming-Lang/actions) for the latest result.
+
+### Contribution workflow
+
+1. Read [SPEC.md](SPEC.md), [ARCHITECTURE.md](ARCHITECTURE.md), and [STATUS.md](STATUS.md) before changing language behavior.
+2. Check [DECISIONS.md](DECISIONS.md) for an existing approved contract. Do not silently change a language decision.
+3. Keep compiler stages separated; do not move type-checking rules into the VM or CLI.
+4. Add focused positive and negative tests for semantic changes.
+5. Add or update an executable example when a feature reaches the IR/VM.
+6. Update the specification, status, changelog, and decision log when behavior or scope changes.
+7. Run the validation commands above before opening a pull request.
+
+Please include the behavior you expect, a minimal Astra example, actual output, and any relevant diagnostics when reporting a bug.
+
+## Known limitations
+
+<details open>
+<summary><strong>Important limitations — expand before relying on Astra</strong></summary>
+
+- **Not every semantically valid construct executes.** The IR/VM supports a deliberate subset; semantic support is broader.
+- **No production backend yet.** LLVM, native executable generation, and WebAssembly output are not implemented.
+- **No complete standard library or package manager.** Python imports are parsed but do not yet resolve to callable library signatures or a runtime bridge.
+- **No production concurrency runtime.** Scheduler, channels, task execution, and full ownership model remain future work.
+- **No LSP yet.** Editor protocol integration is planned, not an implemented workspace crate.
+- **Closures are limited.** `inout` closure parameters and effect-bearing function types are outside the executable subset; context-free lambda parameters need explicit types.
+- **Sets are restricted.** Only `Int`, `Bool`, and `Str` elements are supported; generic-function execution is not part of the current IR subset.
+- **Some collection constructors need annotations.** Empty lists/maps need contextual or explicit types.
+- **Records are value-owned.** Direct field mutation is limited to mutable local record bindings; nested field paths and shared-alias mutation are rejected.
+- **String interpolation is scalar-only.** Complex values are not implicitly stringified; raw and triple-quoted strings remain non-interpolating.
+- **Compile-time execution is restricted.** `comptime` accepts pure literal/operator expressions, not arbitrary names, calls, or statements.
+- **Resource accounting is bounded but estimated.** Allocation-byte accounting is not allocator-exact and does not fully account for host-created values or every clone/mutation path.
+- **Installers do not install a release yet.** No signed or checksummed platform binary archives have been published.
+
+</details>
+
+## Roadmap and design decisions
+
+Astra is developed in explicit phases and recorded decisions rather than silently broadening the language.
+
+| Milestone | Focus | State |
+|---|---|---|
+| Phase 0 | Language goals, architecture, and project decisions | Approved |
+| Phase 1 | Syntax, diagnostics, parser, formatter foundations | Accepted |
+| Phase 2 | Static semantic analysis for the documented subset | Accepted |
+| Phase 3 | Typed IR, bytecode VM, compile-time evaluation, CLI | In progress; owner review pending |
+| Later phases | Native/LLVM and WebAssembly, runtime/ownership, packages, standard library, LSP | Planned |
+
+The approved runtime decisions currently include D015–D033. Highlights:
+
+- D015–D021: enum and record representations, generic nominal identities, and deterministic map iteration.
+- D022–D025: executable optionals, fallible values, propagation, and CLI error exit behavior.
+- D026–D027: restricted mutable record fields and compile-time field defaults.
+- D028–D029: string interpolation and estimated allocation-byte budgets.
+- D030–D032: source-mapped runtime diagnostics, structured error causes, and lexical `defer`.
+- D033: deterministic `Set<T>` behavior for `Int`, `Bool`, and `Str`.
+
+See [DECISIONS.md](DECISIONS.md) for the exact contracts and approval history. The [STATUS.md](STATUS.md) document is the source of truth for implementation progress.
+
+## Documentation
+
+| Document | Contents |
+|---|---|
+| [Language specification](SPEC.md) | Syntax, grammar, types, expressions, control flow, runtime contracts |
+| [Compiler architecture](ARCHITECTURE.md) | Design principles, pipeline, crate boundaries, future backends |
+| [Project status](STATUS.md) | Implemented features, validation snapshots, limitations, active work |
+| [Decision log](DECISIONS.md) | Approved and proposed language/runtime decisions with rationale |
+| [Changelog](CHANGELOG.md) | Chronological implementation changes |
+| [Examples](examples/) | Runnable source examples and feature proofs |
+| [License](LICENSE) | MIT license text |
+
+## FAQ
+
+<details>
+<summary><strong>Is Astra ready for production?</strong></summary>
+
+No. Astra is an actively developed prototype. The semantic foundations are substantial, but the executable VM supports only a documented subset and Phase 3 remains in progress.
+
+</details>
+
+<details>
+<summary><strong>Can Astra compile to native code or WebAssembly?</strong></summary>
+
+Not yet. The current executable path is typed IR to bytecode to the Astra VM. Native/LLVM and WebAssembly backends are future work.
+
+</details>
+
+<details>
+<summary><strong>Does Astra require LLVM?</strong></summary>
+
+No. The current parser, checker, bytecode VM, CLI, and REPL workflow does not require LLVM.
+
+</details>
+
+<details>
+<summary><strong>Can I install Astra with the provided scripts?</strong></summary>
+
+Not as a released binary yet. The scripts deliberately stop until tested platform archives and a SHA256SUMS manifest are published. Clone and build the source instead.
+
+</details>
+
+<details>
+<summary><strong>Where can I see what is actually implemented?</strong></summary>
+
+Start with [STATUS.md](STATUS.md), then consult [SPEC.md](SPEC.md) for language contracts and [DECISIONS.md](DECISIONS.md) for approved behavior. The README is an overview, not a substitute for those detailed records.
+
+</details>
+
+<details>
+<summary><strong>How do I report a bug or propose a feature?</strong></summary>
+
+Open an issue in the [GitHub repository](https://github.com/ram1234598766-dotcom/Astra-Programming-Lang/issues). Include a minimal source example, the command you ran, expected behavior, actual behavior, and diagnostics.
+
+</details>
+
+## License
+
+Astra is distributed under the [MIT License](LICENSE).
+
+---
+
+<p align="center">
+  <strong>Astra</strong> · Build clearly. Check rigorously. Execute deliberately.
+  <br />
+  <a href="#astra">Back to top ↑</a>
+</p>
