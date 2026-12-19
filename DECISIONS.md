@@ -1,6 +1,6 @@
 # Astra Decision Log
 
-**Status:** D011 and D015-D033 are owner-approved; remaining decisions are proposed or awaiting review.
+**Status:** D005, D011, and D015-D033 are owner-approved; remaining decisions are proposed or awaiting review.
 
 | ID | Topic | Proposed decision | Reason / trade-off | Status |
 |---|---|---|---|---|
@@ -8,7 +8,7 @@
 | D002 | Reference counts | Non-atomic task-local COW values; atomic `Shared` and cross-task handles; immutable transfer uses safe copies/freezing. | Keeps local copies fast and shared mutation explicit. | Proposed |
 | D003 | Interpreter C FFI | Native-only ABI bridge (libffi-style) behind an optional feature; approve dependency first. | Supports `astra run` FFI but adds packaging and ABI complexity. | Proposed |
 | D004 | LLVM distribution | Interpreter/check do not need LLVM; native/wasm build uses a pinned optional backend with installer assistance. | Avoids forcing LLVM on beginner users. | Proposed |
-| D005 | LLVM/Inkwell versions | LLVM 23.1.7 with Inkwell 0.11.0 `llvm23-1`; pin exact patch in CI. | Current supported combination according to published Inkwell docs and LLVM release line. | Proposed |
+| D005 | LLVM/Inkwell versions | LLVM 23.1.8 with Inkwell 0.11.0 `llvm23-1`; pin exact patch in CI. | Current supported combination according to published Inkwell docs and LLVM release line. | Approved by project owner 2026-12-19 |
 | D006 | Heterogeneous trait values | Explicit `dyn Trait` object syntax and `List<dyn Trait>`. | Exposes type erasure and dynamic dispatch costs. | Proposed |
 | D007 | Function effects | Capability set is part of function types: `fn(...) -> T uses ...`. | Prevents higher-order function values from hiding effects. | Proposed |
 | D008 | Package majors | Permit multiple major versions under explicit aliases; one resolved version per major identity. | Reduces dependency conflicts without silently mixing types. | Proposed |

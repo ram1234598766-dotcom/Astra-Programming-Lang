@@ -1,0 +1,10 @@
+fn should_not_run() -> Bool {
+    assert false
+    true
+}
+
+fn main() -> Int {
+    let and_result = false and should_not_run()
+    let or_result = true or should_not_run()
+    if not and_result and or_result { 42 } else { 0 }
+}

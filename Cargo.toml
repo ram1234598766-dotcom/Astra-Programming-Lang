@@ -7,6 +7,7 @@ members = [
     "crates/astra-ir",
     "crates/astra-vm",
     "crates/astra-cli",
+    "crates/astra-llvm",
 ]
 
 [workspace.package]

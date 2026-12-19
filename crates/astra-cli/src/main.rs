@@ -24,11 +24,15 @@ fn main() {
         usage();
         process::exit(2);
     };
-    if command != "check" && command != "run" && command != "test" {
+    if !["check", "run", "test", "build"].contains(&command.as_str()) {
         usage();
         process::exit(2);
     }
-    let source = match fs::read_to_string(&path) {
+    run_file_command(&command, &path, args);
+}
+
+fn run_file_command(command: &str, path: &str, args: impl Iterator<Item = String>) {
+    let source = match fs::read_to_string(path) {
         Ok(source) => source,
         Err(error) => {
             eprintln!("astra: cannot read {path}: {error}");
@@ -36,52 +40,29 @@ fn main() {
         }
     };
     if command == "test" {
-        let filter = args.next();
-        if has_extra_argument(args) {
-            usage();
-            process::exit(2);
-        }
-        let prepared = match prepare_tests(&path, &source) {
-            Ok(program) => program,
-            Err(diagnostics) => {
-                print_diagnostics(&path, &source, diagnostics);
-                process::exit(1);
-            }
-        };
-        let selected = prepared
-            .tests
-            .iter()
-            .filter(|(label, _)| test_matches(label, filter.as_deref()))
-            .collect::<Vec<_>>();
-        let mut failures = 0;
-        for (label, function) in &selected {
-            match prepared.vm.run(function, vec![]) {
-                Ok(_) => println!("PASS {label}"),
-                Err(error) => {
-                    failures += 1;
-                    eprintln!("FAIL {label}:");
-                    print_runtime_error(&path, &source, &error);
-                }
-            }
-        }
-        println!(
-            "{} tests, {} passed, {} failed",
-            selected.len(),
-            selected.len() - failures,
-            failures
-        );
-        if failures > 0 {
-            process::exit(1);
-        }
+        run_test_command(path, &source, args);
         return;
     }
-    let prepared = match prepare(&path, &source) {
+    if command == "build" && !cfg!(feature = "native") {
+        eprintln!("native backend is not enabled; rebuild Astra with --features astra-cli/native");
+        process::exit(2);
+    }
+    let prepared = match prepare(path, &source) {
         Ok(program) => program,
         Err(diagnostics) => {
-            print_diagnostics(&path, &source, diagnostics);
+            print_diagnostics(path, &source, diagnostics);
             process::exit(1);
         }
     };
+    if command == "build" {
+        #[cfg(feature = "native")]
+        {
+            build_native_ir(path, args, &prepared.ir);
+            return;
+        }
+        #[cfg(not(feature = "native"))]
+        unreachable!("the native feature check exits before code generation");
+    }
     if command == "check" {
         if has_extra_argument(args) {
             usage();
@@ -90,24 +71,110 @@ fn main() {
         println!("checked {path}");
         return;
     }
+    run_vm_command(path, &source, &prepared.vm, args);
+}
+
+fn run_test_command(path: &str, source: &str, mut args: impl Iterator<Item = String>) {
+    let filter = args.next();
+    if has_extra_argument(args) {
+        usage();
+        process::exit(2);
+    }
+    let prepared = match prepare_tests(path, source) {
+        Ok(program) => program,
+        Err(diagnostics) => {
+            print_diagnostics(path, source, diagnostics);
+            process::exit(1);
+        }
+    };
+    let selected = prepared
+        .tests
+        .iter()
+        .filter(|(label, _)| test_matches(label, filter.as_deref()))
+        .collect::<Vec<_>>();
+    let mut failures = 0;
+    for (label, function) in &selected {
+        match prepared.vm.run(function, vec![]) {
+            Ok(_) => println!("PASS {label}"),
+            Err(error) => {
+                failures += 1;
+                eprintln!("FAIL {label}:");
+                print_runtime_error(path, source, &error);
+            }
+        }
+    }
+    println!(
+        "{} tests, {} passed, {} failed",
+        selected.len(),
+        selected.len() - failures,
+        failures
+    );
+    if failures > 0 {
+        process::exit(1);
+    }
+}
+
+fn run_vm_command(
+    path: &str,
+    source: &str,
+    vm: &astra_vm::Vm,
+    mut args: impl Iterator<Item = String>,
+) {
     let function = args.next().unwrap_or_else(|| "main".into());
     if has_extra_argument(args) {
         usage();
         process::exit(2);
     }
-    match prepared.vm.run(&function, vec![]) {
+    match vm.run(&function, vec![]) {
         Ok(Value::Fallible(Err(error))) => {
             eprintln!("unhandled fallible error: {error}");
             process::exit(1);
         }
         Ok(value) => print_value(value),
         Err(error) => {
-            print_runtime_error(&path, &source, &error);
+            print_runtime_error(path, source, &error);
             process::exit(1);
         }
     }
 }
 
+#[cfg(feature = "native")]
+fn build_native_ir(path: &str, mut args: impl Iterator<Item = String>, ir: &astra_ir::Program) {
+    let output = args.next().unwrap_or_else(|| {
+        std::path::Path::new(path)
+            .with_extension("ll")
+            .display()
+            .to_string()
+    });
+    if has_extra_argument(args) {
+        usage();
+        process::exit(2);
+    }
+    let output_path = std::path::Path::new(&output);
+    let is_object = matches!(
+        output_path.extension().and_then(std::ffi::OsStr::to_str),
+        Some("o" | "obj")
+    );
+    let result = if is_object {
+        astra_llvm::emit_object(ir, output_path)
+            .map(|()| format!("wrote native object to {output}"))
+    } else {
+        astra_llvm::emit_ir(ir).and_then(|llvm_ir| {
+            fs::write(&output, llvm_ir)
+                .map_err(|error| {
+                    astra_llvm::CodegenError::Llvm(format!("cannot write {output}: {error}"))
+                })
+                .map(|()| format!("wrote LLVM IR to {output}"))
+        })
+    };
+    match result {
+        Ok(message) => println!("{message}"),
+        Err(error) => {
+            eprintln!("astra: native code generation failed: {error}");
+            process::exit(1);
+        }
+    }
+}
 #[allow(clippy::too_many_lines)]
 fn run_repl() {
     let stdin = io::stdin();
@@ -507,7 +574,7 @@ fn has_extra_argument(mut args: impl Iterator<Item = String>) -> bool {
 
 fn usage() {
     eprintln!(
-        "Astra 0.1 - interpreter-first compiler prototype\n\nUSAGE:\n  astra check <file.astra>\n  astra run <file.astra> [function]\n  astra test <file.astra> [filter]\n  astra repl"
+        "Astra 0.1 - interpreter-first compiler prototype\n\nUSAGE:\n  astra check <file.astra>\n  astra run <file.astra> [function]\n  astra test <file.astra> [filter]\n  astra build <file.astra> [output.ll|output.o] (requires astra-cli/native)\n  astra repl"
     );
 }
 #[cfg(test)]

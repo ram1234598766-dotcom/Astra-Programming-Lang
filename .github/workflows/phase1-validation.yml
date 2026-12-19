@@ -8,12 +8,14 @@ on:
       - "Cargo.toml"
       - "Cargo.lock"
       - "crates/**"
+      - "examples/**"
   pull_request:
     paths:
       - ".github/workflows/phase1-validation.yml"
       - "Cargo.toml"
       - "Cargo.lock"
       - "crates/**"
+      - "examples/**"
   workflow_dispatch:
 
 permissions:
@@ -61,3 +63,64 @@ jobs:
             exit 1
           fi
           echo "Targeted credential scan passed."
+
+  llvm-native:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Install LLVM 23 development packages
+        shell: bash
+        run: |
+          set -euo pipefail
+          wget -q https://apt.llvm.org/llvm.sh
+          chmod +x llvm.sh
+          sudo ./llvm.sh 23
+          sudo apt-get update
+          sudo apt-get install -y llvm-23-dev libpolly-23-dev clang-23 zlib1g-dev libzstd-dev
+          test "$(llvm-config-23 --version)" = "23.1.8"
+          llvm-config-23 --version
+
+      - name: Install stable Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Validate LLVM backend feature
+        env:
+          LLVM_SYS_231_PREFIX: /usr/lib/llvm-23
+          LLVM_SYS_231_STRICT_VERSIONING: YES
+        run: |
+          cargo check --workspace --features astra-cli/native
+          cargo test --workspace --features astra-cli/native
+          cargo clippy -p astra-llvm -p astra-cli -p astra-vm --features astra-cli/native --all-targets --no-deps -- -D warnings
+          vm_output="$(cargo run -p astra-cli -- run examples/phase4-native-proof.astra)"
+          test "$vm_output" = "42"
+          cargo run -p astra-cli --features astra-cli/native -- build examples/phase4-native-proof.astra /tmp/astra-phase4-proof.o
+          clang-23 /tmp/astra-phase4-proof.o -o /tmp/astra-phase4-proof
+          set +e
+          /tmp/astra-phase4-proof
+          status=$?
+          set -e
+          test "$status" -eq 42
+          test "$vm_output" -eq "$status"
+          vm_false_output="$(cargo run -p astra-cli -- run examples/phase4-native-false-proof.astra)"
+          test "$vm_false_output" = "42"
+          cargo run -p astra-cli --features astra-cli/native -- build examples/phase4-native-false-proof.astra /tmp/astra-phase4-false-proof.o
+          clang-23 /tmp/astra-phase4-false-proof.o -o /tmp/astra-phase4-false-proof
+          set +e
+          /tmp/astra-phase4-false-proof
+          false_status=$?
+          set -e
+          test "$false_status" -eq 42
+          test "$vm_false_output" -eq "$false_status"
+          vm_short_output="$(cargo run -p astra-cli -- run examples/phase4-native-short-circuit-proof.astra)"
+          test "$vm_short_output" = "42"
+          cargo run -p astra-cli --features astra-cli/native -- build examples/phase4-native-short-circuit-proof.astra /tmp/astra-phase4-short-circuit-proof.o
+          clang-23 /tmp/astra-phase4-short-circuit-proof.o -o /tmp/astra-phase4-short-circuit-proof
+          set +e
+          /tmp/astra-phase4-short-circuit-proof
+          short_status=$?
+          set -e
+          test "$short_status" -eq 42
+          test "$vm_short_output" -eq "$short_status"

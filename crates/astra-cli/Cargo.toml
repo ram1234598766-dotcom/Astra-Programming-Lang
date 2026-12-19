@@ -9,7 +9,12 @@ license.workspace = true
 name = "astra"
 path = "src/main.rs"
 
+[features]
+default = []
+native = ["dep:astra-llvm", "astra-llvm/llvm"]
+
 [dependencies]
+astra-llvm = { path = "../astra-llvm", optional = true }
 astra-diagnostics = { path = "../astra-diagnostics" }
 astra-ir = { path = "../astra-ir" }
 astra-sema = { path = "../astra-sema" }

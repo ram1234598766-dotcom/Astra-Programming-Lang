@@ -5,6 +5,7 @@ use astra_vm::{Vm, compile};
 
 pub struct PreparedProgram {
     pub vm: Vm,
+    pub ir: astra_ir::Program,
     pub source: SourceFile,
 }
 
@@ -79,8 +80,11 @@ pub fn prepare(source_name: &str, source: &str) -> Result<PreparedProgram, Vec<D
     if !diagnostics.is_empty() {
         return Err(diagnostics);
     }
+    let ir = lowered.program;
+    let vm = Vm::new(compile(&ir));
     Ok(PreparedProgram {
-        vm: Vm::new(compile(&lowered.program)),
+        vm,
+        ir,
         source: SourceFile::new(source_name, source),
     })
 }

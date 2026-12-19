@@ -6,11 +6,19 @@ The project is in pre-release development. Changes remain under **Unreleased** u
 
 ## [Unreleased]
 
+### Phase 4 LLVM backend foundation - 2026-12-19
+
+- Recorded owner approval of D005: LLVM 23.1.8 with Inkwell 0.11.0 (`llvm23-1`). Added the optional `astra-llvm` workspace crate and the `astra-cli/native` feature; the interpreter-only build remains independent of LLVM.
+- The CLI preparation pipeline now retains typed IR for a second backend. The initial Inkwell lowering emits and verifies LLVM IR for scalar `Int`/`Bool` functions, local slots, direct calls, integer arithmetic/comparisons, boolean operations, straight-line let/assignment/assert/return statements, value-producing `if` expressions using phi nodes, and short-circuit `and`/`or` using conditional branches and phi values.
+- Added `astra build <file.astra> [output.ll|output.o]` behind the opt-in native feature. It writes verified LLVM IR text or a host-native object file; Clang 23.1.8 successfully linked the scalar proof object into an executable that returned 42. The CI workflow checks VM/native results for both true and false conditional branches and verifies lazy `and`/`or` evaluation.
+- Added LLVM-enabled regression tests for arithmetic/conditional IR generation, phi-node generation, native object emission, and explicit unsupported-type errors. LLVM 23.1.8 compilation, both backend tests, strict backend Clippy, and native-feature CLI compilation passed. The CLI does not yet link final executables itself; broader language coverage and comprehensive differential tests remain future Phase 4 work.
+- Default-feature Windows validation passed 585 workspace tests. The isolated LLVM 23.1.8 environment passed 587 workspace tests, LLVM backend tests, strict Clippy for the backend/CLI/semantic/VM crates, and the scalar VM/native comparison. The Windows development machine still has LLVM 22.1.8 rather than the approved LLVM 23.1.8 toolchain.
+
 ### Phase 3 acceptance audit - 2026-12-19
 
 - Re-ran the Windows workspace gate: formatting, workspace check, 585 workspace tests, strict semantic-analysis Clippy, strict VM/CLI Clippy, and `git diff --check` all passed.
 - All fifteen `.astra` examples passed both CLI checking and execution. The end-to-end proof program returns `42`, and the interpolation example prints its expected scalar interpolation and escaped braces.
-- A targeted secret-pattern scan across 74 tracked files found no matches. The Phase 3 architecture gate has a complete local evidence candidate; formal acceptance remains pending project-owner review. Known executable-subset limitations and later-phase work are recorded in `STATUS.md`.
+- A targeted secret-pattern scan across 74 tracked files found no matches. The project owner accepted Phase 3 on 2026-12-19 and authorized Phase 4. Known executable-subset limitations and later-phase work are recorded in `STATUS.md`.
 
 ### Phase 3 source-mapped runtime diagnostics - 2026-12-16
 

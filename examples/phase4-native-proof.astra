@@ -1,0 +1,5 @@
+fn main() -> Int {
+    let left = 20
+    let right = 22
+    if left < right { left + right } else { left - right }
+}

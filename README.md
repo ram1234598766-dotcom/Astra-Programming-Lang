@@ -56,27 +56,28 @@ Astra is an evolving general-purpose language project. Its Rust workspace curren
 | **Minimum Rust version** | 1.85 |
 | **Workspace version** | 0.1.0 (development) |
 | **License** | MIT |
-| **Current milestone** | Phase 3: typed IR, bytecode VM, compile-time constants, and CLI |
+| **Current milestone** | Phase 4: optional LLVM backend and VM/native parity work |
 | **Current executable path** | Source → parser → semantic checker → typed IR → bytecode → VM |
+| **Optional native path** | Typed IR ? `astra-llvm` ? verified LLVM IR text or host-native object file (initial scalar subset) |
 
 ## Project status
 
 <details open>
 <summary><strong>Current milestone and verified snapshot</strong></summary>
 
-**Phase 3 is in progress.** The current implementation includes:
+**Phase 4 is in progress. Phase 3 was accepted by the project owner on 2026-12-19.** The current implementation includes:
 
-- Six active workspace crates: diagnostics, syntax, semantic analysis, IR, VM, and CLI.
+- Seven active workspace crates: diagnostics, syntax, semantic analysis, IR, VM, CLI, and the optional LLVM backend.
 - A typed IR and stack-bytecode interpreter for a growing language subset.
-- `astra check`, `astra run`, `astra test`, and `astra repl` CLI workflows.
+- `astra check`, `astra run`, `astra test`, and `astra repl` CLI workflows; optional `astra build` emits verified LLVM IR (`.ll`) or a host-native object file (`.o`) for the supported scalar subset.
 - Compile-time evaluation for pure literal/operator expressions.
 - Runtime support for collections, tuples, closures, records, enums, optionals, fallible values, string interpolation, lexical `defer`, and deterministic sets within the documented subset.
 - Source-mapped runtime diagnostics and structured expected-error causes.
 - A bounded VM with instruction, stack, depth, collection-element, and estimated allocation-byte budgets.
 
-**Latest local verification snapshot:** 585 workspace tests passed; workspace check, strict VM Clippy, formatting, and diff checks passed. The GitHub Actions validation workflow also passed on the latest code before this README update. The badge above always reflects the current `main` workflow state.
+**Latest local verification snapshot:** 587 workspace tests passed; workspace check, strict backend/VM/CLI/semantic Clippy, formatting, and diff checks passed. The LLVM-enabled backend tests, true/false-branch and short-circuit VM/native comparisons, and all 18 example check/run commands also passed against LLVM 23.1.8. The last hosted workflow run reflects the previous published revision; this Phase 4 checkpoint has passed the equivalent local gates and is pending the next hosted run. The badge above always reflects the current `main` workflow state.
 
-This snapshot is not a claim that Phase 3 is complete. See [STATUS.md](STATUS.md) for the detailed, authoritative feature checklist and scope notes.
+Phase 3 has been accepted. The LLVM 23.1.8 feature now compiles and passes backend tests and strict Clippy. A scalar proof program has been emitted as a host-native object, linked with Clang 23.1.8, and executed with the expected result `42`; CI checks the VM/native result match. See [STATUS.md](STATUS.md) for evidence and remaining scope.
 
 </details>
 
@@ -93,7 +94,7 @@ The table distinguishes implemented foundations from the narrower executable VM 
 | Project imports | Public declarations, aliases, and transitive public re-exports for the supported module-map API |
 | Intermediate representation | Typed lowering and source-aware IR for the executable subset |
 | Runtime | Stack bytecode and bounded interpreter |
-| CLI | Check, run, test, and REPL commands |
+| CLI | Check, run, test, REPL, and opt-in LLVM IR build command |
 | Compile-time evaluation | Restricted pure literal/operator expressions with a fuel limit |
 | Diagnostics | Structured compile-time errors and source-mapped runtime locations/call stacks |
 
@@ -276,7 +277,7 @@ Set elements are unique and iteration is sorted. The current runtime supports `I
 
 ## Architecture
 
-Astra uses one semantic pipeline before executable lowering. The current VM path is implemented; the native/LLVM path shown in the long-term architecture is planned, not available.
+Astra uses one semantic pipeline before executable lowering. The VM path is implemented. Phase 4 has added an opt-in LLVM IR backend for an initial scalar subset. The CLI emits verified `.ll` text or host-native `.o` object files; Clang can link the object into an executable. Automated parity coverage currently targets a small scalar proof program.
 
 ```mermaid
 flowchart TD
@@ -311,8 +312,9 @@ flowchart TD
 | `crates/astra-ir` | Typed IR and lowering | Phase 3 subset |
 | `crates/astra-vm` | Bytecode and interpreter | Phase 3 subset |
 | `crates/astra-cli` | CLI orchestration and REPL | Initial commands implemented |
+| `crates/astra-llvm` | Optional Inkwell-based LLVM IR backend | Initial scalar subset; feature-gated |
 
-The architecture document also describes future boundaries for LLVM, runtime, package manager, LSP, standard library, and templates. Those components are **not** present as active workspace crates yet.
+The architecture document also describes future boundaries for the production runtime, package manager, LSP, standard library, and templates. The LLVM backend now exists as an opt-in workspace crate; its supported subset is deliberately limited while Phase 4 proceeds.
 
 ## Examples gallery
 
@@ -321,6 +323,13 @@ Open an example directly in GitHub to explore the source. Run it with `cargo run
 | Example | What it demonstrates |
 |---|---|
 | [phase3-proof.astra](examples/phase3-proof.astra) | End-to-end proof program; compile-time expression, functions, list/map/tuple operations |
+| [phase4-native-proof.astra](examples/phase4-native-proof.astra) | True-branch scalar proof for LLVM object emission and VM/native comparison |
+| [phase4-native-false-proof.astra](examples/phase4-native-false-proof.astra) | False-branch scalar proof for LLVM object emission and VM/native comparison |
+| [phase4-native-short-circuit-proof.astra](examples/phase4-native-short-circuit-proof.astra) | Proves `and`/`or` short-circuit behavior across VM and native execution |
+| [phase4-native-short-circuit-proof.astra](examples/phase4-native-short-circuit-proof.astra) | Verifies lazy `and`/`or` evaluation in both VM and native output |
+| [phase4-native-false-proof.astra](examples/phase4-native-false-proof.astra) | False-branch scalar proof for LLVM object emission and VM/native comparison |
+| [phase4-native-short-circuit-proof.astra](examples/phase4-native-short-circuit-proof.astra) | Proves `and`/`or` short-circuit behavior across VM and native execution |
+| [phase4-native-short-circuit-proof.astra](examples/phase4-native-short-circuit-proof.astra) | Verifies lazy `and`/`or` evaluation in both VM and native output |
 | [phase3-closures.astra](examples/phase3-closures.astra) | Closure capture, function values, returned closures |
 | [phase3-string-interpolation.astra](examples/phase3-string-interpolation.astra) | Scalar interpolation and escaped braces |
 | [phase3-map.astra](examples/phase3-map.astra) | Map insertion and replacement |
@@ -347,6 +356,7 @@ Run commands from the repository root:
 | `cargo run -p astra-cli -- test <file.astra>` | Execute source-level test blocks |
 | `cargo run -p astra-cli -- test <file.astra> <filter>` | Run tests whose labels contain a substring |
 | `cargo run -p astra-cli -- repl` | Start the interactive interpreter |
+| `cargo run -p astra-cli --features astra-cli/native -- build <file.astra> [output.ll|output.o]` | Emit verified LLVM IR or a host-native object file for the supported scalar subset |
 
 For command-specific options, use the CLI help:
 
@@ -364,7 +374,24 @@ The CLI is an early development interface. Command flags and output may evolve b
 - Cargo
 - Git
 
-No LLVM installation is needed for the current interpreter workflow.
+No LLVM installation is needed for `check`, `run`, `test`, or `repl`. The opt-in `build` command requires the approved LLVM 23.1.8 development toolchain.
+
+### Optional LLVM native backend
+
+Install LLVM **23.1.8** development libraries and a matching Clang toolchain. Point `llvm-sys` at that installation and enable strict version matching:
+
+```sh
+export LLVM_SYS_231_PREFIX=/path/to/llvm-23
+export LLVM_SYS_231_STRICT_VERSIONING=YES
+llvm-config-23 --version  # must report 23.1.8
+
+cargo run -p astra-cli --features astra-cli/native -- \
+  build examples/phase4-native-proof.astra target/phase4-proof.o
+clang-23 target/phase4-proof.o -o target/phase4-proof
+./target/phase4-proof
+```
+
+The CLI emits `.ll` when the output path ends in `.ll` (or uses the default) and a host-native object file for `.o` or `.obj`. Final executable linking remains the responsibility of the system linker/Clang. The LLVM backend currently supports only the documented scalar subset.
 
 ### Recommended validation
 
@@ -396,7 +423,7 @@ Please include the behavior you expect, a minimal Astra example, actual output, 
 <summary><strong>Important limitations — expand before relying on Astra</strong></summary>
 
 - **Not every semantically valid construct executes.** The IR/VM supports a deliberate subset; semantic support is broader.
-- **No production backend yet.** LLVM, native executable generation, and WebAssembly output are not implemented.
+- **Native backend is early.** The optional LLVM crate lowers a limited scalar IR subset (including scalar value-producing `if` expressions) to verified LLVM IR text or host-native object files. The CLI does not yet link executables itself; Clang 23.1.8 links the proof object in CI. Broad language coverage and comprehensive VM/native differential tests remain in progress.
 - **No complete standard library or package manager.** Python imports are parsed but do not yet resolve to callable library signatures or a runtime bridge.
 - **No production concurrency runtime.** Scheduler, channels, task execution, and full ownership model remain future work.
 - **No LSP yet.** Editor protocol integration is planned, not an implemented workspace crate.
@@ -420,10 +447,11 @@ Astra is developed in explicit phases and recorded decisions rather than silentl
 | Phase 0 | Language goals, architecture, and project decisions | Approved |
 | Phase 1 | Syntax, diagnostics, parser, formatter foundations | Accepted |
 | Phase 2 | Static semantic analysis for the documented subset | Accepted |
-| Phase 3 | Typed IR, bytecode VM, compile-time evaluation, CLI | In progress; owner review pending |
-| Later phases | Native/LLVM and WebAssembly, runtime/ownership, packages, standard library, LSP | Planned |
+| Phase 3 | Typed IR, bytecode VM, compile-time evaluation, CLI | Accepted by owner 2026-12-19 |
+| Phase 4 | LLVM native backend with VM/native differential tests | In progress |
+| Later phases | WebAssembly, runtime/ownership, packages, standard library, LSP | Planned |
 
-The approved runtime decisions currently include D015–D033. Highlights:
+Approved compiler/backend decision D005 pins LLVM 23.1.8 with Inkwell 0.11.0 (`llvm23-1`). The approved runtime decisions currently include D015–D033. Highlights:
 
 - D015–D021: enum and record representations, generic nominal identities, and deterministic map iteration.
 - D022–D025: executable optionals, fallible values, propagation, and CLI error exit behavior.
@@ -451,21 +479,21 @@ See [DECISIONS.md](DECISIONS.md) for the exact contracts and approval history. T
 <details>
 <summary><strong>Is Astra ready for production?</strong></summary>
 
-No. Astra is an actively developed prototype. The semantic foundations are substantial, but the executable VM supports only a documented subset and Phase 3 remains in progress.
+No. Astra is an actively developed prototype. The semantic foundations are substantial, but the executable VM and initial LLVM backend support only documented subsets; Phase 4 remains in progress.
 
 </details>
 
 <details>
 <summary><strong>Can Astra compile to native code or WebAssembly?</strong></summary>
 
-Not yet. The current executable path is typed IR to bytecode to the Astra VM. Native/LLVM and WebAssembly backends are future work.
+A limited LLVM backend is available behind the opt-in `astra-cli/native` feature. `astra build` emits verified LLVM IR or a host-native object file; Clang 23.1.8 links the object into a native executable. The CLI does not yet perform executable linking itself, and the full language is not supported. WebAssembly remains future work.
 
 </details>
 
 <details>
 <summary><strong>Does Astra require LLVM?</strong></summary>
 
-No. The current parser, checker, bytecode VM, CLI, and REPL workflow does not require LLVM.
+No for `check`, `run`, `test`, and `repl`. The optional `build` command requires LLVM 23.1.8 and the matching development package.
 
 </details>
 
