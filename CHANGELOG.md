@@ -6,6 +6,12 @@ The project is in pre-release development. Changes remain under **Unreleased** u
 
 ## [Unreleased]
 
+### Phase 3 acceptance audit - 2026-12-19
+
+- Re-ran the Windows workspace gate: formatting, workspace check, 585 workspace tests, strict semantic-analysis Clippy, strict VM/CLI Clippy, and `git diff --check` all passed.
+- All fifteen `.astra` examples passed both CLI checking and execution. The end-to-end proof program returns `42`, and the interpolation example prints its expected scalar interpolation and escaped braces.
+- A targeted secret-pattern scan across 74 tracked files found no matches. The Phase 3 architecture gate has a complete local evidence candidate; formal acceptance remains pending project-owner review. Known executable-subset limitations and later-phase work are recorded in `STATUS.md`.
+
 ### Phase 3 source-mapped runtime diagnostics - 2026-12-16
 
 - Implemented approved D030: bytecode functions retain a source span aligned with each instruction. Runtime errors preserve the innermost failing span and accumulate ordered function frames with caller call-site spans as calls unwind.
