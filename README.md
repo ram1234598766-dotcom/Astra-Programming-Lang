@@ -58,14 +58,14 @@ Astra is an evolving general-purpose language project. Its Rust workspace curren
 | **License** | MIT |
 | **Current milestone** | Phase 4: optional LLVM backend and VM/native parity work |
 | **Current executable path** | Source → parser → semantic checker → typed IR → bytecode → VM |
-| **Optional native path** | Typed IR ? `astra-llvm` ? verified LLVM IR text or host-native object file (Int, Bool, and Float scalar subset) |
+| **Optional native path** | Typed IR ? `astra-llvm` ? verified LLVM IR text or host-native object file (Int, Bool, and Float scalar subset, including function calls and Float arithmetic) |
 
 ## Project status
 
 <details open>
 <summary><strong>Current milestone and verified snapshot</strong></summary>
 
-**Phase 4 is in progress. Phase 3 was accepted by the project owner on 2026-12-19.** The current implementation includes:
+**Phase 4 is in progress. Phase 3 was accepted by the project owner on 2026-12-19.** Native Float lowering now has VM/native proofs for arithmetic, comparisons, unary negation, and Float values passed through function calls. The current implementation includes:
 
 - Seven active workspace crates: diagnostics, syntax, semantic analysis, IR, VM, CLI, and the optional LLVM backend.
 - A typed IR and stack-bytecode interpreter for a growing language subset.
@@ -663,6 +663,10 @@ Open a panel, inspect the matching source file, then run it with the CLI command
 - Focus: absence, `Ok`/`Err`, propagation, and scoped error handling.
 
 </details>
+
+### Native backend preview
+
+The optional LLVM 23 backend currently has VM/native proof programs for scalar integer and boolean control flow, function calls and assignments, and Float arithmetic, comparisons, and unary negation. Float function parameters and returns are covered by an additional proof. The native backend is an opt-in preview; check the [Phase 4 status report](STATUS.md) for the exact supported subset and current validation state.
 
 ### Validate the project locally
 

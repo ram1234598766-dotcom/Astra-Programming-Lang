@@ -6,6 +6,10 @@ The project is in pre-release development. Changes remain under **Unreleased** u
 
 ## [Unreleased]
 
+### Phase 4 native Float function-call parity - 2026-12-20
+
+- Added a VM/native proof covering Float function arguments and returns, and division. CI links and executes the native object and requires parity with the VM result.
+
 ### Phase 4 native Float operator parity coverage - 2026-12-20
 
 - Added a second VM/native proof for Float unary negation and `!=`, `<`, `<=`, and `>=` comparisons, combined with short-circuit boolean evaluation. The LLVM CI job compares its VM result with the linked native executable.
