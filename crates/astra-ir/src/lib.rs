@@ -2582,12 +2582,10 @@ impl Builder<'_> {
                 ));
                 return None;
             }
-            if expected == IrType::Float
-                && operator == astra_syntax::Punct::SlashSlashEq
-            {
+            if expected == IrType::Float && operator == astra_syntax::Punct::SlashSlashEq {
                 self.diagnostics.push(Diagnostic::error(
                     "E3005",
-                    "integer division and remainder compound assignments require Int",
+                    "integer division compound assignment requires Int",
                     span,
                 ));
                 return None;
