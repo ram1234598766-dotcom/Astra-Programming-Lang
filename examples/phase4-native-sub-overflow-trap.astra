@@ -1,0 +1,4 @@
+fn main() -> Int {
+    let minimum = 0 - 9223372036854775807 - 1
+    minimum - 1
+}
