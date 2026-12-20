@@ -65,7 +65,7 @@ Astra is an evolving general-purpose language project. Its Rust workspace curren
 <details open>
 <summary><strong>Current milestone and verified snapshot</strong></summary>
 
-**Phase 4 is in progress. Phase 3 was accepted by the project owner on 2026-12-19.** Native Float lowering now has VM/native proofs for arithmetic, comparisons, unary negation, and Float values passed through function calls. The current implementation includes:
+**Phase 4 is in progress. Phase 3 was accepted by the project owner on 2026-12-19.** Native Float lowering now has VM/native proofs for arithmetic, comparisons, unary negation, Float function arguments/returns, and Float remainder (including negative dividends and zero-divisor NaN comparison). The current implementation includes:
 
 - Seven active workspace crates: diagnostics, syntax, semantic analysis, IR, VM, CLI, and the optional LLVM backend.
 - A typed IR and stack-bytecode interpreter for a growing language subset.
@@ -666,7 +666,7 @@ Open a panel, inspect the matching source file, then run it with the CLI command
 
 ### Native backend preview
 
-The optional LLVM 23 backend currently has VM/native proof programs for scalar integer and boolean control flow, function calls and assignments, and Float arithmetic, comparisons, and unary negation. Float function parameters and returns are covered by an additional proof. The native backend is an opt-in preview; check the [Phase 4 status report](STATUS.md) for the exact supported subset and current validation state.
+The optional LLVM 23 backend currently has VM/native proof programs for scalar integer and boolean control flow, function calls and assignments, and Float arithmetic, comparisons, unary negation, function arguments/returns, and remainder. The Float remainder proof checks positive and negative dividends and verifies that a zero-divisor NaN compares unequal to itself in both the VM and native executable. Run `cargo run -p astra-cli -- run examples/phase4-native-float-remainder-proof.astra` to exercise the VM proof. Float remainder compound assignment remains unsupported. The native backend is an opt-in preview; check the [Phase 4 status report](STATUS.md) for the exact supported subset and current validation state.
 
 ### Validate the project locally
 
