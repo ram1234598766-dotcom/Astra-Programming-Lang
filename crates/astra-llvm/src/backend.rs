@@ -474,7 +474,8 @@ fn compile_statements<'ctx>(
         }
         match statement {
             IrStatement::Let { slot, value, .. } | IrStatement::Assign { slot, value, .. } => {
-                let result = compile_expression(context, builder, value, slots, functions, runtime)?;
+                let result =
+                    compile_expression(context, builder, value, slots, functions, runtime)?;
                 let pointer = slots.get(*slot).and_then(|slot| *slot).ok_or_else(|| {
                     CodegenError::InvalidIr(format!("local slot {slot} is not allocated"))
                 })?;
@@ -485,7 +486,9 @@ fn compile_statements<'ctx>(
             IrStatement::Return { value, .. } => {
                 let result = value
                     .as_ref()
-                    .map(|value| compile_expression(context, builder, value, slots, functions, runtime))
+                    .map(|value| {
+                        compile_expression(context, builder, value, slots, functions, runtime)
+                    })
                     .transpose()?;
                 let return_value = result.as_ref().map(|value| value as &dyn BasicValue);
                 builder.build_return(return_value).map_err(builder_error)?;
@@ -494,8 +497,9 @@ fn compile_statements<'ctx>(
                 let _ = compile_expression(context, builder, value, slots, functions, runtime)?;
             }
             IrStatement::Assert { condition, span } => {
-                let value = compile_expression(context, builder, condition, slots, functions, runtime)?
-                    .into_int_value();
+                let value =
+                    compile_expression(context, builder, condition, slots, functions, runtime)?
+                        .into_int_value();
                 let pass = context.append_basic_block(function_value, "assert.pass");
                 let fail = context.append_basic_block(function_value, "assert.fail");
                 builder
@@ -522,8 +526,9 @@ fn compile_statements<'ctx>(
                 else_body,
                 ..
             } => {
-                let condition = compile_expression(context, builder, condition, slots, functions, runtime)?
-                    .into_int_value();
+                let condition =
+                    compile_expression(context, builder, condition, slots, functions, runtime)?
+                        .into_int_value();
                 let then_block = context.append_basic_block(function_value, "if.then");
                 let else_block = context.append_basic_block(function_value, "if.else");
                 let merge_block = context.append_basic_block(function_value, "if.merge");
@@ -626,7 +631,8 @@ fn compile_statements<'ctx>(
                 body,
                 ..
             } => {
-                let start_value = compile_expression(context, builder, start, slots, functions, runtime)?;
+                let start_value =
+                    compile_expression(context, builder, start, slots, functions, runtime)?;
                 let binding_pointer =
                     slots
                         .get(*binding_slot)
@@ -640,7 +646,8 @@ fn compile_statements<'ctx>(
                     .build_store(binding_pointer, start_value)
                     .map_err(builder_error)?;
 
-                let end_value = compile_expression(context, builder, end, slots, functions, runtime)?;
+                let end_value =
+                    compile_expression(context, builder, end, slots, functions, runtime)?;
                 let end_pointer = slots.get(*end_slot).and_then(|slot| *slot).ok_or_else(|| {
                     CodegenError::InvalidIr(format!("range end slot {end_slot} is not allocated"))
                 })?;
@@ -855,8 +862,8 @@ fn compile_expression<'ctx>(
             }
         }
         IrExprKind::Not(value) => {
-            let value =
-                compile_expression(context, builder, value, slots, functions, runtime)?.into_int_value();
+            let value = compile_expression(context, builder, value, slots, functions, runtime)?
+                .into_int_value();
             builder
                 .build_not(value, "not")
                 .map(Into::into)
@@ -876,7 +883,8 @@ fn compile_expression<'ctx>(
                     runtime,
                 );
             }
-            let right_value = compile_expression(context, builder, right, slots, functions, runtime)?;
+            let right_value =
+                compile_expression(context, builder, right, slots, functions, runtime)?;
             if left.ty == IrType::Float {
                 let left_float = left_value.into_float_value();
                 let right_float = right_value.into_float_value();
@@ -1071,7 +1079,8 @@ fn compile_expression<'ctx>(
                 ));
             }
             let condition =
-                compile_expression(context, builder, condition, slots, functions, runtime)?.into_int_value();
+                compile_expression(context, builder, condition, slots, functions, runtime)?
+                    .into_int_value();
             let function = builder
                 .get_insert_block()
                 .and_then(inkwell::basic_block::BasicBlock::get_parent)
@@ -1086,7 +1095,8 @@ fn compile_expression<'ctx>(
                 .map_err(builder_error)?;
 
             builder.position_at_end(then_block);
-            let then_result = compile_expression(context, builder, then_value, slots, functions, runtime)?;
+            let then_result =
+                compile_expression(context, builder, then_value, slots, functions, runtime)?;
             let then_end = builder
                 .get_insert_block()
                 .ok_or_else(|| CodegenError::InvalidIr("if then branch has no block".to_owned()))?;
@@ -1095,7 +1105,8 @@ fn compile_expression<'ctx>(
                 .map_err(builder_error)?;
 
             builder.position_at_end(else_block);
-            let else_result = compile_expression(context, builder, else_value, slots, functions, runtime)?;
+            let else_result =
+                compile_expression(context, builder, else_value, slots, functions, runtime)?;
             let else_end = builder
                 .get_insert_block()
                 .ok_or_else(|| CodegenError::InvalidIr("if else branch has no block".to_owned()))?;
@@ -1415,8 +1426,14 @@ mod tests {
         assert_eq!(RuntimeFailureKind::IntegerOverflow as u32, 2);
         assert_eq!(RuntimeFailureKind::DivisionByZero as u32, 3);
         assert_eq!(RuntimeFailureKind::Assertion.message(), "assertion failed");
-        assert_eq!(RuntimeFailureKind::IntegerOverflow.message(), "integer overflow");
-        assert_eq!(RuntimeFailureKind::DivisionByZero.message(), "division by zero");
+        assert_eq!(
+            RuntimeFailureKind::IntegerOverflow.message(),
+            "integer overflow"
+        );
+        assert_eq!(
+            RuntimeFailureKind::DivisionByZero.message(),
+            "division by zero"
+        );
     }
 
     #[test]
