@@ -1571,6 +1571,95 @@ mod tests {
     }
 
     #[test]
+    fn evaluates_integer_range_bounds_once_in_source_order() {
+        let start_bound = IrFunction {
+            name: "start_bound".to_owned(),
+            parameters: Vec::new(),
+            result: IrType::Int,
+            local_count: 0,
+            body: vec![IrStatement::Return {
+                value: Some(TypedExpr {
+                    kind: IrExprKind::Int(1),
+                    ty: IrType::Int,
+                    span: Span::default(),
+                }),
+                span: Span::default(),
+            }],
+            span: Span::default(),
+        };
+        let end_bound = IrFunction {
+            name: "end_bound".to_owned(),
+            parameters: Vec::new(),
+            result: IrType::Int,
+            local_count: 0,
+            body: vec![IrStatement::Return {
+                value: Some(TypedExpr {
+                    kind: IrExprKind::Int(4),
+                    ty: IrType::Int,
+                    span: Span::default(),
+                }),
+                span: Span::default(),
+            }],
+            span: Span::default(),
+        };
+        let main = IrFunction {
+            name: "main".to_owned(),
+            parameters: Vec::new(),
+            result: IrType::Int,
+            local_count: 2,
+            body: vec![
+                IrStatement::ForRange {
+                    binding_slot: 0,
+                    end_slot: 1,
+                    start: TypedExpr {
+                        kind: IrExprKind::Call {
+                            function: "start_bound".to_owned(),
+                            arguments: Vec::new(),
+                        },
+                        ty: IrType::Int,
+                        span: Span::default(),
+                    },
+                    end: TypedExpr {
+                        kind: IrExprKind::Call {
+                            function: "end_bound".to_owned(),
+                            arguments: Vec::new(),
+                        },
+                        ty: IrType::Int,
+                        span: Span::default(),
+                    },
+                    inclusive: false,
+                    body: Vec::new(),
+                    span: Span::default(),
+                },
+                IrStatement::Return {
+                    value: Some(TypedExpr {
+                        kind: IrExprKind::Int(42),
+                        ty: IrType::Int,
+                        span: Span::default(),
+                    }),
+                    span: Span::default(),
+                },
+            ],
+            span: Span::default(),
+        };
+        let program = Program {
+            functions: BTreeMap::from([
+                ("end_bound".to_owned(), end_bound),
+                ("main".to_owned(), main),
+                ("start_bound".to_owned(), start_bound),
+            ]),
+            ..Program::default()
+        };
+
+        let ir = emit_ir(&program).expect("range-bound calls should lower to valid IR");
+        let start_call = ir.find("call i64 @start_bound()").expect("start bound call");
+        let end_call = ir.find("call i64 @end_bound()").expect("end bound call");
+        assert_eq!(ir.matches("call i64 @start_bound()").count(), 1);
+        assert_eq!(ir.matches("call i64 @end_bound()").count(), 1);
+        assert!(start_call < end_call, "range start must evaluate before range end");
+    }
+
+    #[test]
     fn lowers_integer_range_loops_with_nested_break_and_continue() {
         let int = |value| TypedExpr {
             kind: IrExprKind::Int(value),
