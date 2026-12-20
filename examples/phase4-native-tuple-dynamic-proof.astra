@@ -1,0 +1,14 @@
+fn select(values: (Int, Int, Int), index: Int) -> Int {
+    values[index]
+}
+
+fn select_float(values: (Float, Float), index: Int) -> Float {
+    values[index]
+}
+
+fn main() -> Int {
+    let values = (10, 20, 42)
+    let floats = (1.5, 2.5)
+    let index = 2
+    if select(values, index) == 42 and select_float(floats, 1) == 2.5 { 42 } else { 0 }
+}

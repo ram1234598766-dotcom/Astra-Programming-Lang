@@ -462,6 +462,10 @@ fn collect_expression_slot_types(
         IrExprKind::TupleIndex { tuple, .. } => {
             collect_expression_slot_types(function_name, tuple, slot_types)?;
         }
+        IrExprKind::TupleDynamicIndex { tuple, index } => {
+            collect_expression_slot_types(function_name, tuple, slot_types)?;
+            collect_expression_slot_types(function_name, index, slot_types)?;
+        }
         IrExprKind::Call { arguments, .. } => {
             for argument in arguments {
                 collect_expression_slot_types(function_name, argument, slot_types)?;
@@ -1298,6 +1302,114 @@ fn compile_tuple_index<'ctx>(
         .map_err(builder_error)
 }
 
+#[allow(clippy::too_many_arguments, clippy::too_many_lines)]
+fn compile_tuple_dynamic_index<'ctx>(
+    context: &'ctx Context,
+    module: &Module<'ctx>,
+    builder: &Builder<'ctx>,
+    tuple: &TypedExpr,
+    index: &TypedExpr,
+    result_type: &IrType,
+    slots: &[Option<PointerValue<'ctx>>],
+    functions: &BTreeMap<String, FunctionValue<'ctx>>,
+    loop_targets: &mut Vec<(BasicBlock<'ctx>, BasicBlock<'ctx>)>,
+) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+    let IrType::Tuple(element_types) = &tuple.ty else {
+        return Err(CodegenError::InvalidIr(
+            "dynamic tuple index base has a non-tuple type".to_owned(),
+        ));
+    };
+    let Some(element_type) = element_types.first() else {
+        return Err(CodegenError::Unsupported(
+            "dynamic indexing into an empty tuple".to_owned(),
+        ));
+    };
+    if element_types.iter().any(|ty| ty != element_type) {
+        return Err(CodegenError::Unsupported(
+            "dynamic indexing requires a homogeneous tuple".to_owned(),
+        ));
+    }
+    if result_type != element_type || index.ty != IrType::Int {
+        return Err(CodegenError::InvalidIr(
+            "dynamic tuple index has an inconsistent element or index type".to_owned(),
+        ));
+    }
+
+    let tuple_value = compile_expression(
+        context,
+        module,
+        builder,
+        tuple,
+        slots,
+        functions,
+        loop_targets,
+    )?
+    .into_struct_value();
+    let index_value = compile_expression(
+        context,
+        module,
+        builder,
+        index,
+        slots,
+        functions,
+        loop_targets,
+    )?
+    .into_int_value();
+    let negative = builder
+        .build_int_compare(
+            IntPredicate::SLT,
+            index_value,
+            context.i64_type().const_zero(),
+            "tuple.index.negative",
+        )
+        .map_err(builder_error)?;
+    let length = context.i64_type().const_int(
+        u64::try_from(element_types.len())
+            .map_err(|_| CodegenError::InvalidIr("tuple is too large".to_owned()))?,
+        false,
+    );
+    let out_of_bounds = builder
+        .build_int_compare(
+            IntPredicate::SGE,
+            index_value,
+            length,
+            "tuple.index.out.of.bounds",
+        )
+        .map_err(builder_error)?;
+    let invalid = builder
+        .build_or(negative, out_of_bounds, "tuple.index.invalid")
+        .map_err(builder_error)?;
+    emit_trap_if(context, module, builder, invalid, "tuple.index.bounds")?;
+
+    let mut selected = llvm_type(context, result_type)?.const_zero();
+    for field_index in 0..element_types.len() {
+        let field = builder
+            .build_extract_value(
+                tuple_value,
+                u32::try_from(field_index)
+                    .map_err(|_| CodegenError::InvalidIr("tuple is too large".to_owned()))?,
+                "tuple.dynamic.field",
+            )
+            .map_err(builder_error)?;
+        let matches = builder
+            .build_int_compare(
+                IntPredicate::EQ,
+                index_value,
+                context.i64_type().const_int(
+                    u64::try_from(field_index)
+                        .map_err(|_| CodegenError::InvalidIr("tuple is too large".to_owned()))?,
+                    false,
+                ),
+                "tuple.dynamic.matches",
+            )
+            .map_err(builder_error)?;
+        selected = builder
+            .build_select(matches, field, selected, "tuple.dynamic.select")
+            .map_err(builder_error)?;
+    }
+    Ok(selected)
+}
+
 #[allow(clippy::too_many_lines)]
 fn compile_expression<'ctx>(
     context: &'ctx Context,
@@ -1398,6 +1510,17 @@ fn compile_expression<'ctx>(
             builder,
             tuple,
             *index,
+            &expression.ty,
+            slots,
+            functions,
+            loop_targets,
+        ),
+        IrExprKind::TupleDynamicIndex { tuple, index } => compile_tuple_dynamic_index(
+            context,
+            module,
+            builder,
+            tuple,
+            index,
             &expression.ty,
             slots,
             functions,
@@ -2317,6 +2440,45 @@ mod tests {
             ty: IrType::Str,
             span: Span::default(),
         }
+    }
+
+    #[test]
+    fn lowers_dynamic_indexing_for_homogeneous_tuples_with_bounds_checks() {
+        let tuple_type = IrType::Tuple(vec![IrType::Int, IrType::Int, IrType::Int]);
+        let tuple = TypedExpr {
+            kind: IrExprKind::Tuple(vec![int(10), int(20), int(42)]),
+            ty: tuple_type,
+            span: Span::default(),
+        };
+        let selected = TypedExpr {
+            kind: IrExprKind::TupleDynamicIndex {
+                tuple: Box::new(tuple),
+                index: Box::new(local(0)),
+            },
+            ty: IrType::Int,
+            span: Span::default(),
+        };
+        let function = IrFunction {
+            name: "main".to_owned(),
+            parameters: vec![IrType::Int],
+            result: IrType::Int,
+            local_count: 1,
+            body: vec![IrStatement::Return {
+                value: Some(selected),
+                span: Span::default(),
+            }],
+            span: Span::default(),
+        };
+        let program = Program {
+            functions: BTreeMap::from([("main".to_owned(), function)]),
+            ..Program::default()
+        };
+
+        let ir = emit_ir(&program).expect("homogeneous tuple indexing should lower");
+        assert!(ir.contains("tuple.index.negative"));
+        assert!(ir.contains("tuple.index.out.of.bounds"));
+        assert!(ir.contains("tuple.dynamic.select"));
+        assert!(ir.contains("llvm.trap"));
     }
 
     #[test]

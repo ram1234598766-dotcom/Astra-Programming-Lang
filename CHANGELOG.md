@@ -6,11 +6,17 @@ The project is in pre-release development. Changes remain under **Unreleased** u
 
 ## [Unreleased]
 
+### Phase 4 LLVM bounds-checked homogeneous tuple dynamic indexing - 2026-12-20 (working branch)
+
+- Added LLVM lowering for dynamic indexing of homogeneous tuples. The backend evaluates the tuple and index once, checks signed negative and upper-bound cases before extracting any field, and selects the field using LLVM values. Heterogeneous tuple dynamic indexing remains unsupported; compile-time-indexed access is unchanged.
+- Added `examples/phase4-native-tuple-dynamic-proof.astra`, backend IR coverage, and negative/upper-bound VM/native trap checks. The positive VM/native proof returns `42` for both Int and Float tuples; invalid indexes fail safely in both backends.
+- Extended the hosted LLVM workflow with the positive proof and invalid-index checks. Local validation passes 601 LLVM-enabled workspace tests (sixteen backend tests), strict targeted Clippy, all 28 example CLI check/run commands, and all thirteen VM/native proof executables. Negative and upper-bound tuple indexes both fail in the VM (status 1) and native executable (LLVM trap status 132). Hosted validation is pending.
+
 ### Phase 4 LLVM native Str literal and comparison lowering - 2026-12-20 (working branch)
 
 - Added native `Str` literal storage and LLVM pointer values. Equality and inequality use the host C `strcmp` routine; parameters, locals, empty strings, and UTF-8/Unicode literals are covered. Embedded NUL bytes are explicitly rejected because strings are NUL-terminated in the current native representation. Concatenation/interpolation and relational ordering remain unsupported in native code.
 - Added `examples/phase4-native-string-proof.astra` and backend regressions for string literal lowering, both comparison operators, and rejection of embedded NUL bytes. The proof covers Str parameters and return values; VM and native execution both return `42`.
-- Extended hosted LLVM validation with the string proof. Local LLVM-enabled workspace tests pass (600 total, fifteen backend tests), strict targeted Clippy passes, all 27 examples pass CLI check/run, and all twelve native proof programs match VM results. Hosted validation for this working-tree change is pending.
+- Extended hosted LLVM validation with the string proof. Local LLVM-enabled workspace tests pass (600 total, fifteen backend tests), strict targeted Clippy passes, all 27 examples pass CLI check/run, and all twelve native proof programs match VM results. GitHub Actions run `50620335614` passed both `validate` and `llvm-native` jobs.
 
 ### Phase 4 LLVM heterogeneous tuple lowering - 2026-12-20 (working branch)
 
