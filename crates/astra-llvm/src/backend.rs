@@ -92,7 +92,13 @@ fn compile_module<'ctx>(
 ) -> Result<Module<'ctx>, CodegenError> {
     let module = context.create_module("astra");
     let builder = context.create_builder();
+    let trap = module.add_function(
+        "llvm.trap",
+        context.void_type().fn_type(&[], false),
+        Some(inkwell::module::Linkage::External),
+    );
     let mut functions = BTreeMap::new();
+    functions.insert("llvm.trap".to_owned(), trap);
 
     for function in program.functions.values() {
         let parameters = function
@@ -421,7 +427,10 @@ fn compile_expression<'ctx>(
             let left = left_value.into_int_value();
             let right = right_value.into_int_value();
             if matches!(op, IrBinaryOp::Div | IrBinaryOp::IntDiv | IrBinaryOp::Rem) {
-                guard_signed_division(context, builder, left, right)?;
+                let trap = functions.get("llvm.trap").copied().ok_or_else(|| {
+                    CodegenError::InvalidIr("missing LLVM trap declaration".to_owned())
+                })?;
+                guard_signed_division(context, builder, left, right, trap)?;
             }
             let value = match op {
                 IrBinaryOp::Add => builder.build_int_add(left, right, "add"),
@@ -531,6 +540,7 @@ fn guard_signed_division<'ctx>(
     builder: &Builder<'ctx>,
     dividend: inkwell::values::IntValue<'ctx>,
     divisor: inkwell::values::IntValue<'ctx>,
+    trap: FunctionValue<'ctx>,
 ) -> Result<(), CodegenError> {
     let zero = context.i64_type().const_zero();
     let minus_one = context.i64_type().const_int(u64::MAX, true);
@@ -558,16 +568,6 @@ fn guard_signed_division<'ctx>(
         .ok_or_else(|| {
             CodegenError::InvalidIr("integer division has no parent function".to_owned())
         })?;
-    let module = function.get_parent().ok_or_else(|| {
-        CodegenError::InvalidIr("integer division has no parent module".to_owned())
-    })?;
-    let trap = module.get_function("llvm.trap").unwrap_or_else(|| {
-        module.add_function(
-            "llvm.trap",
-            context.void_type().fn_type(&[], false),
-            Some(inkwell::module::Linkage::External),
-        )
-    });
     let fail = context.append_basic_block(function, "division.invalid");
     let valid = context.append_basic_block(function, "division.valid");
     builder
