@@ -6,6 +6,14 @@ The project is in pre-release development. Changes remain under **Unreleased** u
 
 ## [Unreleased]
 
+### Phase 3 and Phase 4 Windows x64 preview releases — 2026-12-20
+
+- Added tag-triggered Windows x64 preview publishing. Each release runs formatting and workspace tests, builds the default-feature CLI, packages `astra.exe` with README/LICENSE/CHANGELOG, and publishes a SHA-256 manifest.
+- Published [Phase 3 preview v0.0.1](https://github.com/ram1234598766-dotcom/Astra-Programming-Lang/releases/tag/v0.0.1) and [Phase 4 preview v0.0.2](https://github.com/ram1234598766-dotcom/Astra-Programming-Lang/releases/tag/v0.0.2), each with a Windows x64 ZIP and `SHA256SUMS.txt`.
+- The first v0.0.2 Windows run found parallel interference in a VM panic-counter test. PR #50 serialized the two tests sharing the counter; PR run [50656066775](https://github.com/ram1234598766-dotcom/Astra-Programming-Lang/actions/runs/50656066775) and post-merge main run [50656201187](https://github.com/ram1234598766-dotcom/Astra-Programming-Lang/actions/runs/50656201187) passed both validation jobs.
+- Final v0.0.2 Windows release run [50656353022](https://github.com/ram1234598766-dotcom/Astra-Programming-Lang/actions/runs/50656353022) passed workspace tests, CLI build, ZIP packaging, checksum generation, and publishing. The preview binaries use default CLI features and do not bundle the optional LLVM backend.
+
+
 ### Phase 4 scalar LLVM backend acceptance — 2026-12-20
 
 - The project owner approved decision [D034](DECISIONS.md), accepting Phase 4 for the documented opt-in LLVM scalar backend (`Int`, `Bool`, `Float`) and its control-flow, direct-call, checked-arithmetic, and VM/native differential proof coverage.
