@@ -1557,9 +1557,57 @@ fn compile_expression<'ctx>(
                 .build_extract_value(optional, 1, "optional.payload")
                 .map_err(builder_error)
         }
-        IrExprKind::OptionalPropagate(_) => Err(CodegenError::Unsupported(
-            "optional propagation is not yet supported by the native backend".to_owned(),
-        )),
+        IrExprKind::OptionalPropagate(value) => {
+            let IrType::Optional(inner_type) = &value.ty else {
+                return Err(CodegenError::InvalidIr(
+                    "optional propagation operand has a non-optional type".to_owned(),
+                ));
+            };
+            if expression.ty != **inner_type {
+                return Err(CodegenError::InvalidIr(
+                    "optional propagation result type does not match its payload".to_owned(),
+                ));
+            }
+            let optional_value = compile_expression(
+                context,
+                module,
+                builder,
+                value,
+                slots,
+                functions,
+                loop_targets,
+            )?;
+            let optional_struct = optional_value.into_struct_value();
+            let present = builder
+                .build_extract_value(optional_struct, 0, "optional.propagate.present")
+                .map_err(builder_error)?
+                .into_int_value();
+            let current_block = builder.get_insert_block().ok_or_else(|| {
+                CodegenError::InvalidIr("optional propagation has no insertion block".to_owned())
+            })?;
+            let function = current_block.get_parent().ok_or_else(|| {
+                CodegenError::InvalidIr("optional propagation is outside a function".to_owned())
+            })?;
+            let expected_return = llvm_type(context, &value.ty)?;
+            if function.get_type().get_return_type() != Some(expected_return) {
+                return Err(CodegenError::InvalidIr(
+                    "optional propagation requires a matching Optional function result".to_owned(),
+                ));
+            }
+            let present_block = context.append_basic_block(function, "optional.propagate.some");
+            let absent_block = context.append_basic_block(function, "optional.propagate.none");
+            builder
+                .build_conditional_branch(present, present_block, absent_block)
+                .map_err(builder_error)?;
+            builder.position_at_end(absent_block);
+            builder
+                .build_return(Some(&optional_value))
+                .map_err(builder_error)?;
+            builder.position_at_end(present_block);
+            builder
+                .build_extract_value(optional_struct, 1, "optional.propagate.payload")
+                .map_err(builder_error)
+        }
         IrExprKind::Trap => {
             let trap = module.get_function("llvm.trap").unwrap_or_else(|| {
                 module.add_function("llvm.trap", context.void_type().fn_type(&[], false), None)
@@ -2674,10 +2722,42 @@ mod tests {
             }],
             span: Span::default(),
         };
+        let propagated_local = TypedExpr {
+            kind: IrExprKind::Local(0),
+            ty: optional_type.clone(),
+            span: Span::default(),
+        };
+        let propagate = IrFunction {
+            name: "propagate".to_owned(),
+            parameters: vec![optional_type.clone()],
+            result: optional_type.clone(),
+            local_count: 1,
+            body: vec![IrStatement::Return {
+                value: Some(TypedExpr {
+                    kind: IrExprKind::OptionalSome(Box::new(TypedExpr {
+                        kind: IrExprKind::OptionalPropagate(Box::new(propagated_local)),
+                        ty: IrType::Int,
+                        span: Span::default(),
+                    })),
+                    ty: optional_type.clone(),
+                    span: Span::default(),
+                }),
+                span: Span::default(),
+            }],
+            span: Span::default(),
+        };
         let make_call = TypedExpr {
             kind: IrExprKind::Call {
                 function: "make".to_owned(),
                 arguments: vec![int(42), boolean(true)],
+            },
+            ty: optional_type.clone(),
+            span: Span::default(),
+        };
+        let propagate_call = TypedExpr {
+            kind: IrExprKind::Call {
+                function: "propagate".to_owned(),
+                arguments: vec![make_call],
             },
             ty: optional_type,
             span: Span::default(),
@@ -2685,7 +2765,7 @@ mod tests {
         let read_call = TypedExpr {
             kind: IrExprKind::Call {
                 function: "read".to_owned(),
-                arguments: vec![make_call],
+                arguments: vec![propagate_call],
             },
             ty: IrType::Int,
             span: Span::default(),
@@ -2705,6 +2785,7 @@ mod tests {
             functions: BTreeMap::from([
                 ("main".to_owned(), main),
                 ("make".to_owned(), make),
+                ("propagate".to_owned(), propagate),
                 ("read".to_owned(), read),
             ]),
             ..Program::default()
@@ -2713,6 +2794,8 @@ mod tests {
         let ir = emit_ir(&program).expect("optional construction and matching should lower");
         assert!(ir.contains("insertvalue"));
         assert!(ir.contains("extractvalue"));
+        assert!(ir.contains("optional.propagate.none"));
+        assert!(ir.contains("optional.propagate.payload"));
     }
 
     #[test]

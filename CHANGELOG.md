@@ -9,9 +9,9 @@ The project is in pre-release development. Changes remain under **Unreleased** u
 ### Phase 4 LLVM Optional construction and pattern extraction - 2026-12-20 (working branch)
 
 - Added a tagged LLVM struct representation for `Optional<T>`. `Some` construction, `none`, presence checks, and payload extraction now lower natively; Optional values work in function parameters/results, homogeneous list elements, tuple fields, and match-generated control flow.
-- Added expression-local slot discovery, `IrExprKind::Let` lowering, and explicit native trap emission for match fallthrough. Optional `?` propagation remains unsupported and is reported as such.
-- Added `examples/phase4-native-optionals-proof.astra` and a backend regression for Optional construction and extraction. The proof covers present/absent paths plus Optional values stored in lists and tuples; VM and native execution both return `42`.
-- Extended the hosted LLVM workflow with the Optional VM/native differential proof. Local validation passes 602 LLVM-enabled workspace tests (seventeen backend tests), strict targeted Clippy, all 29 example CLI check/run commands, and all fourteen VM/native proof executables. The Optional proof covers both present and absent values; VM and native execution both return `42`. GitHub Actions run `50622747025` passed both `validate` and `llvm-native` jobs.
+- Added expression-local slot discovery, `IrExprKind::Let` lowering, and explicit native trap emission for match fallthrough. Optional `?` propagation now branches to return `none` early or extract the present payload and continue, matching the VM.
+- Added `examples/phase4-native-optionals-proof.astra` and a backend regression for Optional construction and extraction. The proof covers present/absent paths, Optional `?` propagation, and Optional values stored in lists and tuples; VM and native execution both return `42`.
+- Extended the hosted LLVM workflow with the Optional VM/native differential proof. Local validation passes 602 LLVM-enabled workspace tests (seventeen backend tests), strict targeted Clippy, all 29 example CLI check/run commands, and all fourteen VM/native proof executables. The Optional proof covers both present and absent values; VM and native execution both return `42`. GitHub Actions run `50622747025` passed both `validate` and `llvm-native` jobs for Optional construction/matching; the follow-up propagation extension is awaiting its hosted run.
 
 ### Phase 4 LLVM bounds-checked homogeneous tuple dynamic indexing - 2026-12-20 (working branch)
 

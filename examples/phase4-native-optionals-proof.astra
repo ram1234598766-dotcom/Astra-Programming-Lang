@@ -2,6 +2,10 @@ fn maybe(value: Int, include: Bool) -> Int | none {
     if include { Some(value) } else { none }
 }
 
+fn propagate(value: Int | none) -> Int | none {
+    value?
+}
+
 fn read(value: Int | none) -> Int {
     match value {
         Some(item) => item,
@@ -20,7 +24,9 @@ fn read_pair(values: (Int | none, Int | none)) -> Int {
 fn main() -> Int {
     let present = maybe(42, true)
     let absent = maybe(0, false)
+    let propagated_present = propagate(present)
+    let propagated_absent = propagate(absent)
     let values: List<Int | none> = [Some(42), none]
     let pair: (Int | none, Int | none) = (Some(42), none)
-    if read(present) == 42 and read(absent) == 0 and read_first(values) == 42 and read_pair(pair) == 42 { 42 } else { 0 }
+    if read(present) == 42 and read(absent) == 0 and read(propagated_present) == 42 and read(propagated_absent) == 0 and read_first(values) == 42 and read_pair(pair) == 42 { 42 } else { 0 }
 }
