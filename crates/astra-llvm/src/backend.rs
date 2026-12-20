@@ -268,14 +268,11 @@ fn compile_statements<'ctx>(
         match statement {
             IrStatement::Let { slot, value, .. } | IrStatement::Assign { slot, value, .. } => {
                 let result = compile_expression(context, builder, value, slots, functions)?;
-                let pointer = slots
-                    .get(*slot)
-                    .and_then(|slot| *slot)
-                    .ok_or_else(|| {
-                        CodegenError::InvalidIr(format!(
-                            "local slot {slot} is not allocated in '{function_name}'"
-                        ))
-                    })?;
+                let pointer = slots.get(*slot).and_then(|slot| *slot).ok_or_else(|| {
+                    CodegenError::InvalidIr(format!(
+                        "local slot {slot} is not allocated in '{function_name}'"
+                    ))
+                })?;
                 builder
                     .build_store(pointer, result)
                     .map_err(builder_error)?;
@@ -292,8 +289,8 @@ fn compile_statements<'ctx>(
                 let _ = compile_expression(context, builder, value, slots, functions)?;
             }
             IrStatement::Assert { condition, .. } => {
-                let value =
-                    compile_expression(context, builder, condition, slots, functions)?.into_int_value();
+                let value = compile_expression(context, builder, condition, slots, functions)?
+                    .into_int_value();
                 let pass = context.append_basic_block(function_value, "assert.pass");
                 let fail = context.append_basic_block(function_value, "assert.fail");
                 builder
