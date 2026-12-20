@@ -174,4 +174,14 @@ jobs:
           set -e
           test "$float_remainder_status" -eq 42
           test "$vm_float_remainder_output" -eq "$float_remainder_status"
+          vm_statement_if_output="$(cargo run -p astra-cli -- run examples/phase4-native-statement-if-proof.astra)"
+          test "$vm_statement_if_output" = "42"
+          cargo run -p astra-cli --features astra-cli/native -- build examples/phase4-native-statement-if-proof.astra /tmp/astra-phase4-statement-if-proof.o
+          clang-23 /tmp/astra-phase4-statement-if-proof.o -o /tmp/astra-phase4-statement-if-proof
+          set +e
+          /tmp/astra-phase4-statement-if-proof
+          statement_if_status=$?
+          set -e
+          test "$statement_if_status" -eq 42
+          test "$vm_statement_if_output" -eq "$statement_if_status"
 
