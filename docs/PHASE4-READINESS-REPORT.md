@@ -4,8 +4,8 @@
 
 **Repository:** `ram1234598766-dotcom/Astra-Programming-Lang`  
 **Toolchain:** Rust stable, Inkwell 0.11.0, LLVM 23.1.8 (`llvm23-1`)  
-**Latest verified main commit:** `1874d9189b44e0423bfa93eac5fec4df1a46c21d`  
-**Latest full main validation:** [run 50646696760](https://github.com/ram1234598766-dotcom/Astra-Programming-Lang/actions/runs/50646696760) — both jobs passed.
+**Latest verified main commit:** `16c94ee3888b8265a7138df96f6412b0426be18a`  
+**Latest full main validation:** [run 50647050902](https://github.com/ram1234598766-dotcom/Astra-Programming-Lang/actions/runs/50647050902) — both jobs passed.
 
 ## 1. Verified native subset
 
@@ -51,6 +51,24 @@ The LLVM-native CI job sets `LLVM_SYS_231_PREFIX=/usr/lib/llvm-23` and `LLVM_SYS
 - An LLVM IR regression verifies range start and end function calls are each emitted once, with start evaluated before end.
 - True division for positive/negative fractional results, `i64::MIN / -1`, and Float-returning function calls.
 - Runtime rejection proofs for signed overflow, division/remainder by zero, and failed assertions.
+
+### Fresh Windows workspace validation — 2026-12-20
+
+A fresh clone at `C:\\Users\\Mrityunjay\\Documents\\Astra-Phase4-Verification` was validated without modifying the pre-existing development checkout.
+
+| Check | Result |
+|---|---|
+| Rust / Cargo | `rustc 1.99.1`, `cargo 1.99.1` |
+| `cargo fmt --all -- --check` | Passed |
+| `cargo check --workspace` | Passed |
+| `cargo test --workspace` | Passed: **586 tests, 0 failed** |
+| Strict semantic Clippy | Passed |
+| Strict VM/CLI Clippy | Passed |
+| Targeted credential-pattern scan | Passed |
+| `git diff --check` | Passed |
+| Four Phase 4 VM proof programs | Passed; each returned `42` |
+
+The four source proofs exercised true division, Float-returning function calls, nested loop control, and integer-range iteration. This Windows installation has Clang 22.1.8 but no LLVM 23.1.8 development toolchain or `llvm-config-23`; therefore the LLVM-feature build was **not** claimed as a local Windows result. LLVM-native validation is covered by the successful hosted LLVM 23.1.8 job above.
 
 ## 3. Remaining Phase 4 blocker
 
