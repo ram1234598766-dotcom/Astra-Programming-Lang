@@ -6,6 +6,11 @@ The project is in pre-release development. Changes remain under **Unreleased** u
 
 ## [Unreleased]
 
+### Fresh Windows Phase 4 workspace validation — 2026-12-20
+
+- Fresh clone passed formatting, workspace check, all 586 tests, strict semantic and VM/CLI Clippy, targeted credential scan, whitespace validation, and four Phase 4 VM source proofs (each returned 42). Windows local LLVM 23.1.8 is unavailable; hosted LLVM 23.1.8 CI remains the native backend validation source.
+- Latest `main` commit `16c94ee3888b8265a7138df96f6412b0426be18a` passed both hosted jobs in run `50647050902`.
+
 ### Phase 4 diagnostic parity tracking docs — 2026-12-20
 
 - The diagnostic-parity tracking documentation merged as `1874d9189b44e0423bfa93eac5fec4df1a46c21d`; post-merge `main` run [50646696760](https://github.com/ram1234598766-dotcom/Astra-Programming-Lang/actions/runs/50646696760) passed workspace validation and LLVM 23.1.8 native validation.
