@@ -1,0 +1,5 @@
+fn main() -> Int {
+    let negative = 0 - 1
+    let zero = negative + 1
+    if negative == -1 and zero == 0 { 42 } else { 0 }
+}
