@@ -766,4 +766,4 @@ The opt-in LLVM backend now lowers Float literals to IEEE-754 `double`, supports
 ### Phase 4 VM Float remainder parity checkpoint - 2026-12-20
 
 - Implemented Float % in the VM using Rust's IEEE-754 floating remainder operation, aligning execution with the LLVM backend's frem instruction. Regression coverage checks positive and negative dividend signs and confirms a zero divisor yields NaN.
-- Float remainder compound assignment remains unsupported; this checkpoint covers the binary remainder expression only. Hosted validation is required before merge.
+- At this checkpoint, Float remainder compound assignment was not yet supported; the later Phase 4 compound-assignment extension adds `%=` with VM/native parity. This historical entry records the narrower binary-remainder milestone.
