@@ -269,32 +269,49 @@ jobs:
           set -e
           test "$nested_loop_status" -eq 42
           test "$vm_nested_loop_output" -eq "$nested_loop_status"
-          check_overflow_trap() {
+          check_runtime_diagnostic() {
             source_file="$1"
             binary_name="$2"
+            vm_log="/tmp/$binary_name-vm.log"
+            native_log="/tmp/$binary_name-native.log"
             set +e
-            cargo run -p astra-cli -- run "$source_file" >"/tmp/$binary_name-vm.log" 2>&1
+            cargo run -p astra-cli -- run "$source_file" >"$vm_log" 2>&1
             vm_status=$?
             set -e
-            test "$vm_status" -ne 0
             cargo run -p astra-cli --features astra-cli/native -- build "$source_file" "/tmp/$binary_name.o"
             clang-23 -no-pie "/tmp/$binary_name.o" -o "/tmp/$binary_name"
-            ulimit -c 0
             set +e
-            "/tmp/$binary_name" >"/tmp/$binary_name-native.log" 2>&1
+            "/tmp/$binary_name" >"$native_log" 2>&1
             native_status=$?
             set -e
-            test "$native_status" -ne 0
+            if [ "$vm_status" -ne 1 ] || [ "$native_status" -ne 1 ]; then
+              echo "unexpected VM/native exit status for $source_file: VM=$vm_status native=$native_status"
+              cat "$vm_log"
+              cat "$native_log"
+              return 1
+            fi
+            vm_error="$(grep '^runtime error:' "$vm_log" | head -n 1)"
+            native_error="$(grep '^runtime error:' "$native_log" | head -n 1)"
+            vm_location="$(grep '^ --> ' "$vm_log" | head -n 1)"
+            native_location="$(grep '^ --> ' "$native_log" | head -n 1)"
+            if [ -z "$vm_error" ] || [ "$vm_error" != "$native_error" ] || [ -z "$vm_location" ] || [ "$vm_location" != "$native_location" ]; then
+              echo "VM/native diagnostic mismatch for $source_file"
+              echo "VM stderr:"
+              cat "$vm_log"
+              echo "Native stderr:"
+              cat "$native_log"
+              return 1
+            fi
           }
-          check_overflow_trap examples/phase4-native-add-overflow-trap.astra astra-add-overflow
-          check_overflow_trap examples/phase4-native-negate-overflow-trap.astra astra-negate-overflow
-          check_overflow_trap examples/phase4-native-div-overflow-trap.astra astra-div-overflow
-          check_overflow_trap examples/phase4-native-rem-overflow-trap.astra astra-rem-overflow
-          check_overflow_trap examples/phase4-native-sub-overflow-trap.astra astra-sub-overflow
-          check_overflow_trap examples/phase4-native-mul-overflow-trap.astra astra-mul-overflow
-          check_overflow_trap examples/phase4-native-div-zero-trap.astra astra-div-zero
-          check_overflow_trap examples/phase4-native-rem-zero-trap.astra astra-rem-zero
-          check_overflow_trap examples/phase4-native-assert-fail-trap.astra astra-assert-fail
+          check_runtime_diagnostic examples/phase4-native-add-overflow-trap.astra astra-add-overflow
+          check_runtime_diagnostic examples/phase4-native-negate-overflow-trap.astra astra-negate-overflow
+          check_runtime_diagnostic examples/phase4-native-div-overflow-trap.astra astra-div-overflow
+          check_runtime_diagnostic examples/phase4-native-rem-overflow-trap.astra astra-rem-overflow
+          check_runtime_diagnostic examples/phase4-native-sub-overflow-trap.astra astra-sub-overflow
+          check_runtime_diagnostic examples/phase4-native-mul-overflow-trap.astra astra-mul-overflow
+          check_runtime_diagnostic examples/phase4-native-div-zero-trap.astra astra-div-zero
+          check_runtime_diagnostic examples/phase4-native-rem-zero-trap.astra astra-rem-zero
+          check_runtime_diagnostic examples/phase4-native-assert-fail-trap.astra astra-assert-fail
           vm_true_division_output="$(cargo run -p astra-cli -- run examples/phase4-native-true-division-proof.astra)"
           test "$vm_true_division_output" = "42"
           cargo run -p astra-cli --features astra-cli/native -- build examples/phase4-native-true-division-proof.astra /tmp/astra-phase4-true-division-proof.o
@@ -315,9 +332,9 @@ jobs:
           set -e
           test "$true_division_call_status" -eq 42
           test "$vm_true_division_call_output" -eq "$true_division_call_status"
-          check_overflow_trap examples/phase4-native-int-true-div-zero-trap.astra astra-int-true-div-zero
-          check_overflow_trap examples/phase4-native-float-div-zero-trap.astra astra-float-div-zero
-          check_overflow_trap examples/phase4-native-float-negative-zero-div-trap.astra astra-float-negative-zero-div
+          check_runtime_diagnostic examples/phase4-native-int-true-div-zero-trap.astra astra-int-true-div-zero
+          check_runtime_diagnostic examples/phase4-native-float-div-zero-trap.astra astra-float-div-zero
+          check_runtime_diagnostic examples/phase4-native-float-negative-zero-div-trap.astra astra-float-negative-zero-div
           check_assertion_diagnostic() {
             source_file="examples/phase4-native-assert-fail-trap.astra"
             vm_log="/tmp/astra-assert-diagnostic-vm.log"

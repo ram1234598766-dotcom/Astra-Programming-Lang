@@ -133,7 +133,27 @@ fn emit_object_internal(
         .map_err(|error| CodegenError::Llvm(error.to_string()))
 }
 
-struct RuntimeDiagnostics<'ctx> {
+/// Stable error categories used by the versioned native failure-reporting ABI.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u32)]
+enum RuntimeFailureKind {
+    Assertion = 1,
+    IntegerOverflow = 2,
+    DivisionByZero = 3,
+}
+
+impl RuntimeFailureKind {
+    const fn message(self) -> &'static str {
+        match self {
+            Self::Assertion => "assertion failed",
+            Self::IntegerOverflow => "integer overflow",
+            Self::DivisionByZero => "division by zero",
+        }
+    }
+}
+
+/// Version 1 native failure ABI: source metadata plus the C runtime reporting functions.
+struct RuntimeFailureAbiV1<'ctx> {
     source: SourceFile,
     fprintf: FunctionValue<'ctx>,
     exit: FunctionValue<'ctx>,
@@ -144,9 +164,9 @@ fn emit_runtime_failure<'ctx>(
     context: &'ctx Context,
     builder: &Builder<'ctx>,
     trap: FunctionValue<'ctx>,
-    runtime: Option<&RuntimeDiagnostics<'ctx>>,
+    runtime: Option<&RuntimeFailureAbiV1<'ctx>>,
     span: astra_diagnostics::Span,
-    message: &str,
+    kind: RuntimeFailureKind,
     trap_name: &str,
 ) -> Result<(), CodegenError> {
     if let Some(runtime) = runtime {
@@ -163,7 +183,7 @@ fn emit_runtime_failure<'ctx>(
             .build_global_string_ptr("runtime error: %s\n --> %s:%u:%u\n", "runtime.error.format")
             .map_err(builder_error)?;
         let message = builder
-            .build_global_string_ptr(message, "runtime.error.message")
+            .build_global_string_ptr(kind.message(), "runtime.error.message")
             .map_err(builder_error)?;
         let file = builder
             .build_global_string_ptr(runtime.source.name(), "runtime.error.file")
@@ -227,7 +247,7 @@ fn compile_module<'ctx>(
         );
         let stderr = module.add_global(pointer_type, None, "stderr");
         stderr.set_linkage(inkwell::module::Linkage::External);
-        RuntimeDiagnostics {
+        RuntimeFailureAbiV1 {
             source: SourceFile::new(name, text),
             fprintf,
             exit,
@@ -296,7 +316,7 @@ fn compile_function<'ctx>(
     function_value: FunctionValue<'ctx>,
     function: &IrFunction,
     functions: &BTreeMap<String, FunctionValue<'ctx>>,
-    runtime: Option<&RuntimeDiagnostics<'ctx>>,
+    runtime: Option<&RuntimeFailureAbiV1<'ctx>>,
 ) -> Result<(), CodegenError> {
     let entry = context.append_basic_block(function_value, "entry");
     builder.position_at_end(entry);
@@ -443,7 +463,7 @@ fn compile_statements<'ctx>(
     functions: &BTreeMap<String, FunctionValue<'ctx>>,
     function_name: &str,
     loop_targets: &mut Vec<(BasicBlock<'ctx>, BasicBlock<'ctx>)>,
-    runtime: Option<&RuntimeDiagnostics<'ctx>>,
+    runtime: Option<&RuntimeFailureAbiV1<'ctx>>,
 ) -> Result<(), CodegenError> {
     for statement in statements {
         if builder
@@ -454,7 +474,8 @@ fn compile_statements<'ctx>(
         }
         match statement {
             IrStatement::Let { slot, value, .. } | IrStatement::Assign { slot, value, .. } => {
-                let result = compile_expression(context, builder, value, slots, functions)?;
+                let result =
+                    compile_expression(context, builder, value, slots, functions, runtime)?;
                 let pointer = slots.get(*slot).and_then(|slot| *slot).ok_or_else(|| {
                     CodegenError::InvalidIr(format!("local slot {slot} is not allocated"))
                 })?;
@@ -465,17 +486,20 @@ fn compile_statements<'ctx>(
             IrStatement::Return { value, .. } => {
                 let result = value
                     .as_ref()
-                    .map(|value| compile_expression(context, builder, value, slots, functions))
+                    .map(|value| {
+                        compile_expression(context, builder, value, slots, functions, runtime)
+                    })
                     .transpose()?;
                 let return_value = result.as_ref().map(|value| value as &dyn BasicValue);
                 builder.build_return(return_value).map_err(builder_error)?;
             }
             IrStatement::Evaluate { value, .. } => {
-                let _ = compile_expression(context, builder, value, slots, functions)?;
+                let _ = compile_expression(context, builder, value, slots, functions, runtime)?;
             }
             IrStatement::Assert { condition, span } => {
-                let value = compile_expression(context, builder, condition, slots, functions)?
-                    .into_int_value();
+                let value =
+                    compile_expression(context, builder, condition, slots, functions, runtime)?
+                        .into_int_value();
                 let pass = context.append_basic_block(function_value, "assert.pass");
                 let fail = context.append_basic_block(function_value, "assert.fail");
                 builder
@@ -491,7 +515,7 @@ fn compile_statements<'ctx>(
                     trap,
                     runtime,
                     *span,
-                    "assertion failed",
+                    RuntimeFailureKind::Assertion,
                     "assert.trap",
                 )?;
                 builder.position_at_end(pass);
@@ -502,8 +526,9 @@ fn compile_statements<'ctx>(
                 else_body,
                 ..
             } => {
-                let condition = compile_expression(context, builder, condition, slots, functions)?
-                    .into_int_value();
+                let condition =
+                    compile_expression(context, builder, condition, slots, functions, runtime)?
+                        .into_int_value();
                 let then_block = context.append_basic_block(function_value, "if.then");
                 let else_block = context.append_basic_block(function_value, "if.else");
                 let merge_block = context.append_basic_block(function_value, "if.merge");
@@ -568,8 +593,9 @@ fn compile_statements<'ctx>(
                     .build_unconditional_branch(condition_block)
                     .map_err(builder_error)?;
                 builder.position_at_end(condition_block);
-                let condition = compile_expression(context, builder, condition, slots, functions)?
-                    .into_int_value();
+                let condition =
+                    compile_expression(context, builder, condition, slots, functions, runtime)?
+                        .into_int_value();
                 builder
                     .build_conditional_branch(condition, body_block, exit_block)
                     .map_err(builder_error)?;
@@ -606,7 +632,8 @@ fn compile_statements<'ctx>(
                 body,
                 ..
             } => {
-                let start_value = compile_expression(context, builder, start, slots, functions)?;
+                let start_value =
+                    compile_expression(context, builder, start, slots, functions, runtime)?;
                 let binding_pointer =
                     slots
                         .get(*binding_slot)
@@ -620,7 +647,8 @@ fn compile_statements<'ctx>(
                     .build_store(binding_pointer, start_value)
                     .map_err(builder_error)?;
 
-                let end_value = compile_expression(context, builder, end, slots, functions)?;
+                let end_value =
+                    compile_expression(context, builder, end, slots, functions, runtime)?;
                 let end_pointer = slots.get(*end_slot).and_then(|slot| *slot).ok_or_else(|| {
                     CodegenError::InvalidIr(format!("range end slot {end_slot} is not allocated"))
                 })?;
@@ -771,6 +799,7 @@ fn compile_expression<'ctx>(
     expression: &TypedExpr,
     slots: &[Option<PointerValue<'ctx>>],
     functions: &BTreeMap<String, FunctionValue<'ctx>>,
+    runtime: Option<&RuntimeFailureAbiV1<'ctx>>,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     match &expression.kind {
         IrExprKind::Int(value) => Ok(context
@@ -802,7 +831,7 @@ fn compile_expression<'ctx>(
                 .map_err(builder_error)
         }
         IrExprKind::Neg(value) => {
-            let compiled = compile_expression(context, builder, value, slots, functions)?;
+            let compiled = compile_expression(context, builder, value, slots, functions, runtime)?;
             if value.ty == IrType::Float {
                 builder
                     .build_float_neg(compiled.into_float_value(), "fneg")
@@ -819,7 +848,14 @@ fn compile_expression<'ctx>(
                 let negated = builder
                     .build_int_neg(wide, "neg.wide.result")
                     .map_err(builder_error)?;
-                let negated = guard_integer_overflow(context, builder, negated, trap)?;
+                let negated = guard_integer_overflow(
+                    context,
+                    builder,
+                    negated,
+                    trap,
+                    runtime,
+                    expression.span,
+                )?;
                 builder
                     .build_int_truncate(negated, context.i64_type(), "neg")
                     .map(Into::into)
@@ -827,15 +863,15 @@ fn compile_expression<'ctx>(
             }
         }
         IrExprKind::Not(value) => {
-            let value =
-                compile_expression(context, builder, value, slots, functions)?.into_int_value();
+            let value = compile_expression(context, builder, value, slots, functions, runtime)?
+                .into_int_value();
             builder
                 .build_not(value, "not")
                 .map(Into::into)
                 .map_err(builder_error)
         }
         IrExprKind::Binary { op, left, right } => {
-            let left_value = compile_expression(context, builder, left, slots, functions)?;
+            let left_value = compile_expression(context, builder, left, slots, functions, runtime)?;
             if matches!(op, IrBinaryOp::And | IrBinaryOp::Or) {
                 return compile_short_circuit(
                     context,
@@ -845,9 +881,11 @@ fn compile_expression<'ctx>(
                     right,
                     slots,
                     functions,
+                    runtime,
                 );
             }
-            let right_value = compile_expression(context, builder, right, slots, functions)?;
+            let right_value =
+                compile_expression(context, builder, right, slots, functions, runtime)?;
             if left.ty == IrType::Float {
                 let left_float = left_value.into_float_value();
                 let right_float = right_value.into_float_value();
@@ -855,7 +893,14 @@ fn compile_expression<'ctx>(
                     let trap = functions.get("llvm.trap").copied().ok_or_else(|| {
                         CodegenError::InvalidIr("missing LLVM trap declaration".to_owned())
                     })?;
-                    guard_float_division_by_zero(context, builder, right_float, trap)?;
+                    guard_float_division_by_zero(
+                        context,
+                        builder,
+                        right_float,
+                        trap,
+                        runtime,
+                        expression.span,
+                    )?;
                 }
                 let value = match op {
                     IrBinaryOp::Add => builder
@@ -936,7 +981,14 @@ fn compile_expression<'ctx>(
                 let trap = functions.get("llvm.trap").copied().ok_or_else(|| {
                     CodegenError::InvalidIr("missing LLVM trap declaration".to_owned())
                 })?;
-                guard_integer_division_by_zero(context, builder, right, trap)?;
+                guard_integer_division_by_zero(
+                    context,
+                    builder,
+                    right,
+                    trap,
+                    runtime,
+                    expression.span,
+                )?;
                 let left_float = builder
                     .build_signed_int_to_float(left, context.f64_type(), "integer.dividend.float")
                     .map_err(builder_error)?;
@@ -952,7 +1004,15 @@ fn compile_expression<'ctx>(
                 let trap = functions.get("llvm.trap").copied().ok_or_else(|| {
                     CodegenError::InvalidIr("missing LLVM trap declaration".to_owned())
                 })?;
-                guard_signed_division(context, builder, left, right, trap)?;
+                guard_signed_division(
+                    context,
+                    builder,
+                    left,
+                    right,
+                    trap,
+                    runtime,
+                    expression.span,
+                )?;
             }
             if matches!(op, IrBinaryOp::Add | IrBinaryOp::Sub | IrBinaryOp::Mul) {
                 let trap = functions.get("llvm.trap").copied().ok_or_else(|| {
@@ -972,7 +1032,14 @@ fn compile_expression<'ctx>(
                     _ => unreachable!("checked arithmetic operators handled above"),
                 }
                 .map_err(builder_error)?;
-                let checked = guard_integer_overflow(context, builder, wide_result, trap)?;
+                let checked = guard_integer_overflow(
+                    context,
+                    builder,
+                    wide_result,
+                    trap,
+                    runtime,
+                    expression.span,
+                )?;
                 let value = builder
                     .build_int_truncate(checked, context.i64_type(), "integer.checked")
                     .map_err(builder_error)?;
@@ -1013,7 +1080,8 @@ fn compile_expression<'ctx>(
                 ));
             }
             let condition =
-                compile_expression(context, builder, condition, slots, functions)?.into_int_value();
+                compile_expression(context, builder, condition, slots, functions, runtime)?
+                    .into_int_value();
             let function = builder
                 .get_insert_block()
                 .and_then(inkwell::basic_block::BasicBlock::get_parent)
@@ -1028,7 +1096,8 @@ fn compile_expression<'ctx>(
                 .map_err(builder_error)?;
 
             builder.position_at_end(then_block);
-            let then_result = compile_expression(context, builder, then_value, slots, functions)?;
+            let then_result =
+                compile_expression(context, builder, then_value, slots, functions, runtime)?;
             let then_end = builder
                 .get_insert_block()
                 .ok_or_else(|| CodegenError::InvalidIr("if then branch has no block".to_owned()))?;
@@ -1037,7 +1106,8 @@ fn compile_expression<'ctx>(
                 .map_err(builder_error)?;
 
             builder.position_at_end(else_block);
-            let else_result = compile_expression(context, builder, else_value, slots, functions)?;
+            let else_result =
+                compile_expression(context, builder, else_value, slots, functions, runtime)?;
             let else_end = builder
                 .get_insert_block()
                 .ok_or_else(|| CodegenError::InvalidIr("if else branch has no block".to_owned()))?;
@@ -1062,7 +1132,7 @@ fn compile_expression<'ctx>(
             let arguments = arguments
                 .iter()
                 .map(|argument| {
-                    compile_expression(context, builder, argument, slots, functions)
+                    compile_expression(context, builder, argument, slots, functions, runtime)
                         .map(BasicMetadataValueEnum::from)
                 })
                 .collect::<Result<Vec<_>, _>>()?;
@@ -1086,6 +1156,8 @@ fn guard_integer_overflow<'ctx>(
     builder: &Builder<'ctx>,
     wide_result: inkwell::values::IntValue<'ctx>,
     trap: FunctionValue<'ctx>,
+    runtime: Option<&RuntimeFailureAbiV1<'ctx>>,
+    span: astra_diagnostics::Span,
 ) -> Result<inkwell::values::IntValue<'ctx>, CodegenError> {
     let wide_type = context.i128_type();
     // Sign-extend bit 63 into i128 to represent i64::MIN, not positive 2^63.
@@ -1112,10 +1184,15 @@ fn guard_integer_overflow<'ctx>(
         .build_conditional_branch(overflow, fail, valid)
         .map_err(builder_error)?;
     builder.position_at_end(fail);
-    builder
-        .build_call(trap, &[], "integer.overflow.trap")
-        .map_err(builder_error)?;
-    builder.build_unreachable().map_err(builder_error)?;
+    emit_runtime_failure(
+        context,
+        builder,
+        trap,
+        runtime,
+        span,
+        RuntimeFailureKind::IntegerOverflow,
+        "integer.overflow.trap",
+    )?;
     builder.position_at_end(valid);
     Ok(wide_result)
 }
@@ -1125,6 +1202,8 @@ fn guard_integer_division_by_zero<'ctx>(
     builder: &Builder<'ctx>,
     divisor: inkwell::values::IntValue<'ctx>,
     trap: FunctionValue<'ctx>,
+    runtime: Option<&RuntimeFailureAbiV1<'ctx>>,
+    span: astra_diagnostics::Span,
 ) -> Result<(), CodegenError> {
     let zero = context.i64_type().const_zero();
     let is_zero = builder
@@ -1142,10 +1221,15 @@ fn guard_integer_division_by_zero<'ctx>(
         .build_conditional_branch(is_zero, fail, valid)
         .map_err(builder_error)?;
     builder.position_at_end(fail);
-    builder
-        .build_call(trap, &[], "integer.division.trap")
-        .map_err(builder_error)?;
-    builder.build_unreachable().map_err(builder_error)?;
+    emit_runtime_failure(
+        context,
+        builder,
+        trap,
+        runtime,
+        span,
+        RuntimeFailureKind::DivisionByZero,
+        "integer.division.trap",
+    )?;
     builder.position_at_end(valid);
     Ok(())
 }
@@ -1155,6 +1239,8 @@ fn guard_float_division_by_zero<'ctx>(
     builder: &Builder<'ctx>,
     divisor: inkwell::values::FloatValue<'ctx>,
     trap: FunctionValue<'ctx>,
+    runtime: Option<&RuntimeFailureAbiV1<'ctx>>,
+    span: astra_diagnostics::Span,
 ) -> Result<(), CodegenError> {
     let zero = context.f64_type().const_float(0.0);
     let is_zero = builder
@@ -1172,10 +1258,15 @@ fn guard_float_division_by_zero<'ctx>(
         .build_conditional_branch(is_zero, fail, valid)
         .map_err(builder_error)?;
     builder.position_at_end(fail);
-    builder
-        .build_call(trap, &[], "float.division.trap")
-        .map_err(builder_error)?;
-    builder.build_unreachable().map_err(builder_error)?;
+    emit_runtime_failure(
+        context,
+        builder,
+        trap,
+        runtime,
+        span,
+        RuntimeFailureKind::DivisionByZero,
+        "float.division.trap",
+    )?;
     builder.position_at_end(valid);
     Ok(())
 }
@@ -1186,6 +1277,8 @@ fn guard_signed_division<'ctx>(
     dividend: inkwell::values::IntValue<'ctx>,
     divisor: inkwell::values::IntValue<'ctx>,
     trap: FunctionValue<'ctx>,
+    runtime: Option<&RuntimeFailureAbiV1<'ctx>>,
+    span: astra_diagnostics::Span,
 ) -> Result<(), CodegenError> {
     let zero = context.i64_type().const_zero();
     let minus_one = context.i64_type().const_int(u64::MAX, true);
@@ -1204,29 +1297,48 @@ fn guard_signed_division<'ctx>(
     let is_overflow = builder
         .build_and(dividend_is_min, divisor_is_minus_one, "division.overflow")
         .map_err(builder_error)?;
-    let is_invalid = builder
-        .build_or(divisor_is_zero, is_overflow, "division.invalid")
-        .map_err(builder_error)?;
     let function = builder
         .get_insert_block()
         .and_then(inkwell::basic_block::BasicBlock::get_parent)
         .ok_or_else(|| {
             CodegenError::InvalidIr("integer division has no parent function".to_owned())
         })?;
-    let fail = context.append_basic_block(function, "division.invalid");
+    let zero_fail = context.append_basic_block(function, "division.zero.fail");
+    let overflow_check = context.append_basic_block(function, "division.overflow.check");
+    let overflow_fail = context.append_basic_block(function, "division.overflow.fail");
     let valid = context.append_basic_block(function, "division.valid");
     builder
-        .build_conditional_branch(is_invalid, fail, valid)
+        .build_conditional_branch(divisor_is_zero, zero_fail, overflow_check)
         .map_err(builder_error)?;
-    builder.position_at_end(fail);
+    builder.position_at_end(zero_fail);
+    emit_runtime_failure(
+        context,
+        builder,
+        trap,
+        runtime,
+        span,
+        RuntimeFailureKind::DivisionByZero,
+        "division.zero.trap",
+    )?;
+    builder.position_at_end(overflow_check);
     builder
-        .build_call(trap, &[], "division.trap")
+        .build_conditional_branch(is_overflow, overflow_fail, valid)
         .map_err(builder_error)?;
-    builder.build_unreachable().map_err(builder_error)?;
+    builder.position_at_end(overflow_fail);
+    emit_runtime_failure(
+        context,
+        builder,
+        trap,
+        runtime,
+        span,
+        RuntimeFailureKind::IntegerOverflow,
+        "division.overflow.trap",
+    )?;
     builder.position_at_end(valid);
     Ok(())
 }
 
+#[allow(clippy::too_many_arguments)]
 fn compile_short_circuit<'ctx>(
     context: &'ctx Context,
     builder: &Builder<'ctx>,
@@ -1235,6 +1347,7 @@ fn compile_short_circuit<'ctx>(
     right: &TypedExpr,
     slots: &[Option<PointerValue<'ctx>>],
     functions: &BTreeMap<String, FunctionValue<'ctx>>,
+    runtime: Option<&RuntimeFailureAbiV1<'ctx>>,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     let left_end = builder.get_insert_block().ok_or_else(|| {
         CodegenError::InvalidIr("logical expression has no insertion block".to_owned())
@@ -1263,7 +1376,7 @@ fn compile_short_circuit<'ctx>(
 
     builder.position_at_end(right_block);
     let right_value =
-        compile_expression(context, builder, right, slots, functions)?.into_int_value();
+        compile_expression(context, builder, right, slots, functions, runtime)?.into_int_value();
     let right_end = builder
         .get_insert_block()
         .ok_or_else(|| CodegenError::InvalidIr("logical right operand has no block".to_owned()))?;
@@ -1288,7 +1401,7 @@ mod tests {
     use astra_ir::{IrBinaryOp, IrExprKind, IrFunction, IrStatement, IrType, Program, TypedExpr};
     use std::collections::BTreeMap;
 
-    use super::{CodegenError, emit_ir, emit_object};
+    use super::{CodegenError, RuntimeFailureKind, emit_ir, emit_object};
 
     fn local(slot: usize) -> TypedExpr {
         TypedExpr {
@@ -1309,6 +1422,22 @@ mod tests {
             span: Span::default(),
         }
     }
+    #[test]
+    fn native_runtime_failure_abi_v1_uses_stable_category_ids() {
+        assert_eq!(RuntimeFailureKind::Assertion as u32, 1);
+        assert_eq!(RuntimeFailureKind::IntegerOverflow as u32, 2);
+        assert_eq!(RuntimeFailureKind::DivisionByZero as u32, 3);
+        assert_eq!(RuntimeFailureKind::Assertion.message(), "assertion failed");
+        assert_eq!(
+            RuntimeFailureKind::IntegerOverflow.message(),
+            "integer overflow"
+        );
+        assert_eq!(
+            RuntimeFailureKind::DivisionByZero.message(),
+            "division by zero"
+        );
+    }
+
     #[test]
     fn emits_and_verifies_integer_arithmetic_function() {
         let expression = TypedExpr {
@@ -1436,6 +1565,37 @@ mod tests {
         assert!(ir.contains("assert.astra"));
     }
 
+    #[test]
+    fn emits_source_located_integer_overflow_diagnostics_when_source_is_available() {
+        let mut expression = binary(IrBinaryOp::Add, local(0), local(1), IrType::Int);
+        expression.span = Span::new(20, 45);
+        let function = IrFunction {
+            name: "main".to_owned(),
+            parameters: vec![IrType::Int, IrType::Int],
+            result: IrType::Int,
+            local_count: 2,
+            body: vec![IrStatement::Return {
+                value: Some(expression),
+                span: Span::new(20, 45),
+            }],
+            span: Span::default(),
+        };
+        let program = Program {
+            functions: BTreeMap::from([("main".to_owned(), function)]),
+            ..Program::default()
+        };
+
+        let ir = crate::emit_ir_with_source(
+            &program,
+            "overflow.astra",
+            "fn main(a: Int, b: Int) -> Int { a + b }\n",
+        )
+        .expect("source-aware integer overflow should lower");
+        assert!(ir.contains("integer overflow"));
+        assert!(ir.contains("overflow.astra"));
+        assert!(ir.contains("@fprintf"));
+        assert!(ir.contains("@exit"));
+    }
     #[test]
     fn lowers_nested_statement_if_with_early_returns() {
         let condition = |slot| TypedExpr {

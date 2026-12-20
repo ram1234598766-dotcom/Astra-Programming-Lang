@@ -396,11 +396,8 @@ fn compile_function(function: &IrFunction) -> BytecodeFunction {
     let mut instruction_spans = Vec::new();
     let mut loops = Vec::new();
     for statement in &function.body {
-        let start = code.len();
-        compile_statement(statement, &mut code, &mut loops, 0);
+        compile_statement(statement, &mut code, &mut loops, 0, &mut instruction_spans);
         instruction_spans.resize(code.len(), function.span);
-        let span = statement_span(statement);
-        instruction_spans[start..].fill(span);
     }
     if !matches!(code.last(), Some(Instruction::Return)) {
         code.push(Instruction::Push(Value::Unit));
@@ -454,24 +451,25 @@ fn compile_statement(
     code: &mut Vec<Instruction>,
     loops: &mut Vec<LoopPatches>,
     scope_depth: usize,
+    instruction_spans: &mut Vec<Span>,
 ) {
     match statement {
         IrStatement::Let { slot, value, .. } | IrStatement::Assign { slot, value, .. } => {
-            compile_expr(value, code);
+            compile_expr_with_spans(value, code, instruction_spans);
             code.push(Instruction::Store(*slot));
         }
         IrStatement::ListSet {
             slot, index, value, ..
         } => {
-            compile_expr(index, code);
-            compile_expr(value, code);
+            compile_expr_with_spans(index, code, instruction_spans);
+            compile_expr_with_spans(value, code, instruction_spans);
             code.push(Instruction::SetIndex(*slot));
         }
         IrStatement::MapSet {
             slot, key, value, ..
         } => {
-            compile_expr(key, code);
-            compile_expr(value, code);
+            compile_expr_with_spans(key, code, instruction_spans);
+            compile_expr_with_spans(value, code, instruction_spans);
             code.push(Instruction::SetMapIndex(*slot));
         }
         IrStatement::RecordSet {
@@ -481,7 +479,7 @@ fn compile_statement(
             value,
             ..
         } => {
-            compile_expr(value, code);
+            compile_expr_with_spans(value, code, instruction_spans);
             code.push(Instruction::SetRecordField {
                 slot: *slot,
                 record_name: record_name.clone(),
@@ -490,30 +488,30 @@ fn compile_statement(
         }
         IrStatement::Return { value, .. } => {
             if let Some(value) = value {
-                compile_expr(value, code);
+                compile_expr_with_spans(value, code, instruction_spans);
             } else {
                 code.push(Instruction::Push(Value::Unit));
             }
             code.push(Instruction::Return);
         }
         IrStatement::Fail { value, .. } => {
-            compile_expr(value, code);
+            compile_expr_with_spans(value, code, instruction_spans);
             code.push(Instruction::MakeFallibleErr);
             code.push(Instruction::Return);
         }
         IrStatement::Evaluate { value, .. } => {
-            compile_expr(value, code);
+            compile_expr_with_spans(value, code, instruction_spans);
             code.push(Instruction::Pop);
         }
         IrStatement::Assert { condition, .. } => {
-            compile_expr(condition, code);
+            compile_expr_with_spans(condition, code, instruction_spans);
             code.push(Instruction::Assert);
         }
         IrStatement::While {
             condition, body, ..
         } => {
             let loop_start = code.len();
-            compile_expr(condition, code);
+            compile_expr_with_spans(condition, code, instruction_spans);
             let exit_jump = code.len();
             code.push(Instruction::JumpIfFalse(usize::MAX));
             loops.push(LoopPatches {
@@ -523,7 +521,7 @@ fn compile_statement(
                 scope_depth,
             });
             for statement in body {
-                compile_statement(statement, code, loops, scope_depth);
+                compile_statement(statement, code, loops, scope_depth, instruction_spans);
             }
             code.push(Instruction::Jump(loop_start));
             let loop_end = code.len();
@@ -541,7 +539,7 @@ fn compile_statement(
             body,
             ..
         } => {
-            compile_expr(iterable, code);
+            compile_expr_with_spans(iterable, code, instruction_spans);
             code.push(Instruction::Store(*list_slot));
             code.push(Instruction::Push(Value::Int(0)));
             code.push(Instruction::Store(*index_slot));
@@ -563,7 +561,7 @@ fn compile_statement(
                 scope_depth,
             });
             for statement in body {
-                compile_statement(statement, code, loops, scope_depth);
+                compile_statement(statement, code, loops, scope_depth, instruction_spans);
             }
             let increment_target = code.len();
             let patches = loops.last_mut().expect("list-loop patch context");
@@ -591,9 +589,9 @@ fn compile_statement(
             body,
             ..
         } => {
-            compile_expr(start, code);
+            compile_expr_with_spans(start, code, instruction_spans);
             code.push(Instruction::Store(*binding_slot));
-            compile_expr(end, code);
+            compile_expr_with_spans(end, code, instruction_spans);
             code.push(Instruction::Store(*end_slot));
             let loop_start = code.len();
             code.push(Instruction::Load(*binding_slot));
@@ -612,7 +610,7 @@ fn compile_statement(
                 scope_depth,
             });
             for statement in body {
-                compile_statement(statement, code, loops, scope_depth);
+                compile_statement(statement, code, loops, scope_depth, instruction_spans);
             }
             let increment_target = code.len();
             let patches = loops.last_mut().expect("for-loop patch context");
@@ -641,6 +639,7 @@ fn compile_statement(
                 for jump in patches.breaks {
                     code[jump] = Instruction::Jump(loop_end);
                 }
+                instruction_spans.resize(code.len(), statement_span(statement));
                 return;
             }
             code.push(Instruction::Load(*binding_slot));
@@ -686,20 +685,20 @@ fn compile_statement(
         IrStatement::Scope { body, .. } => {
             code.push(Instruction::ScopeEnter);
             for statement in body {
-                compile_statement(statement, code, loops, scope_depth);
+                compile_statement(statement, code, loops, scope_depth, instruction_spans);
             }
             code.push(Instruction::ScopeExit);
         }
         IrStatement::Defer { value, .. } => {
             // Compile the deferred expression out-of-line so registration never evaluates it.
             let mut deferred_code = Vec::new();
-            let mut instruction_spans = Vec::new();
-            compile_expr_with_spans(value, &mut deferred_code, &mut instruction_spans);
+            let mut deferred_spans = Vec::new();
+            compile_expr_with_spans(value, &mut deferred_code, &mut deferred_spans);
             deferred_code.push(Instruction::Pop);
-            instruction_spans.push(value.span);
+            deferred_spans.push(value.span);
             code.push(Instruction::DeferRegister(DeferredCode {
                 instructions: deferred_code,
-                instruction_spans,
+                instruction_spans: deferred_spans,
                 span: value.span,
             }));
         }
@@ -709,29 +708,24 @@ fn compile_statement(
             else_body,
             ..
         } => {
-            compile_expr(condition, code);
+            compile_expr_with_spans(condition, code, instruction_spans);
             let branch_to_else = code.len();
             code.push(Instruction::JumpIfFalse(usize::MAX));
             for statement in then_body {
-                compile_statement(statement, code, loops, scope_depth);
+                compile_statement(statement, code, loops, scope_depth, instruction_spans);
             }
             let branch_to_end = code.len();
             code.push(Instruction::Jump(usize::MAX));
             let else_start = code.len();
             code[branch_to_else] = Instruction::JumpIfFalse(else_start);
             for statement in else_body {
-                compile_statement(statement, code, loops, scope_depth);
+                compile_statement(statement, code, loops, scope_depth, instruction_spans);
             }
             let end = code.len();
             code[branch_to_end] = Instruction::Jump(end);
         }
     }
-}
-
-#[allow(clippy::too_many_lines)]
-fn compile_expr(expression: &astra_ir::TypedExpr, code: &mut Vec<Instruction>) {
-    let mut ignored_spans = Vec::new();
-    compile_expr_with_spans(expression, code, &mut ignored_spans);
+    instruction_spans.resize(code.len(), statement_span(statement));
 }
 
 #[allow(clippy::too_many_lines)]
@@ -800,7 +794,7 @@ fn compile_expr_with_spans(
             instruction_spans.resize(code.len(), expression.span);
             let mut loops = Vec::new();
             for statement in handler_statements {
-                compile_statement(statement, code, &mut loops, 0);
+                compile_statement(statement, code, &mut loops, 0, instruction_spans);
                 instruction_spans.resize(code.len(), expression.span);
             }
             compile_expr_with_spans(handler_value, code, instruction_spans);
@@ -989,7 +983,7 @@ fn compile_expr_with_spans(
             code.push(Instruction::JumpIfFalse(usize::MAX));
             instruction_spans.resize(code.len(), expression.span);
             for statement in then_statements {
-                compile_statement(statement, code, &mut Vec::new(), 0);
+                compile_statement(statement, code, &mut Vec::new(), 0, instruction_spans);
                 instruction_spans.resize(code.len(), expression.span);
             }
             compile_expr_with_spans(then_value, code, instruction_spans);
@@ -999,7 +993,7 @@ fn compile_expr_with_spans(
             let else_start = code.len();
             code[branch_to_else] = Instruction::JumpIfFalse(else_start);
             for statement in else_statements {
-                compile_statement(statement, code, &mut Vec::new(), 0);
+                compile_statement(statement, code, &mut Vec::new(), 0, instruction_spans);
                 instruction_spans.resize(code.len(), expression.span);
             }
             compile_expr_with_spans(else_value, code, instruction_spans);
@@ -2570,18 +2564,44 @@ fn apply(op: BinaryOp, left: Value, right: Value) -> Result<Value, VmError> {
             }
         }
         (Value::Int(a), Value::Int(b)) => match op {
-            BinaryOp::Add => a.checked_add(b).map(Value::Int),
-            BinaryOp::Sub => a.checked_sub(b).map(Value::Int),
-            BinaryOp::Mul => a.checked_mul(b).map(Value::Int),
-            BinaryOp::Div | BinaryOp::IntDiv => a.checked_div(b).map(Value::Int),
-            BinaryOp::Rem => a.checked_rem(b).map(Value::Int),
-            BinaryOp::Lt => return Ok(Value::Bool(a < b)),
-            BinaryOp::Le => return Ok(Value::Bool(a <= b)),
-            BinaryOp::Gt => return Ok(Value::Bool(a > b)),
-            BinaryOp::Ge => return Ok(Value::Bool(a >= b)),
-            _ => return Err(VmError::new("invalid integer operation".into())),
-        }
-        .ok_or_else(|| VmError::new("integer overflow or division by zero".into())),
+            BinaryOp::Add => a
+                .checked_add(b)
+                .map(Value::Int)
+                .ok_or_else(|| VmError::new("integer overflow".into())),
+            BinaryOp::Sub => a
+                .checked_sub(b)
+                .map(Value::Int)
+                .ok_or_else(|| VmError::new("integer overflow".into())),
+            BinaryOp::Mul => a
+                .checked_mul(b)
+                .map(Value::Int)
+                .ok_or_else(|| VmError::new("integer overflow".into())),
+            BinaryOp::IntDiv => {
+                if b == 0 {
+                    Err(VmError::new("division by zero".into()))
+                } else {
+                    a.checked_div(b)
+                        .map(Value::Int)
+                        .ok_or_else(|| VmError::new("integer overflow".into()))
+                }
+            }
+            BinaryOp::Rem => {
+                if b == 0 {
+                    Err(VmError::new("division by zero".into()))
+                } else {
+                    a.checked_rem(b)
+                        .map(Value::Int)
+                        .ok_or_else(|| VmError::new("integer overflow".into()))
+                }
+            }
+            BinaryOp::Lt => Ok(Value::Bool(a < b)),
+            BinaryOp::Le => Ok(Value::Bool(a <= b)),
+            BinaryOp::Gt => Ok(Value::Bool(a > b)),
+            BinaryOp::Ge => Ok(Value::Bool(a >= b)),
+            BinaryOp::Div | BinaryOp::And | BinaryOp::Or | BinaryOp::Eq | BinaryOp::Ne => {
+                Err(VmError::new("invalid integer operation".into()))
+            }
+        },
         (Value::Float(a), Value::Float(b)) => match op {
             BinaryOp::Add => Ok(Value::Float(a + b)),
             BinaryOp::Sub => Ok(Value::Float(a - b)),
@@ -2764,7 +2784,7 @@ fn main() {
 }
 ";
         let error = run(source, "main", vec![]).expect_err("deferred functions should fail");
-        assert_eq!(error.0, "integer overflow or division by zero");
+        assert_eq!(error.0, "division by zero");
     }
 
     #[test]
@@ -2827,14 +2847,14 @@ fn main() -> Int {
 }
 ";
         let error = run(source, "main", vec![]).expect_err("division error expected");
-        assert_eq!(error.0, "integer overflow or division by zero");
+        assert_eq!(error.0, "division by zero");
     }
 
     #[test]
     fn runtime_errors_preserve_instruction_spans_and_call_stack() {
         let source = "fn crash() -> Int { 1 // 0 }\nfn main() -> Int { crash() }";
         let error = run(source, "main", vec![]).unwrap_err();
-        assert_eq!(error.0, "integer overflow or division by zero");
+        assert_eq!(error.0, "division by zero");
         let span = error.1.expect("runtime error should carry a source span");
         let failing_expression = source.find("1 // 0").expect("source expression");
         assert_eq!(span.start, failing_expression);
