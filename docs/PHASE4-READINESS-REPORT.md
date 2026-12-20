@@ -1,6 +1,6 @@
 # Phase 4 LLVM Native Readiness Report
 
-**Status:** implementation evidence is green for the supported native scalar subset, including VM/native runtime-failure parity for the covered cases. Phase 4 is **not yet accepted**; architecture/owner review is required before a phase tag or release.
+**Status:** Phase 4 is **accepted on 2026-12-20 for the explicitly scoped scalar LLVM backend** under owner-approved decision D034. This is not acceptance of full-language native execution or cross-platform LLVM support.
 
 **Repository:** `ram1234598766-dotcom/Astra-Programming-Lang`  
 **Toolchain:** Rust stable, Inkwell 0.11.0, LLVM 23.1.8 (`llvm23-1`)  
@@ -72,7 +72,7 @@ A fresh clone at `C:\\Users\\Mrityunjay\\Documents\\Astra-Phase4-Verification` w
 
 The four source proofs exercised true division, Float-returning function calls, nested loop control, and integer-range iteration. This Windows installation has Clang 22.1.8 but no LLVM 23.1.8 development toolchain or `llvm-config-23`; therefore the LLVM-feature build was **not** claimed as a local Windows result. LLVM-native validation is covered by the successful hosted LLVM 23.1.8 job above.
 
-## 3. Remaining Phase 4 review scope
+## 3. Accepted Phase 4 scope and explicit limitations
 
 The covered VM/native failure paths now provide matching observable diagnostics:
 
@@ -81,7 +81,7 @@ The covered VM/native failure paths now provide matching observable diagnostics:
 - The ABI uses stable categories for assertion failure, integer overflow, and division by zero. Signed division/remainder zero and overflow are distinguished.
 - Native call-frame tracking is **not implemented**. The current native diagnostic reports the primary failure location only; ordered Astra-to-Astra call frames are outside the scope of this scalar backend slice. This limitation is explicit in PR #49 and project status.
 
-The observable-failure parity work tracked by [#43](https://github.com/ram1234598766-dotcom/Astra-Programming-Lang/issues/43) is implemented for the supported proof cases. The remaining Phase 4 gate is architecture/owner review of the documented call-frame limitation and the scalar backend's deliberately narrow scope.
+The observable-failure parity work tracked by [#43](https://github.com/ram1234598766-dotcom/Astra-Programming-Lang/issues/43) is implemented for the supported proof cases. The project owner approved the documented call-frame limitation and narrow scalar backend scope through decision [D034](../DECISIONS.md). The Phase 4 acceptance boundary is the supported Int/Bool/Float scalar subset and its checked-in control-flow, direct-call, arithmetic, and diagnostic differential proofs.
 
 Other deliberate scope limits: the LLVM backend is a scalar prototype, not full Astra execution; collections, records/enums, closures, generic runtime values, and native FFI are not covered by this backend milestone. Native CI currently verifies the Linux LLVM 23.1.8 toolchain; cross-platform native validation remains future work.
 
@@ -118,7 +118,7 @@ The CI workflow also runs the full source-level proof suite and runtime rejectio
 
 ## 5. Release decision
 
-- Phase 4 remains **in progress / awaiting owner review**.
-- No Phase 4 acceptance is claimed.
-- No Phase 4 version tag or release has been created.
-- Arithmetic diagnostic parity is implemented for the supported proof cases. Obtain architecture/owner review of the explicitly documented native call-frame limitation and narrow scalar-backend scope before Phase 4 acceptance.
+- Phase 4 is **accepted on 2026-12-20** for the documented scalar LLVM backend under owner-approved D034.
+- The accepted scope does not claim full Astra language execution, native ordered call-frame reporting, cross-platform LLVM validation, or a production-ready native CLI linker.
+- The post-acceptance documentation commit must pass both workspace and LLVM 23.1.8 native CI jobs before any phase tag/release is created.
+- No release tag or binary release is claimed by this readiness report.
