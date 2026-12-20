@@ -61,6 +61,10 @@ Astra is an evolving general-purpose language project. Its Rust workspace curren
 | **Optional native path** | Typed IR → `astra-llvm` → verified LLVM IR or host-native object file (Int/Bool/Float scalar subset, `if`, `while`, integer-range `for`, nested `break`/`continue`, checked signed arithmetic, guarded division/remainder) |
 
 ## Project status
+## Phase 4 readiness
+
+See [the Phase 4 LLVM readiness report](docs/PHASE4-READINESS-REPORT.md) for verified features, CI evidence, reproduction commands, and the remaining native diagnostic-parity blocker. Phase 4 is still awaiting owner review.
+
 
 <details open>
 <summary><strong>Current milestone and verified snapshot</strong></summary>
