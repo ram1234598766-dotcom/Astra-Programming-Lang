@@ -26,7 +26,7 @@ The native CLI emits LLVM IR or a native object. The CI proof harness links obje
 
 ## 2. Verification evidence
 
-The PR #47 validation run, [50650413131](https://github.com/ram1234598766-dotcom/Astra-Programming-Lang/actions/runs/50650413131), passed both jobs. Its LLVM 23.1.8 job passed:
+The post-merge main validation run, [50650589649](https://github.com/ram1234598766-dotcom/Astra-Programming-Lang/actions/runs/50650589649), passed both jobs. The PR #47 validation run, [50650413131](https://github.com/ram1234598766-dotcom/Astra-Programming-Lang/actions/runs/50650413131), also passed both jobs. The LLVM 23.1.8 job passed:
 
 | Validation | Result |
 |---|---|
