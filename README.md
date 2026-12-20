@@ -79,7 +79,7 @@ See [the Phase 4 LLVM readiness report](docs/PHASE4-READINESS-REPORT.md) for acc
 - Source-mapped runtime diagnostics and structured expected-error causes.
 - A bounded VM with instruction, stack, depth, collection-element, and estimated allocation-byte budgets.
 
-**Latest hosted verification:** Merged main commit `f9ae14977f502cb75975e9a5c941fc5a8b600076` passed both jobs in GitHub Actions run [50653479439](https://github.com/ram1234598766-dotcom/Astra-Programming-Lang/actions/runs/50653479439). Both jobs passed: workspace formatting, compilation, tests, strict Clippy, whitespace validation, credential-pattern scanning, LLVM 23.1.8 backend checks, native object linking, the VM/native proof suite, and exact runtime-failure parity for error category/message, primary source location, and exit status.
+**Latest hosted verification:** Documentation commit `dbd30e2f52865cf462f6e9e49bebe30a391dd89f` passed both jobs in GitHub Actions run [50655059174](https://github.com/ram1234598766-dotcom/Astra-Programming-Lang/actions/runs/50655059174). Both jobs passed: workspace formatting, compilation, tests, strict Clippy, whitespace validation, credential-pattern scanning, LLVM 23.1.8 backend checks, native object linking, the VM/native proof suite, and exact runtime-failure parity for error category/message, primary source location, and exit status.
 
 Phase 3 has been accepted. The LLVM 23.1.8 feature now compiles and passes backend tests and strict Clippy. A scalar proof program has been emitted as a host-native object, linked with Clang 23.1.8, and executed with the expected result `42`; CI checks the VM/native result match. See [STATUS.md](STATUS.md) for evidence and remaining scope.
 
