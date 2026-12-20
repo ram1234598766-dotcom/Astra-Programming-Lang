@@ -10,7 +10,7 @@ The project is in pre-release development. Changes remain under **Unreleased** u
 
 - Added an inclusive integer-range VM/native proof covering a normal range and the final two values ending at `i64::MAX`; this verifies that inclusive iteration exits before an overflowing increment.
 - Added a signed-boundary VM/native proof that constructs `i64::MIN`, uses `i64::MAX`, and exercises valid addition, subtraction, multiplication, and negation through scalar function calls.
-- Extended LLVM 23 CI to execute both proofs in the VM and Clang-linked native binaries and compare their results. PR #24 merged to `main` as `b7ff664152ee405ff33466dd1d855e472bb90951`; pull-request validation run `50640714290` passed. Phase 4 remains in progress; no phase acceptance or release is claimed.
+- Extended LLVM 23 CI to execute both proofs in the VM and Clang-linked native binaries and compare their results. PR #24 merged to `main` as `b7ff664152ee405ff33466dd1d855e472bb90951`; pull-request validation run `50640714290` and post-merge `main` run `50640853117` both passed workspace validation and LLVM-native validation. Phase 4 remains in progress; no phase acceptance or release is claimed.
 
 ### Phase 4 LLVM loops and checked signed integer arithmetic — 2026-12-20
 
