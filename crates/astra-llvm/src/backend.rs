@@ -441,21 +441,26 @@ fn compile_statements<'ctx>(
                 ..
             } => {
                 let start_value = compile_expression(context, builder, start, slots, functions)?;
-                let binding_pointer = slots
-                    .get(*binding_slot)
-                    .and_then(|slot| *slot)
-                    .ok_or_else(|| {
-                        CodegenError::InvalidIr(format!(
-                            "range binding slot {binding_slot} is not allocated"
-                        ))
-                    })?;
-                builder.build_store(binding_pointer, start_value).map_err(builder_error)?;
+                let binding_pointer =
+                    slots
+                        .get(*binding_slot)
+                        .and_then(|slot| *slot)
+                        .ok_or_else(|| {
+                            CodegenError::InvalidIr(format!(
+                                "range binding slot {binding_slot} is not allocated"
+                            ))
+                        })?;
+                builder
+                    .build_store(binding_pointer, start_value)
+                    .map_err(builder_error)?;
 
                 let end_value = compile_expression(context, builder, end, slots, functions)?;
                 let end_pointer = slots.get(*end_slot).and_then(|slot| *slot).ok_or_else(|| {
                     CodegenError::InvalidIr(format!("range end slot {end_slot} is not allocated"))
                 })?;
-                builder.build_store(end_pointer, end_value).map_err(builder_error)?;
+                builder
+                    .build_store(end_pointer, end_value)
+                    .map_err(builder_error)?;
 
                 let condition_block =
                     context.append_basic_block(function_value, "for.range.condition");
@@ -545,7 +550,9 @@ fn compile_statements<'ctx>(
                         "for.range.incremented",
                     )
                     .map_err(builder_error)?;
-                builder.build_store(binding_pointer, next).map_err(builder_error)?;
+                builder
+                    .build_store(binding_pointer, next)
+                    .map_err(builder_error)?;
                 builder
                     .build_unconditional_branch(condition_block)
                     .map_err(builder_error)?;
