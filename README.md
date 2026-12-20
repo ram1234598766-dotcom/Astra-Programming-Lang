@@ -63,7 +63,7 @@ Astra is an evolving general-purpose language project. Its Rust workspace curren
 ## Project status
 ## Phase 4 readiness
 
-See [the Phase 4 LLVM readiness report](docs/PHASE4-READINESS-REPORT.md) for verified features, CI evidence, reproduction commands, and the remaining native diagnostic-parity blocker tracked in [issue #43](https://github.com/ram1234598766-dotcom/Astra-Programming-Lang/issues/43). Phase 4 remains in progress.
+See [the Phase 4 LLVM readiness report](docs/PHASE4-READINESS-REPORT.md) for verified features, CI evidence, reproduction commands, and remaining scope. Native assertion and arithmetic failure diagnostics now match the VM's error category/message, primary source location, and exit status; native call-frame reporting remains a documented limitation. Phase 4 remains in progress pending architecture/owner review.
 
 
 <details open>
@@ -79,7 +79,7 @@ See [the Phase 4 LLVM readiness report](docs/PHASE4-READINESS-REPORT.md) for ver
 - Source-mapped runtime diagnostics and structured expected-error causes.
 - A bounded VM with instruction, stack, depth, collection-element, and estimated allocation-byte budgets.
 
-**Latest hosted verification:** merged `main` commit `23abeebd5c47d0462ef58717ea7d5d248c50a5bf` passed both jobs in GitHub Actions run `50650589649`. This includes workspace formatting, compilation, tests, strict semantic Clippy, whitespace validation, credential-pattern scanning, LLVM 23.1.8 backend tests and strict LLVM/CLI/VM Clippy, native object linking, the full VM/native proof suite, and exact failed-assertion diagnostic parity for stderr message, source location, and exit status. The badge above reflects the current `main` workflow state.
+**Latest hosted verification:** Merged main commit `f9ae14977f502cb75975e9a5c941fc5a8b600076` passed both jobs in GitHub Actions run [50653479439](https://github.com/ram1234598766-dotcom/Astra-Programming-Lang/actions/runs/50653479439). Both jobs passed: workspace formatting, compilation, tests, strict Clippy, whitespace validation, credential-pattern scanning, LLVM 23.1.8 backend checks, native object linking, the VM/native proof suite, and exact runtime-failure parity for error category/message, primary source location, and exit status.
 
 Phase 3 has been accepted. The LLVM 23.1.8 feature now compiles and passes backend tests and strict Clippy. A scalar proof program has been emitted as a host-native object, linked with Clang 23.1.8, and executed with the expected result `42`; CI checks the VM/native result match. See [STATUS.md](STATUS.md) for evidence and remaining scope.
 
