@@ -945,6 +945,57 @@ mod tests {
     }
 
     #[test]
+    fn lowers_while_with_nested_break_and_continue() {
+        let condition = TypedExpr {
+            kind: IrExprKind::Local(0),
+            ty: IrType::Bool,
+            span: Span::default(),
+        };
+        let branch_condition = TypedExpr {
+            kind: IrExprKind::Local(1),
+            ty: IrType::Bool,
+            span: Span::default(),
+        };
+        let function = IrFunction {
+            name: "main".to_owned(),
+            parameters: vec![IrType::Bool, IrType::Bool],
+            result: IrType::Int,
+            local_count: 2,
+            body: vec![
+                IrStatement::While {
+                    condition,
+                    body: vec![IrStatement::If {
+                        condition: branch_condition,
+                        then_body: vec![IrStatement::Break { span: Span::default() }],
+                        else_body: vec![IrStatement::Continue { span: Span::default() }],
+                        span: Span::default(),
+                    }],
+                    span: Span::default(),
+                },
+                IrStatement::Return {
+                    value: Some(TypedExpr {
+                        kind: IrExprKind::Int(42),
+                        ty: IrType::Int,
+                        span: Span::default(),
+                    }),
+                    span: Span::default(),
+                },
+            ],
+            span: Span::default(),
+        };
+        let program = Program {
+            functions: BTreeMap::from([("main".to_owned(), function)]),
+            ..Program::default()
+        };
+
+        let ir = emit_ir(&program).expect("while with nested loop control should verify");
+        assert!(ir.contains("while.condition"));
+        assert!(ir.contains("while.body"));
+        assert!(ir.contains("while.exit"));
+        assert!(ir.contains("ret i64 42"));
+    }
+
+    #[test]
     fn guards_integer_division_and_remainder_with_llvm_trap() {
         for op in [IrBinaryOp::Div, IrBinaryOp::IntDiv, IrBinaryOp::Rem] {
             let expression = binary(op, local(0), local(1), IrType::Int);
