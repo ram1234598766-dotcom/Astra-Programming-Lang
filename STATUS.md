@@ -61,7 +61,7 @@ Phase 4 remains in progress. The following LLVM backend changes are merged to `m
 - **PR #20 — source-level while-loop parity:** added a proof combining `while`, nested `continue`, and `break`; LLVM 23 CI executes it in both the VM and a Clang-linked native binary and compares results. Merge commit `c46d66d8796c399579e95edc163ef3078f4433ca`; post-merge CI run `50639419242` passed.
 - **PR #22 — signed minimum bound correction:** corrected the widened lower bound to represent `i64::MIN` in `i128`, added an IR regression for the emitted comparison operand, and added `examples/phase4-native-negative-integer-proof.astra` to verify valid negative arithmetic in both VM and native execution. Merge commit `4f7e60d6b50ce048dd0b3180cb37e1a3f0f18bac`; post-merge CI run `50640054083` passed both workspace validation and LLVM-native validation.
 
-Native integer overflow currently traps through `llvm.trap`; it does not yet return the VM's structured runtime diagnostic. The native backend remains limited to its documented scalar IR subset. No Phase 4 acceptance or release is claimed.
+Native checked-arithmetic failures still trap through `llvm.trap`; failed assertions now use a source-located native diagnostic matching the VM's message, source location, and exit status. Native call-frame reporting and arithmetic diagnostic parity remain open. The backend remains limited to its documented scalar IR subset. No Phase 4 acceptance or release is claimed.
 
 ## Phase 4 inclusive-range and signed-boundary parity — 2026-12-20
 
@@ -69,7 +69,7 @@ Native integer overflow currently traps through `llvm.trap`; it does not yet ret
 - **PR #24 — signed integer boundaries:** added `examples/phase4-native-integer-boundary-proof.astra`. It constructs `i64::MIN`, uses `i64::MAX`, and exercises valid add, subtract, multiply, and negation through scalar function calls in both execution modes.
 - Extended the LLVM 23 workflow to execute both examples in the VM and Clang-linked native binaries and compare exit results. PR validation run `50640714290` passed workspace validation and LLVM-native validation; merge commit `b7ff664152ee405ff33466dd1d855e472bb90951`. Post-merge run `50640853117` passed both workspace validation and LLVM-native validation.
 
-Phase 4 remains in progress. The native backend is still a limited scalar subset; native signed overflow traps instead of returning the VM's structured runtime diagnostic. No Phase 4 acceptance or release is claimed.
+Phase 4 remains in progress. The native backend is still a limited scalar subset; checked-arithmetic failures trap instead of returning the VM's structured runtime diagnostic. Failed assertions have source-located VM/native diagnostic parity. Native call-frame reporting remains unsupported. No Phase 4 acceptance or release is claimed.
 
 ## Phase 4 nested-loop and overflow-trap runtime proofs — 2026-12-20
 
@@ -86,16 +86,24 @@ Phase 4 remains in progress. No phase acceptance or release is claimed.
 - Extended the LLVM 23 CI helper so each failure case runs through the VM (which must return a non-zero error result) and through a Clang-linked native binary (which must terminate non-zero through `llvm.trap`). Together with PR #28, runtime coverage now includes signed add/subtract/multiply/negation overflow, `i64::MIN // -1`, `i64::MIN % -1`, and division/remainder by zero.
 - PR #30 merged as `52a3d033c8c845c5a5467328f28f20f20fe30d07`; pull-request run `50642098350` passed workspace and LLVM-native validation. Post-merge run `50642243805` passed both workspace validation and LLVM-native validation.
 
-The VM/native diagnostic difference remains: VM runtime errors are structured, while native invalid arithmetic terminates through `llvm.trap`. Phase 4 remains in progress; no phase acceptance or release is claimed.
+The remaining VM/native diagnostic difference is checked arithmetic: VM failures are structured, while native invalid arithmetic still terminates through `llvm.trap`. Failed assertions now match the VM's error message, source location, and exit status. Phase 4 remains in progress; no phase acceptance or release is claimed.
 
 ## Phase 4 native assertion failure safety — 2026-12-20
 
 - **PR #31 — complete checked-integer trap examples:** README gallery now lists subtraction overflow, multiplication overflow, division by zero, and remainder by zero proofs in addition to the earlier cases. PR validation run `50642509371` and post-merge `main` run `50642627955` both passed workspace and LLVM-native validation.
 - **PR #32 — assertion failure safety:** replaces a bare LLVM `unreachable` on failed `assert` with an explicit `llvm.trap` call, adds an IR regression, and compares VM/native rejection of `assert false`. Merge commit `be54d47ea5d6645b3d2c60d13b2fcadc4e83a137`; pull-request run `50642731726` passed both jobs. Post-merge run `50642901410` passed both workspace and LLVM-native validation jobs.
-- **Architecture clarification:** D005 approved Inkwell 0.11.0 with LLVM 23.1.8. Native failed assertions and checked arithmetic currently terminate through `llvm.trap`; VM runtime errors remain structured diagnostics. This is a known prototype limitation, not full diagnostic parity.
+- **Architecture clarification:** D005 approved Inkwell 0.11.0 with LLVM 23.1.8. At this historical checkpoint, failed assertions and checked arithmetic terminated through `llvm.trap`; PR #47 subsequently replaced the assertion trap with a source-located C-runtime diagnostic. Checked arithmetic still uses `llvm.trap` pending the next diagnostic-parity slice.
 
 Phase 4 remains in progress. No phase acceptance or release is claimed.
 
+## Phase 4 source-located assertion diagnostics — 2026-12-20
+
+- **PR #47 — source-aware assertion failure reporting:** added `emit_ir_with_source` and `emit_object_with_source`, and wired the native CLI build to pass the original source name and text. A failed native assertion writes the same runtime error message and primary file/line/column as the VM to stderr, then exits with status 1; it does not rely on a process trap or core dump.
+- Added LLVM IR coverage and a CI differential proof that compares VM/native assertion stderr category/message, source location, and exact exit status. The LLVM 23.1.8 validation also runs backend tests, native linking, strict LLVM/CLI/VM Clippy, workspace tests, and existing VM/native proof programs.
+- PR #47 merged to `main` as `23abeebd5c47d0462ef58717ea7d5d248c50a5bf`; both PR validation jobs passed in run `50650413131`. Post-merge `main` validation is tracked in run `50650589649`.
+- **Remaining scope:** native checked-arithmetic failures (overflow and division/remainder by zero) still use `llvm.trap`; native call-frame tracking is not implemented. These remain open under [issue #43](https://github.com/ram1234598766-dotcom/Astra-Programming-Lang/issues/43).
+
+Phase 4 remains in progress. No phase acceptance or release is claimed.
 ## Phase 4 empty and singleton range parity — 2026-12-20
 
 - **PR #34 — range boundary semantics:** added `examples/phase4-native-empty-range-proof.astra` to cover descending exclusive and inclusive ranges, equal-bound exclusive ranges, and equal-bound inclusive ranges. CI compares VM and native execution. Merge commit `d63567a2e66d72bfca254dbd892b92aa902b7d5d`; PR run `50643025269` passed both jobs. Post-merge run `50643167633` passed both workspace and LLVM-native validation jobs.
