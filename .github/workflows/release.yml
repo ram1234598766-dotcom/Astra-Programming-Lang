@@ -65,7 +65,7 @@ jobs:
         id: release-meta
         shell: pwsh
         run: |
-          $tag = "${{ github.ref_name }}"
+          $tag = "${{ inputs.tag || github.ref_name }}"
           switch ($tag) {
             "v0.0.1" { $title = "Phase 3 preview"; $prerelease = "true" }
             "v0.0.2" { $title = "Phase 4 preview"; $prerelease = "true" }
@@ -80,7 +80,6 @@ jobs:
         with:
           name: ${{ steps.release-meta.outputs.title }}
           tag_name: ${{ inputs.tag || github.ref_name }}
-          target_commitish: ${{ github.sha }}
           prerelease: ${{ steps.release-meta.outputs.prerelease }}
           generate_release_notes: true
           fail_on_unmatched_files: true
