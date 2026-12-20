@@ -1,0 +1,4 @@
+fn main() -> Int {
+    let maximum = 9223372036854775807
+    maximum * 2
+}
