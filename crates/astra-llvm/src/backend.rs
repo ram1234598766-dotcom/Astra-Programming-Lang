@@ -641,8 +641,19 @@ fn compile_expression<'ctx>(
                     .map(Into::into)
                     .map_err(builder_error)
             } else {
+                let trap = functions.get("llvm.trap").copied().ok_or_else(|| {
+                    CodegenError::InvalidIr("missing LLVM trap declaration".to_owned())
+                })?;
+                let value = compiled.into_int_value();
+                let wide = builder
+                    .build_int_s_extend(value, context.i128_type(), "neg.wide")
+                    .map_err(builder_error)?;
+                let negated = builder
+                    .build_int_neg(wide, "neg.wide.result")
+                    .map_err(builder_error)?;
+                let negated = guard_integer_overflow(context, builder, negated, trap)?;
                 builder
-                    .build_int_neg(compiled.into_int_value(), "neg")
+                    .build_int_truncate(negated, context.i64_type(), "neg")
                     .map(Into::into)
                     .map_err(builder_error)
             }
@@ -753,10 +764,31 @@ fn compile_expression<'ctx>(
                 })?;
                 guard_signed_division(context, builder, left, right, trap)?;
             }
+            if matches!(op, IrBinaryOp::Add | IrBinaryOp::Sub | IrBinaryOp::Mul) {
+                let trap = functions.get("llvm.trap").copied().ok_or_else(|| {
+                    CodegenError::InvalidIr("missing LLVM trap declaration".to_owned())
+                })?;
+                let wide_type = context.i128_type();
+                let left_wide = builder
+                    .build_int_s_extend(left, wide_type, "integer.left.wide")
+                    .map_err(builder_error)?;
+                let right_wide = builder
+                    .build_int_s_extend(right, wide_type, "integer.right.wide")
+                    .map_err(builder_error)?;
+                let wide_result = match op {
+                    IrBinaryOp::Add => builder.build_int_add(left_wide, right_wide, "add.wide"),
+                    IrBinaryOp::Sub => builder.build_int_sub(left_wide, right_wide, "sub.wide"),
+                    IrBinaryOp::Mul => builder.build_int_mul(left_wide, right_wide, "mul.wide"),
+                    _ => unreachable!("checked arithmetic operators handled above"),
+                }
+                .map_err(builder_error)?;
+                let checked = guard_integer_overflow(context, builder, wide_result, trap)?;
+                let value = builder
+                    .build_int_truncate(checked, context.i64_type(), "integer.checked")
+                    .map_err(builder_error)?;
+                return Ok(value.into());
+            }
             let value = match op {
-                IrBinaryOp::Add => builder.build_int_add(left, right, "add"),
-                IrBinaryOp::Sub => builder.build_int_sub(left, right, "sub"),
-                IrBinaryOp::Mul => builder.build_int_mul(left, right, "mul"),
                 IrBinaryOp::Div | IrBinaryOp::IntDiv => {
                     builder.build_int_signed_div(left, right, "div")
                 }
@@ -767,6 +799,9 @@ fn compile_expression<'ctx>(
                 IrBinaryOp::Le => builder.build_int_compare(IntPredicate::SLE, left, right, "le"),
                 IrBinaryOp::Gt => builder.build_int_compare(IntPredicate::SGT, left, right, "gt"),
                 IrBinaryOp::Ge => builder.build_int_compare(IntPredicate::SGE, left, right, "ge"),
+                IrBinaryOp::Add | IrBinaryOp::Sub | IrBinaryOp::Mul => {
+                    unreachable!("checked arithmetic operators handled above")
+                }
                 IrBinaryOp::And | IrBinaryOp::Or => {
                     unreachable!("short-circuit operators handled above")
                 }
@@ -856,6 +891,40 @@ fn compile_expression<'ctx>(
 }
 
 #[allow(clippy::too_many_lines)]
+fn guard_integer_overflow<'ctx>(
+    context: &'ctx Context,
+    builder: &Builder<'ctx>,
+    wide_result: inkwell::values::IntValue<'ctx>,
+    trap: FunctionValue<'ctx>,
+) -> Result<inkwell::values::IntValue<'ctx>, CodegenError> {
+    let wide_type = context.i128_type();
+    let minimum = wide_type.const_int(i64::MIN as u64, true);
+    let maximum = wide_type.const_int(i64::MAX as u64, false);
+    let below_minimum = builder
+        .build_int_compare(IntPredicate::SLT, wide_result, minimum, "integer.below.min")
+        .map_err(builder_error)?;
+    let above_maximum = builder
+        .build_int_compare(IntPredicate::SGT, wide_result, maximum, "integer.above.max")
+        .map_err(builder_error)?;
+    let overflow = builder
+        .build_or(below_minimum, above_maximum, "integer.overflow")
+        .map_err(builder_error)?;
+    let function = builder
+        .get_insert_block()
+        .and_then(inkwell::basic_block::BasicBlock::get_parent)
+        .ok_or_else(|| CodegenError::InvalidIr("integer arithmetic has no parent function".to_owned()))?;
+    let fail = context.append_basic_block(function, "integer.overflow.fail");
+    let valid = context.append_basic_block(function, "integer.overflow.valid");
+    builder
+        .build_conditional_branch(overflow, fail, valid)
+        .map_err(builder_error)?;
+    builder.position_at_end(fail);
+    builder.build_call(trap, &[], "integer.overflow.trap").map_err(builder_error)?;
+    builder.build_unreachable().map_err(builder_error)?;
+    builder.position_at_end(valid);
+    Ok(wide_result)
+}
+
 fn guard_signed_division<'ctx>(
     context: &'ctx Context,
     builder: &Builder<'ctx>,
@@ -1374,6 +1443,50 @@ mod tests {
         assert!(ir.contains("for.range.is.final"));
         assert!(ir.contains("if.then"));
         assert!(ir.contains("if.else"));
+    }
+
+    #[test]
+    fn guards_integer_add_subtract_multiply_and_negation_overflow() {
+        let local = |slot| TypedExpr {
+            kind: IrExprKind::Local(slot),
+            ty: IrType::Int,
+            span: Span::default(),
+        };
+        let add = binary(IrBinaryOp::Add, local(0), local(1), IrType::Int);
+        let subtract = binary(IrBinaryOp::Sub, local(0), local(1), IrType::Int);
+        let multiply = binary(IrBinaryOp::Mul, add, subtract, IrType::Int);
+        let expression = TypedExpr {
+            kind: IrExprKind::Neg(Box::new(multiply)),
+            ty: IrType::Int,
+            span: Span::default(),
+        };
+        let function = IrFunction {
+            name: "main".to_owned(),
+            parameters: vec![IrType::Int, IrType::Int],
+            result: IrType::Int,
+            local_count: 2,
+            body: vec![IrStatement::Return {
+                value: Some(expression),
+                span: Span::default(),
+            }],
+            span: Span::default(),
+        };
+        let program = Program {
+            functions: BTreeMap::from([("main".to_owned(), function)]),
+            ..Program::default()
+        };
+
+        let ir = emit_ir(&program).expect("checked integer arithmetic should verify");
+        assert!(ir.contains("sext i64"));
+        assert!(ir.contains("add i128"));
+        assert!(ir.contains("sub i128"));
+        assert!(ir.contains("mul i128"));
+        assert!(ir.contains("neg i128"));
+        assert!(ir.contains("icmp slt i128"));
+        assert!(ir.contains("icmp sgt i128"));
+        assert!(ir.contains("integer.overflow"));
+        assert!(ir.contains("llvm.trap"));
+        assert!(ir.contains("unreachable"));
     }
 
     #[test]
