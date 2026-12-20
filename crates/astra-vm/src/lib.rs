@@ -2600,12 +2600,12 @@ fn apply(op: BinaryOp, left: Value, right: Value) -> Result<Value, VmError> {
                         .ok_or_else(|| VmError::new("integer overflow".into()))
                 }
             }
-            BinaryOp::Lt => return Ok(Value::Bool(a < b)),
-            BinaryOp::Le => return Ok(Value::Bool(a <= b)),
-            BinaryOp::Gt => return Ok(Value::Bool(a > b)),
-            BinaryOp::Ge => return Ok(Value::Bool(a >= b)),
+            BinaryOp::Lt => Ok(Value::Bool(a < b)),
+            BinaryOp::Le => Ok(Value::Bool(a <= b)),
+            BinaryOp::Gt => Ok(Value::Bool(a > b)),
+            BinaryOp::Ge => Ok(Value::Bool(a >= b)),
             BinaryOp::Div | BinaryOp::And | BinaryOp::Or | BinaryOp::Eq | BinaryOp::Ne => {
-                return Err(VmError::new("invalid integer operation".into()));
+                Err(VmError::new("invalid integer operation".into()))
             }
         },
         (Value::Float(a), Value::Float(b)) => match op {
