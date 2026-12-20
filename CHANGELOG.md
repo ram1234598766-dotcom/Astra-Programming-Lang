@@ -6,6 +6,11 @@ The project is in pre-release development. Changes remain under **Unreleased** u
 
 ## [Unreleased]
 
+### Phase 4 readiness report verification refresh — 2026-12-20
+
+- Merged readiness report in PR #42; its PR validation and post-merge `main` run `50646315327` passed both workspace and LLVM 23.1.8 native jobs. Report now points to commit `14b8cbcc9466c6379d78312d5b56f38b2877b91b`.
+- Opened issue [#43](https://github.com/ram1234598766-dotcom/Astra-Programming-Lang/issues/43) to track the native runtime diagnostic ABI and observable VM/native failure-parity work. Phase 4 remains unaccepted.
+
 ### Phase 4 readiness report — 2026-12-20
 
 - Added `docs/PHASE4-READINESS-REPORT.md` with the verified LLVM scalar subset, full CI evidence, reproduction commands, known limitations, and explicit owner-review gate. Phase 4 remains unaccepted because native trap failures do not yet provide the VM's structured source-located diagnostics.
