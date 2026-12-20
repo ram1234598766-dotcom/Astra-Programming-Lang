@@ -464,7 +464,7 @@ fn compile_expression<'ctx>(
                 let trap = functions.get("llvm.trap").copied().ok_or_else(|| {
                     CodegenError::InvalidIr("missing LLVM trap declaration".to_owned())
                 })?;
-                return checked_integer_arithmetic(builder, left, right, intrinsic, trap)
+                return checked_integer_arithmetic(context, builder, left, right, intrinsic, trap)
                     .map(Into::into);
             }
             let value = match op {
@@ -570,6 +570,7 @@ fn compile_expression<'ctx>(
 }
 
 fn checked_integer_arithmetic<'ctx>(
+    context: &'ctx Context,
     builder: &Builder<'ctx>,
     left: inkwell::values::IntValue<'ctx>,
     right: inkwell::values::IntValue<'ctx>,
@@ -602,11 +603,8 @@ fn checked_integer_arithmetic<'ctx>(
         .ok_or_else(|| {
             CodegenError::InvalidIr("checked integer operation has no parent function".to_owned())
         })?;
-    let fail = builder
-        .get_insert_block()
-        .map(|_| function.get_context().append_basic_block(function, "integer.overflow"))
-        .ok_or_else(|| CodegenError::InvalidIr("checked integer operation has no block".to_owned()))?;
-    let valid = function.get_context().append_basic_block(function, "integer.valid");
+    let fail = context.append_basic_block(function, "integer.overflow");
+    let valid = context.append_basic_block(function, "integer.valid");
     builder
         .build_conditional_branch(overflow, fail, valid)
         .map_err(builder_error)?;
