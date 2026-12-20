@@ -193,3 +193,29 @@ jobs:
             set -e
             test "$invalid_native_status" -ne 0
           done
+          vm_float_output="$(cargo run -p astra-cli -- run examples/phase4-native-float-proof.astra)"
+          test "$vm_float_output" = "42"
+          cargo run -p astra-cli --features astra-cli/native -- build examples/phase4-native-float-proof.astra /tmp/astra-phase4-float-proof.o
+          clang-23 /tmp/astra-phase4-float-proof.o -o /tmp/astra-phase4-float-proof
+          set +e
+          /tmp/astra-phase4-float-proof
+          float_status=$?
+          set -e
+          test "$float_status" -eq 42
+          test "$vm_float_output" -eq "$float_status"
+          float_invalid_source="/tmp/astra-phase4-float-div-zero.astra"
+          printf 'fn main() -> Int {\n    let value = 1.0 / 0.0\n    if value > 0.0 { 42 } else { 0 }\n}\n' > "$float_invalid_source"
+          set +e
+          cargo run -p astra-cli -- run "$float_invalid_source" >/tmp/astra-float-div-zero-vm.out 2>&1
+          float_vm_error_status=$?
+          set -e
+          test "$float_vm_error_status" -ne 0
+          float_invalid_object="/tmp/astra-phase4-float-div-zero.o"
+          float_invalid_executable="/tmp/astra-phase4-float-div-zero"
+          cargo run -p astra-cli --features astra-cli/native -- build "$float_invalid_source" "$float_invalid_object"
+          clang-23 "$float_invalid_object" -o "$float_invalid_executable"
+          set +e
+          "$float_invalid_executable" >/tmp/astra-float-div-zero-native.out 2>&1
+          float_native_trap_status=$?
+          set -e
+          test "$float_native_trap_status" -ne 0

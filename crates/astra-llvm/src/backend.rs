@@ -3,7 +3,7 @@ use std::path::Path;
 
 use astra_ir::{IrBinaryOp, IrExprKind, IrFunction, IrStatement, IrType, Program, TypedExpr};
 use inkwell::{
-    AddressSpace, IntPredicate, OptimizationLevel,
+    AddressSpace, FloatPredicate, IntPredicate, OptimizationLevel,
     basic_block::BasicBlock,
     builder::Builder,
     context::Context,
@@ -34,8 +34,8 @@ impl std::error::Error for CodegenError {}
 
 /// Lowers the current scalar IR subset to verified LLVM IR text.
 ///
-/// Supported initially: Int, Bool, unit-returning functions, local variables,
-/// direct calls, integer arithmetic/comparisons, boolean operations, and straight-line
+/// Supported initially: Int, Float, Bool, unit-returning functions, local variables,
+/// direct calls, scalar arithmetic/comparisons, boolean operations, and straight-line
 /// let, assignment, assert, and return statements.
 ///
 /// # Errors
@@ -133,6 +133,7 @@ fn llvm_type<'ctx>(
 ) -> Result<BasicTypeEnum<'ctx>, CodegenError> {
     match ty {
         IrType::Int => Ok(context.i64_type().into()),
+        IrType::Float => Ok(context.f64_type().into()),
         IrType::Bool => Ok(context.bool_type().into()),
         IrType::List(element) => {
             let _ = llvm_type(context, element)?;
@@ -1033,6 +1034,12 @@ fn compile_expression<'ctx>(
             .i64_type()
             .const_int(u64::from_ne_bytes(value.to_ne_bytes()), true)
             .into()),
+        IrExprKind::Float(value) => {
+            let parsed = value.replace('_', "").parse::<f64>().map_err(|_| {
+                CodegenError::InvalidIr(format!("invalid floating-point literal '{value}'"))
+            })?;
+            Ok(context.f64_type().const_float(parsed).into())
+        }
         IrExprKind::Bool(value) => Ok(context
             .bool_type()
             .const_int(u64::from(*value), false)
@@ -1075,7 +1082,7 @@ fn compile_expression<'ctx>(
                 .map_err(builder_error)
         }
         IrExprKind::Neg(value) => {
-            let value = compile_expression(
+            let compiled = compile_expression(
                 context,
                 module,
                 builder,
@@ -1083,12 +1090,18 @@ fn compile_expression<'ctx>(
                 slots,
                 functions,
                 loop_targets,
-            )?
-            .into_int_value();
-            builder
-                .build_int_neg(value, "neg")
-                .map(Into::into)
-                .map_err(builder_error)
+            )?;
+            if value.ty == IrType::Float {
+                builder
+                    .build_float_neg(compiled.into_float_value(), "fneg")
+                    .map(Into::into)
+                    .map_err(builder_error)
+            } else {
+                builder
+                    .build_int_neg(compiled.into_int_value(), "neg")
+                    .map(Into::into)
+                    .map_err(builder_error)
+            }
         }
         IrExprKind::Not(value) => {
             let value = compile_expression(
@@ -1107,7 +1120,123 @@ fn compile_expression<'ctx>(
                 .map_err(builder_error)
         }
         IrExprKind::Binary { op, left, right } => {
-            let left = compile_expression(
+            if matches!(op, IrBinaryOp::And | IrBinaryOp::Or) {
+                let left_value = compile_expression(
+                    context,
+                    module,
+                    builder,
+                    left,
+                    slots,
+                    functions,
+                    loop_targets,
+                )?
+                .into_int_value();
+                return compile_short_circuit(
+                    context,
+                    module,
+                    builder,
+                    *op,
+                    left_value,
+                    right,
+                    slots,
+                    functions,
+                    loop_targets,
+                );
+            }
+
+            if left.ty == IrType::Float || right.ty == IrType::Float {
+                if left.ty != IrType::Float || right.ty != IrType::Float {
+                    return Err(CodegenError::InvalidIr(
+                        "mixed integer/float binary operands reached LLVM lowering".to_owned(),
+                    ));
+                }
+                let left_value = compile_expression(
+                    context,
+                    module,
+                    builder,
+                    left,
+                    slots,
+                    functions,
+                    loop_targets,
+                )?
+                .into_float_value();
+                let right_value = compile_expression(
+                    context,
+                    module,
+                    builder,
+                    right,
+                    slots,
+                    functions,
+                    loop_targets,
+                )?
+                .into_float_value();
+                let value = match op {
+                    IrBinaryOp::Add => builder
+                        .build_float_add(left_value, right_value, "fadd")
+                        .map(Into::into)
+                        .map_err(builder_error)?,
+                    IrBinaryOp::Sub => builder
+                        .build_float_sub(left_value, right_value, "fsub")
+                        .map(Into::into)
+                        .map_err(builder_error)?,
+                    IrBinaryOp::Mul => builder
+                        .build_float_mul(left_value, right_value, "fmul")
+                        .map(Into::into)
+                        .map_err(builder_error)?,
+                    IrBinaryOp::Div => {
+                        let divisor_is_zero = builder
+                            .build_float_compare(
+                                FloatPredicate::OEQ,
+                                right_value,
+                                context.f64_type().const_float(0.0),
+                                "fdiv.zero",
+                            )
+                            .map_err(builder_error)?;
+                        emit_trap_if(context, module, builder, divisor_is_zero, "fdiv.zero.guard")?;
+                        builder
+                            .build_float_div(left_value, right_value, "fdiv")
+                            .map(Into::into)
+                            .map_err(builder_error)?
+                    }
+                    IrBinaryOp::Rem => {
+                        return Err(CodegenError::Unsupported(
+                            "floating-point remainder is not supported by the VM".to_owned(),
+                        ));
+                    }
+                    IrBinaryOp::Eq => builder
+                        .build_float_compare(FloatPredicate::OEQ, left_value, right_value, "feq")
+                        .map(Into::into)
+                        .map_err(builder_error)?,
+                    IrBinaryOp::Ne => builder
+                        .build_float_compare(FloatPredicate::UNE, left_value, right_value, "fne")
+                        .map(Into::into)
+                        .map_err(builder_error)?,
+                    IrBinaryOp::Lt => builder
+                        .build_float_compare(FloatPredicate::OLT, left_value, right_value, "flt")
+                        .map(Into::into)
+                        .map_err(builder_error)?,
+                    IrBinaryOp::Le => builder
+                        .build_float_compare(FloatPredicate::OLE, left_value, right_value, "fle")
+                        .map(Into::into)
+                        .map_err(builder_error)?,
+                    IrBinaryOp::Gt => builder
+                        .build_float_compare(FloatPredicate::OGT, left_value, right_value, "fgt")
+                        .map(Into::into)
+                        .map_err(builder_error)?,
+                    IrBinaryOp::Ge => builder
+                        .build_float_compare(FloatPredicate::OGE, left_value, right_value, "fge")
+                        .map(Into::into)
+                        .map_err(builder_error)?,
+                    IrBinaryOp::IntDiv | IrBinaryOp::And | IrBinaryOp::Or => {
+                        return Err(CodegenError::Unsupported(format!(
+                            "operator {op:?} on Float"
+                        )));
+                    }
+                };
+                return Ok(value);
+            }
+
+            let left_value = compile_expression(
                 context,
                 module,
                 builder,
@@ -1117,20 +1246,7 @@ fn compile_expression<'ctx>(
                 loop_targets,
             )?
             .into_int_value();
-            if matches!(op, IrBinaryOp::And | IrBinaryOp::Or) {
-                return compile_short_circuit(
-                    context,
-                    module,
-                    builder,
-                    *op,
-                    left,
-                    right,
-                    slots,
-                    functions,
-                    loop_targets,
-                );
-            }
-            let right = compile_expression(
+            let right_value = compile_expression(
                 context,
                 module,
                 builder,
@@ -1141,19 +1257,31 @@ fn compile_expression<'ctx>(
             )?
             .into_int_value();
             let value = match op {
-                IrBinaryOp::Add => builder.build_int_add(left, right, "add"),
-                IrBinaryOp::Sub => builder.build_int_sub(left, right, "sub"),
-                IrBinaryOp::Mul => builder.build_int_mul(left, right, "mul"),
+                IrBinaryOp::Add => builder.build_int_add(left_value, right_value, "add"),
+                IrBinaryOp::Sub => builder.build_int_sub(left_value, right_value, "sub"),
+                IrBinaryOp::Mul => builder.build_int_mul(left_value, right_value, "mul"),
                 IrBinaryOp::Div | IrBinaryOp::IntDiv => {
-                    builder.build_int_signed_div(left, right, "div")
+                    builder.build_int_signed_div(left_value, right_value, "div")
                 }
-                IrBinaryOp::Rem => builder.build_int_signed_rem(left, right, "rem"),
-                IrBinaryOp::Eq => builder.build_int_compare(IntPredicate::EQ, left, right, "eq"),
-                IrBinaryOp::Ne => builder.build_int_compare(IntPredicate::NE, left, right, "ne"),
-                IrBinaryOp::Lt => builder.build_int_compare(IntPredicate::SLT, left, right, "lt"),
-                IrBinaryOp::Le => builder.build_int_compare(IntPredicate::SLE, left, right, "le"),
-                IrBinaryOp::Gt => builder.build_int_compare(IntPredicate::SGT, left, right, "gt"),
-                IrBinaryOp::Ge => builder.build_int_compare(IntPredicate::SGE, left, right, "ge"),
+                IrBinaryOp::Rem => builder.build_int_signed_rem(left_value, right_value, "rem"),
+                IrBinaryOp::Eq => {
+                    builder.build_int_compare(IntPredicate::EQ, left_value, right_value, "eq")
+                }
+                IrBinaryOp::Ne => {
+                    builder.build_int_compare(IntPredicate::NE, left_value, right_value, "ne")
+                }
+                IrBinaryOp::Lt => {
+                    builder.build_int_compare(IntPredicate::SLT, left_value, right_value, "lt")
+                }
+                IrBinaryOp::Le => {
+                    builder.build_int_compare(IntPredicate::SLE, left_value, right_value, "le")
+                }
+                IrBinaryOp::Gt => {
+                    builder.build_int_compare(IntPredicate::SGT, left_value, right_value, "gt")
+                }
+                IrBinaryOp::Ge => {
+                    builder.build_int_compare(IntPredicate::SGE, left_value, right_value, "ge")
+                }
                 IrBinaryOp::And | IrBinaryOp::Or => {
                     unreachable!("short-circuit operators handled above")
                 }
@@ -1395,6 +1523,32 @@ fn compile_list_literal<'ctx>(
         .map_err(builder_error)?
         .into_struct_value();
     Ok(with_length.into())
+}
+
+fn emit_trap_if<'ctx>(
+    context: &'ctx Context,
+    module: &Module<'ctx>,
+    builder: &Builder<'ctx>,
+    condition: inkwell::values::IntValue<'ctx>,
+    name: &str,
+) -> Result<(), CodegenError> {
+    let function = builder
+        .get_insert_block()
+        .and_then(BasicBlock::get_parent)
+        .ok_or_else(|| CodegenError::InvalidIr("runtime trap has no parent function".to_owned()))?;
+    let trap = module.get_function("llvm.trap").unwrap_or_else(|| {
+        module.add_function("llvm.trap", context.void_type().fn_type(&[], false), None)
+    });
+    let trap_block = context.append_basic_block(function, &format!("{name}.trap"));
+    let continue_block = context.append_basic_block(function, &format!("{name}.continue"));
+    builder
+        .build_conditional_branch(condition, trap_block, continue_block)
+        .map_err(builder_error)?;
+    builder.position_at_end(trap_block);
+    builder.build_call(trap, &[], name).map_err(builder_error)?;
+    builder.build_unreachable().map_err(builder_error)?;
+    builder.position_at_end(continue_block);
+    Ok(())
 }
 
 #[allow(clippy::too_many_arguments, clippy::too_many_lines)]
@@ -1709,12 +1863,135 @@ mod tests {
         }
     }
 
+    fn float(value: &str) -> TypedExpr {
+        TypedExpr {
+            kind: IrExprKind::Float(value.to_owned()),
+            ty: IrType::Float,
+            span: Span::default(),
+        }
+    }
+
+    fn float_local(slot: usize) -> TypedExpr {
+        TypedExpr {
+            kind: IrExprKind::Local(slot),
+            ty: IrType::Float,
+            span: Span::default(),
+        }
+    }
+
     fn boolean(value: bool) -> TypedExpr {
         TypedExpr {
             kind: IrExprKind::Bool(value),
             ty: IrType::Bool,
             span: Span::default(),
         }
+    }
+
+    #[test]
+    #[allow(clippy::too_many_lines)]
+    fn lowers_float_arithmetic_comparisons_and_function_parameters() {
+        let primary = binary(
+            IrBinaryOp::Add,
+            binary(
+                IrBinaryOp::Mul,
+                TypedExpr {
+                    kind: IrExprKind::Neg(Box::new(float_local(0))),
+                    ty: IrType::Float,
+                    span: Span::default(),
+                },
+                float("2.0"),
+                IrType::Float,
+            ),
+            float("39.0"),
+            IrType::Float,
+        );
+        let quotient_delta = binary(
+            IrBinaryOp::Sub,
+            binary(IrBinaryOp::Div, float_local(0), float("1.0"), IrType::Float),
+            float_local(0),
+            IrType::Float,
+        );
+        let scale = IrFunction {
+            name: "scale".to_owned(),
+            parameters: vec![IrType::Float],
+            result: IrType::Float,
+            local_count: 1,
+            body: vec![IrStatement::Return {
+                value: Some(binary(
+                    IrBinaryOp::Add,
+                    primary,
+                    quotient_delta,
+                    IrType::Float,
+                )),
+                span: Span::default(),
+            }],
+            span: Span::default(),
+        };
+        let computed = TypedExpr {
+            kind: IrExprKind::Call {
+                function: "scale".to_owned(),
+                arguments: vec![TypedExpr {
+                    kind: IrExprKind::Neg(Box::new(float("1.5"))),
+                    ty: IrType::Float,
+                    span: Span::default(),
+                }],
+            },
+            ty: IrType::Float,
+            span: Span::default(),
+        };
+        let comparisons = [
+            (IrBinaryOp::Eq, "42.0"),
+            (IrBinaryOp::Gt, "41.0"),
+            (IrBinaryOp::Lt, "43.0"),
+            (IrBinaryOp::Le, "42.0"),
+            (IrBinaryOp::Ge, "42.0"),
+            (IrBinaryOp::Ne, "0.0"),
+        ];
+        let condition = comparisons
+            .into_iter()
+            .map(|(op, value)| binary(op, computed.clone(), float(value), IrType::Bool))
+            .reduce(|left, right| binary(IrBinaryOp::And, left, right, IrType::Bool))
+            .expect("float comparisons should be present");
+        let main = IrFunction {
+            name: "main".to_owned(),
+            parameters: Vec::new(),
+            result: IrType::Int,
+            local_count: 0,
+            body: vec![IrStatement::Return {
+                value: Some(TypedExpr {
+                    kind: IrExprKind::If {
+                        condition: Box::new(condition),
+                        then_statements: Vec::new(),
+                        then_value: Box::new(int(42)),
+                        else_statements: Vec::new(),
+                        else_value: Box::new(int(0)),
+                    },
+                    ty: IrType::Int,
+                    span: Span::default(),
+                }),
+                span: Span::default(),
+            }],
+            span: Span::default(),
+        };
+        let program = Program {
+            functions: BTreeMap::from([("main".to_owned(), main), ("scale".to_owned(), scale)]),
+            ..Program::default()
+        };
+
+        let ir = emit_ir(&program).expect("float arithmetic and function calls should lower");
+        assert!(ir.contains("define double @scale(double"));
+        assert!(ir.contains("fneg"));
+        assert!(ir.contains("fmul"));
+        assert!(ir.contains("fadd"));
+        assert!(ir.contains("fsub"));
+        assert!(ir.contains("fdiv"));
+        assert!(ir.contains("fcmp oeq"));
+        assert!(ir.contains("fcmp ogt"));
+        assert!(ir.contains("fcmp olt"));
+        assert!(ir.contains("fcmp ole"));
+        assert!(ir.contains("fcmp oge"));
+        assert!(ir.contains("fcmp une"));
+        assert!(ir.contains("ret double"));
     }
 
     #[test]
@@ -2160,7 +2437,7 @@ mod tests {
         let function = IrFunction {
             name: "main".to_owned(),
             parameters: Vec::new(),
-            result: IrType::Float,
+            result: IrType::Str,
             local_count: 0,
             body: Vec::new(),
             span: Span::default(),

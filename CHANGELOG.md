@@ -6,6 +6,13 @@ The project is in pre-release development. Changes remain under **Unreleased** u
 
 ## [Unreleased]
 
+### Phase 4 LLVM floating-point native lowering - 2026-12-20 (working branch)
+
+- Added LLVM `double` lowering for `Float` literals, locals, parameters, function results, list element types, unary negation, arithmetic (`+`, `-`, `*`, `/`), and all six comparisons. Numeric separators in literals are normalized before parsing.
+- Floating-point division now checks for a zero divisor and calls `llvm.trap` before executing the division, matching the VM's runtime-error behavior. Float `!=` uses unordered-not-equal semantics so NaN comparisons match the VM. Float remainder remains explicitly unsupported in both the VM and native subset.
+- Added `examples/phase4-native-float-proof.astra` and backend regressions for Float arithmetic, parameters/returns, and comparison predicates. Nine VM/native differential proofs pass; a separate zero-divisor process check confirms both backends fail rather than silently producing a value.
+- LLVM-enabled workspace validation passes 595 tests (ten backend tests), strict Clippy passes for the LLVM backend, CLI, VM, and semantic-analysis crates, and all 24 examples pass CLI check/run. Hosted validation for this working-tree extension is pending; Phase 4 remains open and no release tag has been created.
+
 ### Phase 4 LLVM bounds-checked list indexing - 2026-12-20 (working branch)
 
 - Added native lowering for dynamic indexing of homogeneous `List<T>` values. The generated code checks that the signed index is non-negative and below the stored list length before traversing nodes; invalid indexes call LLVM's `trap` intrinsic and cannot reach a node dereference.

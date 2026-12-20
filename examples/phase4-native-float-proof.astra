@@ -1,0 +1,14 @@
+fn scale(value: Float) -> Float {
+    let primary = -value * 2.0 + 39.0
+    let quotient_delta = value / 1.0 - value
+    primary + quotient_delta
+}
+
+fn main() -> Int {
+    let value = scale(-1.5)
+    if value == 42.0 and value > 41.0 and value < 43.0 and value <= 42.0 and value >= 42.0 and value != 0.0 {
+        42
+    } else {
+        0
+    }
+}
