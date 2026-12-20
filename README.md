@@ -410,7 +410,7 @@ clang-23 target/phase4-proof.o -o target/phase4-proof
 ./target/phase4-proof
 ```
 
-The CLI emits `.ll` when the output path ends in `.ll` (or uses the default) and a host-native object file for `.o` or `.obj`. Final executable linking remains the responsibility of the system linker/Clang. The LLVM backend currently supports scalar `Int`, `Bool`, and `Float`, direct scalar calls, statement-level `if`, `while`, integer-range `for`, nested `break`/`continue`, checked signed add/subtract/multiply/negation, and guarded integer `//`/`%` plus Float-returning `/` with zero-divisor checks.
+The CLI emits `.ll` when the output path ends in `.ll` (or uses the default) and a host-native object file for `.o` or `.obj`. Final executable linking remains the responsibility of the system linker/Clang. The LLVM backend currently supports scalar `Int`, `Bool`, and `Float`, direct scalar calls, statement-level `if`, `while`, integer-range `for`, nested `break`/`continue`, checked signed add/subtract/multiply/negation, and guarded integer `//`/`%` plus Float-returning `/` with zero-divisor checks. Integer-range start and end expressions are each evaluated exactly once, in source order, before iteration.
 
 ### Recommended validation
 
