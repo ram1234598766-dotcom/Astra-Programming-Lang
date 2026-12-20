@@ -112,7 +112,7 @@ jobs:
           vm_output="$(cargo run -p astra-cli -- run examples/phase4-native-proof.astra)"
           test "$vm_output" = "42"
           cargo run -p astra-cli --features astra-cli/native -- build examples/phase4-native-proof.astra /tmp/astra-phase4-proof.o
-          clang-23 /tmp/astra-phase4-proof.o -o /tmp/astra-phase4-proof
+          clang-23 -no-pie /tmp/astra-phase4-proof.o -o /tmp/astra-phase4-proof
           set +e
           /tmp/astra-phase4-proof
           status=$?
@@ -122,7 +122,7 @@ jobs:
           vm_false_output="$(cargo run -p astra-cli -- run examples/phase4-native-false-proof.astra)"
           test "$vm_false_output" = "42"
           cargo run -p astra-cli --features astra-cli/native -- build examples/phase4-native-false-proof.astra /tmp/astra-phase4-false-proof.o
-          clang-23 /tmp/astra-phase4-false-proof.o -o /tmp/astra-phase4-false-proof
+          clang-23 -no-pie /tmp/astra-phase4-false-proof.o -o /tmp/astra-phase4-false-proof
           set +e
           /tmp/astra-phase4-false-proof
           false_status=$?
@@ -132,7 +132,7 @@ jobs:
           vm_short_output="$(cargo run -p astra-cli -- run examples/phase4-native-short-circuit-proof.astra)"
           test "$vm_short_output" = "42"
           cargo run -p astra-cli --features astra-cli/native -- build examples/phase4-native-short-circuit-proof.astra /tmp/astra-phase4-short-circuit-proof.o
-          clang-23 /tmp/astra-phase4-short-circuit-proof.o -o /tmp/astra-phase4-short-circuit-proof
+          clang-23 -no-pie /tmp/astra-phase4-short-circuit-proof.o -o /tmp/astra-phase4-short-circuit-proof
           set +e
           /tmp/astra-phase4-short-circuit-proof
           short_status=$?
@@ -142,7 +142,7 @@ jobs:
           vm_call_output="$(cargo run -p astra-cli -- run examples/phase4-native-call-assignment-proof.astra)"
           test "$vm_call_output" = "42"
           cargo run -p astra-cli --features astra-cli/native -- build examples/phase4-native-call-assignment-proof.astra /tmp/astra-phase4-call-assignment-proof.o
-          clang-23 /tmp/astra-phase4-call-assignment-proof.o -o /tmp/astra-phase4-call-assignment-proof
+          clang-23 -no-pie /tmp/astra-phase4-call-assignment-proof.o -o /tmp/astra-phase4-call-assignment-proof
           set +e
           /tmp/astra-phase4-call-assignment-proof
           call_status=$?
@@ -152,7 +152,7 @@ jobs:
           vm_float_output="$(cargo run -p astra-cli -- run examples/phase4-native-float-proof.astra)"
           test "$vm_float_output" = "42"
           cargo run -p astra-cli --features astra-cli/native -- build examples/phase4-native-float-proof.astra /tmp/astra-phase4-float-proof.o
-          clang-23 /tmp/astra-phase4-float-proof.o -o /tmp/astra-phase4-float-proof
+          clang-23 -no-pie /tmp/astra-phase4-float-proof.o -o /tmp/astra-phase4-float-proof
           set +e
           /tmp/astra-phase4-float-proof
           float_status=$?
@@ -162,7 +162,7 @@ jobs:
           vm_float_ops_output="$(cargo run -p astra-cli -- run examples/phase4-native-float-operators-proof.astra)"
           test "$vm_float_ops_output" = "42"
           cargo run -p astra-cli --features astra-cli/native -- build examples/phase4-native-float-operators-proof.astra /tmp/astra-phase4-float-operators-proof.o
-          clang-23 /tmp/astra-phase4-float-operators-proof.o -o /tmp/astra-phase4-float-operators-proof
+          clang-23 -no-pie /tmp/astra-phase4-float-operators-proof.o -o /tmp/astra-phase4-float-operators-proof
           set +e
           /tmp/astra-phase4-float-operators-proof
           float_ops_status=$?
@@ -172,7 +172,7 @@ jobs:
           vm_float_call_output="$(cargo run -p astra-cli -- run examples/phase4-native-float-call-proof.astra)"
           test "$vm_float_call_output" = "42"
           cargo run -p astra-cli --features astra-cli/native -- build examples/phase4-native-float-call-proof.astra /tmp/astra-phase4-float-call-proof.o
-          clang-23 /tmp/astra-phase4-float-call-proof.o -o /tmp/astra-phase4-float-call-proof
+          clang-23 -no-pie /tmp/astra-phase4-float-call-proof.o -o /tmp/astra-phase4-float-call-proof
           set +e
           /tmp/astra-phase4-float-call-proof
           float_call_status=$?
@@ -182,7 +182,7 @@ jobs:
           vm_float_remainder_output="$(cargo run -p astra-cli -- run examples/phase4-native-float-remainder-proof.astra)"
           test "$vm_float_remainder_output" = "42"
           cargo run -p astra-cli --features astra-cli/native -- build examples/phase4-native-float-remainder-proof.astra /tmp/astra-phase4-float-remainder-proof.o
-          clang-23 /tmp/astra-phase4-float-remainder-proof.o -o /tmp/astra-phase4-float-remainder-proof
+          clang-23 -no-pie /tmp/astra-phase4-float-remainder-proof.o -o /tmp/astra-phase4-float-remainder-proof
           set +e
           /tmp/astra-phase4-float-remainder-proof
           float_remainder_status=$?
@@ -192,7 +192,7 @@ jobs:
           vm_integer_div_rem_output="$(cargo run -p astra-cli -- run examples/phase4-native-integer-div-rem-proof.astra)"
           test "$vm_integer_div_rem_output" = "42"
           cargo run -p astra-cli --features astra-cli/native -- build examples/phase4-native-integer-div-rem-proof.astra /tmp/astra-phase4-integer-div-rem-proof.o
-          clang-23 /tmp/astra-phase4-integer-div-rem-proof.o -o /tmp/astra-phase4-integer-div-rem-proof
+          clang-23 -no-pie /tmp/astra-phase4-integer-div-rem-proof.o -o /tmp/astra-phase4-integer-div-rem-proof
           set +e
           /tmp/astra-phase4-integer-div-rem-proof
           integer_div_rem_status=$?
@@ -202,7 +202,7 @@ jobs:
           vm_range_output="$(cargo run -p astra-cli -- run examples/phase4-native-integer-range-proof.astra)"
           test "$vm_range_output" = "42"
           cargo run -p astra-cli --features astra-cli/native -- build examples/phase4-native-integer-range-proof.astra /tmp/astra-phase4-integer-range-proof.o
-          clang-23 /tmp/astra-phase4-integer-range-proof.o -o /tmp/astra-phase4-integer-range-proof
+          clang-23 -no-pie /tmp/astra-phase4-integer-range-proof.o -o /tmp/astra-phase4-integer-range-proof
           set +e
           /tmp/astra-phase4-integer-range-proof
           integer_range_status=$?
@@ -212,7 +212,7 @@ jobs:
           vm_while_output="$(cargo run -p astra-cli -- run examples/phase4-native-while-break-continue-proof.astra)"
           test "$vm_while_output" = "42"
           cargo run -p astra-cli --features astra-cli/native -- build examples/phase4-native-while-break-continue-proof.astra /tmp/astra-phase4-while-proof.o
-          clang-23 /tmp/astra-phase4-while-proof.o -o /tmp/astra-phase4-while-proof
+          clang-23 -no-pie /tmp/astra-phase4-while-proof.o -o /tmp/astra-phase4-while-proof
           set +e
           /tmp/astra-phase4-while-proof
           while_status=$?
@@ -222,7 +222,7 @@ jobs:
           vm_negative_output="$(cargo run -p astra-cli -- run examples/phase4-native-negative-integer-proof.astra)"
           test "$vm_negative_output" = "42"
           cargo run -p astra-cli --features astra-cli/native -- build examples/phase4-native-negative-integer-proof.astra /tmp/astra-phase4-negative-integer-proof.o
-          clang-23 /tmp/astra-phase4-negative-integer-proof.o -o /tmp/astra-phase4-negative-integer-proof
+          clang-23 -no-pie /tmp/astra-phase4-negative-integer-proof.o -o /tmp/astra-phase4-negative-integer-proof
           set +e
           /tmp/astra-phase4-negative-integer-proof
           negative_status=$?
@@ -232,7 +232,7 @@ jobs:
           vm_inclusive_range_output="$(cargo run -p astra-cli -- run examples/phase4-native-inclusive-range-proof.astra)"
           test "$vm_inclusive_range_output" = "42"
           cargo run -p astra-cli --features astra-cli/native -- build examples/phase4-native-inclusive-range-proof.astra /tmp/astra-phase4-inclusive-range-proof.o
-          clang-23 /tmp/astra-phase4-inclusive-range-proof.o -o /tmp/astra-phase4-inclusive-range-proof
+          clang-23 -no-pie /tmp/astra-phase4-inclusive-range-proof.o -o /tmp/astra-phase4-inclusive-range-proof
           set +e
           /tmp/astra-phase4-inclusive-range-proof
           inclusive_range_status=$?
@@ -242,7 +242,7 @@ jobs:
           vm_integer_boundary_output="$(cargo run -p astra-cli -- run examples/phase4-native-integer-boundary-proof.astra)"
           test "$vm_integer_boundary_output" = "42"
           cargo run -p astra-cli --features astra-cli/native -- build examples/phase4-native-integer-boundary-proof.astra /tmp/astra-phase4-integer-boundary-proof.o
-          clang-23 /tmp/astra-phase4-integer-boundary-proof.o -o /tmp/astra-phase4-integer-boundary-proof
+          clang-23 -no-pie /tmp/astra-phase4-integer-boundary-proof.o -o /tmp/astra-phase4-integer-boundary-proof
           set +e
           /tmp/astra-phase4-integer-boundary-proof
           integer_boundary_status=$?
@@ -252,7 +252,7 @@ jobs:
           vm_empty_range_output="$(cargo run -p astra-cli -- run examples/phase4-native-empty-range-proof.astra)"
           test "$vm_empty_range_output" = "42"
           cargo run -p astra-cli --features astra-cli/native -- build examples/phase4-native-empty-range-proof.astra /tmp/astra-phase4-empty-range-proof.o
-          clang-23 /tmp/astra-phase4-empty-range-proof.o -o /tmp/astra-phase4-empty-range-proof
+          clang-23 -no-pie /tmp/astra-phase4-empty-range-proof.o -o /tmp/astra-phase4-empty-range-proof
           set +e
           /tmp/astra-phase4-empty-range-proof
           empty_range_status=$?
@@ -262,7 +262,7 @@ jobs:
           vm_nested_loop_output="$(cargo run -p astra-cli -- run examples/phase4-native-nested-loop-control-proof.astra)"
           test "$vm_nested_loop_output" = "42"
           cargo run -p astra-cli --features astra-cli/native -- build examples/phase4-native-nested-loop-control-proof.astra /tmp/astra-phase4-nested-loop-proof.o
-          clang-23 /tmp/astra-phase4-nested-loop-proof.o -o /tmp/astra-phase4-nested-loop-proof
+          clang-23 -no-pie /tmp/astra-phase4-nested-loop-proof.o -o /tmp/astra-phase4-nested-loop-proof
           set +e
           /tmp/astra-phase4-nested-loop-proof
           nested_loop_status=$?
@@ -278,7 +278,7 @@ jobs:
             set -e
             test "$vm_status" -ne 0
             cargo run -p astra-cli --features astra-cli/native -- build "$source_file" "/tmp/$binary_name.o"
-            clang-23 "/tmp/$binary_name.o" -o "/tmp/$binary_name"
+            clang-23 -no-pie "/tmp/$binary_name.o" -o "/tmp/$binary_name"
             ulimit -c 0
             set +e
             "/tmp/$binary_name" >"/tmp/$binary_name-native.log" 2>&1
@@ -298,7 +298,7 @@ jobs:
           vm_true_division_output="$(cargo run -p astra-cli -- run examples/phase4-native-true-division-proof.astra)"
           test "$vm_true_division_output" = "42"
           cargo run -p astra-cli --features astra-cli/native -- build examples/phase4-native-true-division-proof.astra /tmp/astra-phase4-true-division-proof.o
-          clang-23 /tmp/astra-phase4-true-division-proof.o -o /tmp/astra-phase4-true-division-proof
+          clang-23 -no-pie /tmp/astra-phase4-true-division-proof.o -o /tmp/astra-phase4-true-division-proof
           set +e
           /tmp/astra-phase4-true-division-proof
           true_division_status=$?
@@ -308,7 +308,7 @@ jobs:
           vm_true_division_call_output="$(cargo run -p astra-cli -- run examples/phase4-native-true-division-call-proof.astra)"
           test "$vm_true_division_call_output" = "42"
           cargo run -p astra-cli --features astra-cli/native -- build examples/phase4-native-true-division-call-proof.astra /tmp/astra-phase4-true-division-call-proof.o
-          clang-23 /tmp/astra-phase4-true-division-call-proof.o -o /tmp/astra-phase4-true-division-call-proof
+          clang-23 -no-pie /tmp/astra-phase4-true-division-call-proof.o -o /tmp/astra-phase4-true-division-call-proof
           set +e
           /tmp/astra-phase4-true-division-call-proof
           true_division_call_status=$?
@@ -318,3 +318,29 @@ jobs:
           check_overflow_trap examples/phase4-native-int-true-div-zero-trap.astra astra-int-true-div-zero
           check_overflow_trap examples/phase4-native-float-div-zero-trap.astra astra-float-div-zero
           check_overflow_trap examples/phase4-native-float-negative-zero-div-trap.astra astra-float-negative-zero-div
+          check_assertion_diagnostic() {
+            source_file="examples/phase4-native-assert-fail-trap.astra"
+            vm_log="/tmp/astra-assert-diagnostic-vm.log"
+            native_log="/tmp/astra-assert-diagnostic-native.log"
+            set +e
+            cargo run -p astra-cli -- run "$source_file" >"$vm_log" 2>&1
+            vm_status=$?
+            set -e
+            test "$vm_status" -eq 1
+            cargo run -p astra-cli --features astra-cli/native -- build "$source_file" /tmp/astra-assert-diagnostic.o
+            clang-23 -no-pie /tmp/astra-assert-diagnostic.o -o /tmp/astra-assert-diagnostic
+            set +e
+            /tmp/astra-assert-diagnostic >"$native_log" 2>&1
+            native_status=$?
+            set -e
+            test "$native_status" -eq 1
+            vm_error="$(grep '^runtime error:' "$vm_log" | head -n 1)"
+            native_error="$(grep '^runtime error:' "$native_log" | head -n 1)"
+            test -n "$vm_error"
+            test "$vm_error" = "$native_error"
+            vm_location="$(grep '^ --> ' "$vm_log" | head -n 1)"
+            native_location="$(grep '^ --> ' "$native_log" | head -n 1)"
+            test -n "$vm_location"
+            test "$vm_location" = "$native_location"
+          }
+          check_assertion_diagnostic
