@@ -860,6 +860,103 @@ mod tests {
     }
 
     #[test]
+    fn lowers_statement_if_with_branch_assignments() {
+        let local = |slot, ty| TypedExpr {
+            kind: IrExprKind::Local(slot),
+            ty,
+            span: Span::default(),
+        };
+        let int = |value| TypedExpr {
+            kind: IrExprKind::Int(value),
+            ty: IrType::Int,
+            span: Span::default(),
+        };
+        let function = IrFunction {
+            name: "main".to_owned(),
+            parameters: vec![IrType::Bool],
+            result: IrType::Int,
+            local_count: 2,
+            body: vec![
+                IrStatement::If {
+                    condition: local(0, IrType::Bool),
+                    then_body: vec![IrStatement::Assign {
+                        slot: 1,
+                        value: int(42),
+                        span: Span::default(),
+                    }],
+                    else_body: vec![IrStatement::Assign {
+                        slot: 1,
+                        value: int(0),
+                        span: Span::default(),
+                    }],
+                    span: Span::default(),
+                },
+                IrStatement::Return {
+                    value: Some(local(1, IrType::Int)),
+                    span: Span::default(),
+                },
+            ],
+            span: Span::default(),
+        };
+        let program = Program {
+            functions: BTreeMap::from([("main".to_owned(), function)]),
+            ..Program::default()
+        };
+
+        let ir = emit_ir(&program).expect("statement if should lower and verify");
+        assert!(ir.contains("if.then"));
+        assert!(ir.contains("if.else"));
+        assert!(ir.contains("if.merge"));
+        assert!(ir.contains("store i64 42"));
+        assert!(ir.contains("store i64 0"));
+        assert!(ir.contains("ret i64"));
+    }
+
+    #[test]
+    fn lowers_statement_if_with_early_returns_in_both_branches() {
+        let local = TypedExpr {
+            kind: IrExprKind::Local(0),
+            ty: IrType::Bool,
+            span: Span::default(),
+        };
+        let int = |value| TypedExpr {
+            kind: IrExprKind::Int(value),
+            ty: IrType::Int,
+            span: Span::default(),
+        };
+        let function = IrFunction {
+            name: "main".to_owned(),
+            parameters: vec![IrType::Bool],
+            result: IrType::Int,
+            local_count: 1,
+            body: vec![IrStatement::If {
+                condition: local,
+                then_body: vec![IrStatement::Return {
+                    value: Some(int(42)),
+                    span: Span::default(),
+                }],
+                else_body: vec![IrStatement::Return {
+                    value: Some(int(0)),
+                    span: Span::default(),
+                }],
+                span: Span::default(),
+            }],
+            span: Span::default(),
+        };
+        let program = Program {
+            functions: BTreeMap::from([("main".to_owned(), function)]),
+            ..Program::default()
+        };
+
+        let ir = emit_ir(&program).expect("terminating statement if should verify");
+        assert!(ir.contains("if.then"));
+        assert!(ir.contains("if.else"));
+        assert!(ir.contains("ret i64 42"));
+        assert!(ir.contains("ret i64 0"));
+        assert!(ir.contains("unreachable"));
+    }
+
+    #[test]
     fn reports_unsupported_types_without_panicking() {
         let function = IrFunction {
             name: "main".to_owned(),
