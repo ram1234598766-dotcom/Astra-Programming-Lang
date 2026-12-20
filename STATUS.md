@@ -744,3 +744,8 @@ No Phase 3 commit or push has been made. Continue local implementation and testi
 ### Phase 4 native Float lowering checkpoint - 2026-12-20
 
 The opt-in LLVM backend now lowers Float literals to IEEE-754 `double`, supports Float local slots and function signatures, unary negation, arithmetic operators (`+`, `-`, `*`, `/`, `%`), and Float comparisons. Equality uses ordered-equal, inequality uses unordered-not-equal, and relational comparisons use ordered predicates. Invalid Float literals and invalid Float operator combinations return structured code-generation errors. Added `examples/phase4-native-float-proof.astra`; the LLVM CI job compares its VM result with a linked native executable. Hosted validation is pending; do not treat this checkpoint as merged or accepted until both CI jobs pass.
+
+
+## Phase 4 Float operator parity extension - 2026-12-20
+
+- Added a separate source proof for Float unary negation and `!=`, `<`, `<=`, and `>=` comparisons. Hosted LLVM CI now runs the example in the VM, emits and links a native object with Clang 23, and requires both execution results to equal 42. This extends coverage without replacing the original arithmetic and `>` proof.
