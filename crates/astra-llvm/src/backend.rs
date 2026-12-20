@@ -1400,7 +1400,7 @@ mod tests {
     use astra_ir::{IrBinaryOp, IrExprKind, IrFunction, IrStatement, IrType, Program, TypedExpr};
     use std::collections::BTreeMap;
 
-    use super::{CodegenError, emit_ir, emit_object};
+    use super::{CodegenError, RuntimeFailureKind, emit_ir, emit_object};
 
     fn local(slot: usize) -> TypedExpr {
         TypedExpr {
