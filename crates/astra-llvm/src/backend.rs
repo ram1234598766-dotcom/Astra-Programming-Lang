@@ -133,7 +133,27 @@ fn emit_object_internal(
         .map_err(|error| CodegenError::Llvm(error.to_string()))
 }
 
-struct RuntimeDiagnostics<'ctx> {
+/// Stable error categories used by the versioned native failure-reporting ABI.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u32)]
+enum RuntimeFailureKind {
+    Assertion = 1,
+    IntegerOverflow = 2,
+    DivisionByZero = 3,
+}
+
+impl RuntimeFailureKind {
+    const fn message(self) -> &'static str {
+        match self {
+            Self::Assertion => "assertion failed",
+            Self::IntegerOverflow => "integer overflow",
+            Self::DivisionByZero => "division by zero",
+        }
+    }
+}
+
+/// Version 1 native failure ABI: source metadata plus the C runtime reporting functions.
+struct RuntimeFailureAbiV1<'ctx> {
     source: SourceFile,
     fprintf: FunctionValue<'ctx>,
     exit: FunctionValue<'ctx>,
@@ -144,9 +164,9 @@ fn emit_runtime_failure<'ctx>(
     context: &'ctx Context,
     builder: &Builder<'ctx>,
     trap: FunctionValue<'ctx>,
-    runtime: Option<&RuntimeDiagnostics<'ctx>>,
+    runtime: Option<&RuntimeFailureAbiV1<'ctx>>,
     span: astra_diagnostics::Span,
-    message: &str,
+    kind: RuntimeFailureKind,
     trap_name: &str,
 ) -> Result<(), CodegenError> {
     if let Some(runtime) = runtime {
@@ -163,7 +183,7 @@ fn emit_runtime_failure<'ctx>(
             .build_global_string_ptr("runtime error: %s\n --> %s:%u:%u\n", "runtime.error.format")
             .map_err(builder_error)?;
         let message = builder
-            .build_global_string_ptr(message, "runtime.error.message")
+            .build_global_string_ptr(kind.message(), "runtime.error.message")
             .map_err(builder_error)?;
         let file = builder
             .build_global_string_ptr(runtime.source.name(), "runtime.error.file")
@@ -227,7 +247,7 @@ fn compile_module<'ctx>(
         );
         let stderr = module.add_global(pointer_type, None, "stderr");
         stderr.set_linkage(inkwell::module::Linkage::External);
-        RuntimeDiagnostics {
+        RuntimeFailureAbiV1 {
             source: SourceFile::new(name, text),
             fprintf,
             exit,
@@ -296,7 +316,7 @@ fn compile_function<'ctx>(
     function_value: FunctionValue<'ctx>,
     function: &IrFunction,
     functions: &BTreeMap<String, FunctionValue<'ctx>>,
-    runtime: Option<&RuntimeDiagnostics<'ctx>>,
+    runtime: Option<&RuntimeFailureAbiV1<'ctx>>,
 ) -> Result<(), CodegenError> {
     let entry = context.append_basic_block(function_value, "entry");
     builder.position_at_end(entry);
@@ -443,7 +463,7 @@ fn compile_statements<'ctx>(
     functions: &BTreeMap<String, FunctionValue<'ctx>>,
     function_name: &str,
     loop_targets: &mut Vec<(BasicBlock<'ctx>, BasicBlock<'ctx>)>,
-    runtime: Option<&RuntimeDiagnostics<'ctx>>,
+    runtime: Option<&RuntimeFailureAbiV1<'ctx>>,
 ) -> Result<(), CodegenError> {
     for statement in statements {
         if builder
@@ -491,7 +511,7 @@ fn compile_statements<'ctx>(
                     trap,
                     runtime,
                     *span,
-                    "assertion failed",
+                    RuntimeFailureKind::Assertion,
                     "assert.trap",
                 )?;
                 builder.position_at_end(pass);
@@ -771,7 +791,7 @@ fn compile_expression<'ctx>(
     expression: &TypedExpr,
     slots: &[Option<PointerValue<'ctx>>],
     functions: &BTreeMap<String, FunctionValue<'ctx>>,
-    runtime: Option<&RuntimeDiagnostics<'ctx>>,
+    runtime: Option<&RuntimeFailureAbiV1<'ctx>>,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     match &expression.kind {
         IrExprKind::Int(value) => Ok(context
@@ -1124,7 +1144,7 @@ fn guard_integer_overflow<'ctx>(
     builder: &Builder<'ctx>,
     wide_result: inkwell::values::IntValue<'ctx>,
     trap: FunctionValue<'ctx>,
-    runtime: Option<&RuntimeDiagnostics<'ctx>>,
+    runtime: Option<&RuntimeFailureAbiV1<'ctx>>,
     span: astra_diagnostics::Span,
 ) -> Result<inkwell::values::IntValue<'ctx>, CodegenError> {
     let wide_type = context.i128_type();
@@ -1158,7 +1178,7 @@ fn guard_integer_overflow<'ctx>(
         trap,
         runtime,
         span,
-        "integer overflow",
+        RuntimeFailureKind::IntegerOverflow,
         "integer.overflow.trap",
     )?;
     builder.position_at_end(valid);
@@ -1170,7 +1190,7 @@ fn guard_integer_division_by_zero<'ctx>(
     builder: &Builder<'ctx>,
     divisor: inkwell::values::IntValue<'ctx>,
     trap: FunctionValue<'ctx>,
-    runtime: Option<&RuntimeDiagnostics<'ctx>>,
+    runtime: Option<&RuntimeFailureAbiV1<'ctx>>,
     span: astra_diagnostics::Span,
 ) -> Result<(), CodegenError> {
     let zero = context.i64_type().const_zero();
@@ -1199,7 +1219,7 @@ fn guard_float_division_by_zero<'ctx>(
     builder: &Builder<'ctx>,
     divisor: inkwell::values::FloatValue<'ctx>,
     trap: FunctionValue<'ctx>,
-    runtime: Option<&RuntimeDiagnostics<'ctx>>,
+    runtime: Option<&RuntimeFailureAbiV1<'ctx>>,
     span: astra_diagnostics::Span,
 ) -> Result<(), CodegenError> {
     let zero = context.f64_type().const_float(0.0);
@@ -1229,7 +1249,7 @@ fn guard_signed_division<'ctx>(
     dividend: inkwell::values::IntValue<'ctx>,
     divisor: inkwell::values::IntValue<'ctx>,
     trap: FunctionValue<'ctx>,
-    runtime: Option<&RuntimeDiagnostics<'ctx>>,
+    runtime: Option<&RuntimeFailureAbiV1<'ctx>>,
     span: astra_diagnostics::Span,
 ) -> Result<(), CodegenError> {
     let zero = context.i64_type().const_zero();
@@ -1269,7 +1289,7 @@ fn guard_signed_division<'ctx>(
         trap,
         runtime,
         span,
-        "division by zero",
+        RuntimeFailureKind::DivisionByZero,
         "division.zero.trap",
     )?;
     builder.position_at_end(overflow_check);
@@ -1283,7 +1303,7 @@ fn guard_signed_division<'ctx>(
         trap,
         runtime,
         span,
-        "integer overflow",
+        RuntimeFailureKind::IntegerOverflow,
         "division.overflow.trap",
     )?;
     builder.position_at_end(valid);
@@ -1298,7 +1318,7 @@ fn compile_short_circuit<'ctx>(
     right: &TypedExpr,
     slots: &[Option<PointerValue<'ctx>>],
     functions: &BTreeMap<String, FunctionValue<'ctx>>,
-    runtime: Option<&RuntimeDiagnostics<'ctx>>,
+    runtime: Option<&RuntimeFailureAbiV1<'ctx>>,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     let left_end = builder.get_insert_block().ok_or_else(|| {
         CodegenError::InvalidIr("logical expression has no insertion block".to_owned())
