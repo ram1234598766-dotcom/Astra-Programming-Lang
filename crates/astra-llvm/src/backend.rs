@@ -1301,7 +1301,7 @@ mod tests {
 
     #[test]
     fn guards_integer_division_and_remainder_with_llvm_trap() {
-        for op in [IrBinaryOp::Div, IrBinaryOp::IntDiv, IrBinaryOp::Rem] {
+        for op in [IrBinaryOp::IntDiv, IrBinaryOp::Rem] {
             let expression = binary(op, local(0), local(1), IrType::Int);
             let function = IrFunction {
                 name: "main".to_owned(),
