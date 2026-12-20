@@ -249,6 +249,16 @@ jobs:
           set -e
           test "$integer_boundary_status" -eq 42
           test "$vm_integer_boundary_output" -eq "$integer_boundary_status"
+          vm_empty_range_output="$(cargo run -p astra-cli -- run examples/phase4-native-empty-range-proof.astra)"
+          test "$vm_empty_range_output" = "42"
+          cargo run -p astra-cli --features astra-cli/native -- build examples/phase4-native-empty-range-proof.astra /tmp/astra-phase4-empty-range-proof.o
+          clang-23 /tmp/astra-phase4-empty-range-proof.o -o /tmp/astra-phase4-empty-range-proof
+          set +e
+          /tmp/astra-phase4-empty-range-proof
+          empty_range_status=$?
+          set -e
+          test "$empty_range_status" -eq 42
+          test "$vm_empty_range_output" -eq "$empty_range_status"
           vm_nested_loop_output="$(cargo run -p astra-cli -- run examples/phase4-native-nested-loop-control-proof.astra)"
           test "$vm_nested_loop_output" = "42"
           cargo run -p astra-cli --features astra-cli/native -- build examples/phase4-native-nested-loop-control-proof.astra /tmp/astra-phase4-nested-loop-proof.o

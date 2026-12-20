@@ -1,0 +1,17 @@
+fn main() -> Int {
+    var total = 0
+    for value in 5..3 {
+        total += value
+    }
+    for value in 5..5 {
+        total += value
+    }
+    for value in 5..=3 {
+        total += value
+    }
+    for value in 5..=5 {
+        total += value
+    }
+    assert total == 5
+    42
+}
