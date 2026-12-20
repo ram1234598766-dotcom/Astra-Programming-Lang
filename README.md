@@ -75,7 +75,7 @@ Astra is an evolving general-purpose language project. Its Rust workspace curren
 - Source-mapped runtime diagnostics and structured expected-error causes.
 - A bounded VM with instruction, stack, depth, collection-element, and estimated allocation-byte budgets.
 
-**Latest hosted verification:** GitHub Actions run `50642243805` on merged `main` passed both jobs: workspace formatting, compilation, tests, strict semantic Clippy, whitespace validation, credential-pattern scanning, LLVM 23 backend tests, source-level VM/native comparisons, nested-loop control flow, and all checked-integer runtime trap proofs. The badge above reflects the current `main` workflow state.
+**Latest hosted verification:** GitHub Actions run `50642627955` on merged `main` passed both jobs: workspace formatting, compilation, tests, strict semantic Clippy, whitespace validation, credential-pattern scanning, LLVM 23 backend tests, source-level VM/native comparisons, nested-loop control flow, and all checked-integer runtime trap proofs. The badge above reflects the current `main` workflow state.
 
 Phase 3 has been accepted. The LLVM 23.1.8 feature now compiles and passes backend tests and strict Clippy. A scalar proof program has been emitted as a host-native object, linked with Clang 23.1.8, and executed with the expected result `42`; CI checks the VM/native result match. See [STATUS.md](STATUS.md) for evidence and remaining scope.
 
