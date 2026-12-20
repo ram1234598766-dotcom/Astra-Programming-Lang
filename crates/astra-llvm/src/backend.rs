@@ -1152,7 +1152,15 @@ fn guard_integer_overflow<'ctx>(
         .build_conditional_branch(overflow, fail, valid)
         .map_err(builder_error)?;
     builder.position_at_end(fail);
-    emit_runtime_failure(context, builder, trap, runtime, span, "integer overflow", "integer.overflow.trap")?;
+    emit_runtime_failure(
+        context,
+        builder,
+        trap,
+        runtime,
+        span,
+        "integer overflow",
+        "integer.overflow.trap",
+    )?;
     builder.position_at_end(valid);
     Ok(wide_result)
 }
@@ -1471,6 +1479,37 @@ mod tests {
         assert!(ir.contains("assert.astra"));
     }
 
+    #[test]
+    fn emits_source_located_integer_overflow_diagnostics_when_source_is_available() {
+        let mut expression = binary(IrBinaryOp::Add, local(0), local(1), IrType::Int);
+        expression.span = Span::new(20, 45);
+        let function = IrFunction {
+            name: "main".to_owned(),
+            parameters: vec![IrType::Int, IrType::Int],
+            result: IrType::Int,
+            local_count: 2,
+            body: vec![IrStatement::Return {
+                value: Some(expression),
+                span: Span::new(20, 45),
+            }],
+            span: Span::default(),
+        };
+        let program = Program {
+            functions: BTreeMap::from([("main".to_owned(), function)]),
+            ..Program::default()
+        };
+
+        let ir = crate::emit_ir_with_source(
+            &program,
+            "overflow.astra",
+            "fn main(a: Int, b: Int) -> Int { a + b }\n",
+        )
+        .expect("source-aware integer overflow should lower");
+        assert!(ir.contains("integer overflow"));
+        assert!(ir.contains("overflow.astra"));
+        assert!(ir.contains("@fprintf"));
+        assert!(ir.contains("@exit"));
+    }
     #[test]
     fn lowers_nested_statement_if_with_early_returns() {
         let condition = |slot| TypedExpr {
