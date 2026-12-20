@@ -284,3 +284,4 @@ jobs:
           check_overflow_trap examples/phase4-native-mul-overflow-trap.astra astra-mul-overflow
           check_overflow_trap examples/phase4-native-div-zero-trap.astra astra-div-zero
           check_overflow_trap examples/phase4-native-rem-zero-trap.astra astra-rem-zero
+          check_overflow_trap examples/phase4-native-assert-fail-trap.astra astra-assert-fail
