@@ -1,0 +1,4 @@
+fn main() -> Int {
+    assert false
+    42
+}
