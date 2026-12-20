@@ -4,6 +4,7 @@ use std::path::Path;
 use astra_ir::{IrBinaryOp, IrExprKind, IrFunction, IrStatement, IrType, Program, TypedExpr};
 use inkwell::{
     IntPredicate, OptimizationLevel,
+    basic_block::BasicBlock,
     builder::Builder,
     context::Context,
     module::Module,
@@ -149,29 +150,7 @@ fn compile_function<'ctx>(
             *slot = Some(ty.clone());
         }
     }
-    for statement in &function.body {
-        match statement {
-            IrStatement::Let { slot, value, .. } | IrStatement::Assign { slot, value, .. } => {
-                let Some(slot_type) = slot_types.get_mut(*slot) else {
-                    return Err(CodegenError::InvalidIr(format!(
-                        "local slot {slot} is outside function '{}'",
-                        function.name
-                    )));
-                };
-                if slot_type
-                    .as_ref()
-                    .is_some_and(|existing| existing != &value.ty)
-                {
-                    return Err(CodegenError::InvalidIr(format!(
-                        "local slot {slot} changes type in '{}'",
-                        function.name
-                    )));
-                }
-                *slot_type = Some(value.ty.clone());
-            }
-            _ => {}
-        }
-    }
+    collect_slot_types(&function.name, &function.body, &mut slot_types)?;
 
     let mut slots: Vec<Option<PointerValue<'ctx>>> = vec![None; function.local_count];
     for (index, ty) in slot_types.iter().enumerate() {
@@ -203,54 +182,16 @@ fn compile_function<'ctx>(
             .map_err(builder_error)?;
     }
 
-    for statement in &function.body {
-        if builder
-            .get_insert_block()
-            .is_some_and(|block| block.get_terminator().is_some())
-        {
-            break;
-        }
-        match statement {
-            IrStatement::Let { slot, value, .. } | IrStatement::Assign { slot, value, .. } => {
-                let result = compile_expression(context, builder, value, &slots, functions)?;
-                let pointer = slots[*slot].ok_or_else(|| {
-                    CodegenError::InvalidIr(format!("local slot {slot} is not allocated"))
-                })?;
-                builder
-                    .build_store(pointer, result)
-                    .map_err(builder_error)?;
-            }
-            IrStatement::Return { value, .. } => {
-                let result = value
-                    .as_ref()
-                    .map(|value| compile_expression(context, builder, value, &slots, functions))
-                    .transpose()?;
-                let return_value = result.as_ref().map(|value| value as &dyn BasicValue);
-                builder.build_return(return_value).map_err(builder_error)?;
-            }
-            IrStatement::Evaluate { value, .. } => {
-                let _ = compile_expression(context, builder, value, &slots, functions)?;
-            }
-            IrStatement::Assert { condition, .. } => {
-                let value = compile_expression(context, builder, condition, &slots, functions)?
-                    .into_int_value();
-                let pass = context.append_basic_block(function_value, "assert.pass");
-                let fail = context.append_basic_block(function_value, "assert.fail");
-                builder
-                    .build_conditional_branch(value, pass, fail)
-                    .map_err(builder_error)?;
-                builder.position_at_end(fail);
-                builder.build_unreachable().map_err(builder_error)?;
-                builder.position_at_end(pass);
-            }
-            other => {
-                return Err(CodegenError::Unsupported(format!(
-                    "statement {other:?} in function '{}'",
-                    function.name
-                )));
-            }
-        }
-    }
+    compile_statements(
+        context,
+        builder,
+        function_value,
+        &function.name,
+        &function.body,
+        &slots,
+        functions,
+        &mut Vec::new(),
+    )?;
 
     if builder
         .get_insert_block()
@@ -263,6 +204,243 @@ fn compile_function<'ctx>(
                 "function '{}' can reach its end without returning",
                 function.name
             )));
+        }
+    }
+    Ok(())
+}
+
+fn collect_slot_types(
+    function_name: &str,
+    statements: &[IrStatement],
+    slot_types: &mut [Option<IrType>],
+) -> Result<(), CodegenError> {
+    for statement in statements {
+        match statement {
+            IrStatement::Let { slot, value, .. } | IrStatement::Assign { slot, value, .. } => {
+                let Some(slot_type) = slot_types.get_mut(*slot) else {
+                    return Err(CodegenError::InvalidIr(format!(
+                        "local slot {slot} is outside function '{function_name}'"
+                    )));
+                };
+                if slot_type
+                    .as_ref()
+                    .is_some_and(|existing| existing != &value.ty)
+                {
+                    return Err(CodegenError::InvalidIr(format!(
+                        "local slot {slot} changes type in '{function_name}'"
+                    )));
+                }
+                *slot_type = Some(value.ty.clone());
+            }
+            IrStatement::If {
+                then_body,
+                else_body,
+                ..
+            } => {
+                collect_slot_types(function_name, then_body, slot_types)?;
+                collect_slot_types(function_name, else_body, slot_types)?;
+            }
+            IrStatement::While { body, .. } | IrStatement::Scope { body, .. } => {
+                collect_slot_types(function_name, body, slot_types)?;
+            }
+            _ => {}
+        }
+    }
+    Ok(())
+}
+
+#[allow(clippy::too_many_arguments, clippy::too_many_lines)]
+fn compile_statements<'ctx>(
+    context: &'ctx Context,
+    builder: &Builder<'ctx>,
+    function_value: FunctionValue<'ctx>,
+    function_name: &str,
+    statements: &[IrStatement],
+    slots: &[Option<PointerValue<'ctx>>],
+    functions: &BTreeMap<String, FunctionValue<'ctx>>,
+    loop_targets: &mut Vec<(BasicBlock<'ctx>, BasicBlock<'ctx>)>,
+) -> Result<(), CodegenError> {
+    for statement in statements {
+        let current_block = builder.get_insert_block().ok_or_else(|| {
+            CodegenError::InvalidIr(format!("function '{function_name}' has no insertion block"))
+        })?;
+        if current_block.get_terminator().is_some() {
+            break;
+        }
+
+        match statement {
+            IrStatement::Let { slot, value, .. } | IrStatement::Assign { slot, value, .. } => {
+                let result = compile_expression(context, builder, value, slots, functions)?;
+                let pointer = slots.get(*slot).and_then(|slot| *slot).ok_or_else(|| {
+                    CodegenError::InvalidIr(format!(
+                        "local slot {slot} is not allocated in '{function_name}'"
+                    ))
+                })?;
+                builder
+                    .build_store(pointer, result)
+                    .map_err(builder_error)?;
+            }
+            IrStatement::Return { value, .. } => {
+                let result = value
+                    .as_ref()
+                    .map(|value| compile_expression(context, builder, value, slots, functions))
+                    .transpose()?;
+                let return_value = result.as_ref().map(|value| value as &dyn BasicValue);
+                builder.build_return(return_value).map_err(builder_error)?;
+            }
+            IrStatement::Evaluate { value, .. } => {
+                let _ = compile_expression(context, builder, value, slots, functions)?;
+            }
+            IrStatement::Assert { condition, .. } => {
+                let value = compile_expression(context, builder, condition, slots, functions)?
+                    .into_int_value();
+                let pass = context.append_basic_block(function_value, "assert.pass");
+                let fail = context.append_basic_block(function_value, "assert.fail");
+                builder
+                    .build_conditional_branch(value, pass, fail)
+                    .map_err(builder_error)?;
+                builder.position_at_end(fail);
+                builder.build_unreachable().map_err(builder_error)?;
+                builder.position_at_end(pass);
+            }
+            IrStatement::If {
+                condition,
+                then_body,
+                else_body,
+                ..
+            } => {
+                let condition = compile_expression(context, builder, condition, slots, functions)?
+                    .into_int_value();
+                let then_block = context.append_basic_block(function_value, "if.then");
+                let else_block = context.append_basic_block(function_value, "if.else");
+                let merge_block = context.append_basic_block(function_value, "if.merge");
+                builder
+                    .build_conditional_branch(condition, then_block, else_block)
+                    .map_err(builder_error)?;
+
+                builder.position_at_end(then_block);
+                compile_statements(
+                    context,
+                    builder,
+                    function_value,
+                    function_name,
+                    then_body,
+                    slots,
+                    functions,
+                    loop_targets,
+                )?;
+                let then_end = builder.get_insert_block().ok_or_else(|| {
+                    CodegenError::InvalidIr("if then branch has no insertion block".to_owned())
+                })?;
+                let then_reaches_merge = then_end.get_terminator().is_none();
+                if then_reaches_merge {
+                    builder
+                        .build_unconditional_branch(merge_block)
+                        .map_err(builder_error)?;
+                }
+
+                builder.position_at_end(else_block);
+                compile_statements(
+                    context,
+                    builder,
+                    function_value,
+                    function_name,
+                    else_body,
+                    slots,
+                    functions,
+                    loop_targets,
+                )?;
+                let else_end = builder.get_insert_block().ok_or_else(|| {
+                    CodegenError::InvalidIr("if else branch has no insertion block".to_owned())
+                })?;
+                let else_reaches_merge = else_end.get_terminator().is_none();
+                if else_reaches_merge {
+                    builder
+                        .build_unconditional_branch(merge_block)
+                        .map_err(builder_error)?;
+                }
+
+                builder.position_at_end(merge_block);
+                if !then_reaches_merge && !else_reaches_merge {
+                    builder.build_unreachable().map_err(builder_error)?;
+                }
+            }
+            IrStatement::While {
+                condition, body, ..
+            } => {
+                let condition_block = context.append_basic_block(function_value, "while.cond");
+                let body_block = context.append_basic_block(function_value, "while.body");
+                let exit_block = context.append_basic_block(function_value, "while.exit");
+                builder
+                    .build_unconditional_branch(condition_block)
+                    .map_err(builder_error)?;
+
+                builder.position_at_end(condition_block);
+                let condition = compile_expression(context, builder, condition, slots, functions)?
+                    .into_int_value();
+                builder
+                    .build_conditional_branch(condition, body_block, exit_block)
+                    .map_err(builder_error)?;
+
+                builder.position_at_end(body_block);
+                loop_targets.push((exit_block, condition_block));
+                let body_result = compile_statements(
+                    context,
+                    builder,
+                    function_value,
+                    function_name,
+                    body,
+                    slots,
+                    functions,
+                    loop_targets,
+                );
+                loop_targets.pop();
+                body_result?;
+                let body_end = builder.get_insert_block().ok_or_else(|| {
+                    CodegenError::InvalidIr("while body has no insertion block".to_owned())
+                })?;
+                if body_end.get_terminator().is_none() {
+                    builder
+                        .build_unconditional_branch(condition_block)
+                        .map_err(builder_error)?;
+                }
+                builder.position_at_end(exit_block);
+            }
+            IrStatement::Break { .. } => {
+                let Some((break_target, _)) = loop_targets.last() else {
+                    return Err(CodegenError::InvalidIr(format!(
+                        "break outside a loop in '{function_name}'"
+                    )));
+                };
+                builder
+                    .build_unconditional_branch(*break_target)
+                    .map_err(builder_error)?;
+            }
+            IrStatement::Continue { .. } => {
+                let Some((_, continue_target)) = loop_targets.last() else {
+                    return Err(CodegenError::InvalidIr(format!(
+                        "continue outside a loop in '{function_name}'"
+                    )));
+                };
+                builder
+                    .build_unconditional_branch(*continue_target)
+                    .map_err(builder_error)?;
+            }
+            IrStatement::Scope { body, .. } => compile_statements(
+                context,
+                builder,
+                function_value,
+                function_name,
+                body,
+                slots,
+                functions,
+                loop_targets,
+            )?,
+            other => {
+                return Err(CodegenError::Unsupported(format!(
+                    "statement {other:?} in function '{function_name}'"
+                )));
+            }
         }
     }
     Ok(())
@@ -502,6 +680,15 @@ mod tests {
             span: Span::default(),
         }
     }
+
+    fn int(value: i64) -> TypedExpr {
+        TypedExpr {
+            kind: IrExprKind::Int(value),
+            ty: IrType::Int,
+            span: Span::default(),
+        }
+    }
+
     #[test]
     fn emits_and_verifies_integer_arithmetic_function() {
         let expression = TypedExpr {
@@ -546,6 +733,120 @@ mod tests {
                 > 0
         );
         std::fs::remove_file(object_path).expect("temporary object file should be removable");
+    }
+
+    #[test]
+    fn lowers_nested_if_while_break_continue_and_scope_statements() {
+        let increment = binary(IrBinaryOp::Add, local(0), int(1), IrType::Int);
+        let condition = binary(IrBinaryOp::Lt, local(0), int(5), IrType::Bool);
+        let skip_two = binary(IrBinaryOp::Eq, local(0), int(2), IrType::Bool);
+        let stop_at_five = binary(IrBinaryOp::Eq, local(0), int(5), IrType::Bool);
+        let function = IrFunction {
+            name: "main".to_owned(),
+            parameters: Vec::new(),
+            result: IrType::Int,
+            local_count: 2,
+            body: vec![
+                IrStatement::Let {
+                    slot: 0,
+                    value: int(0),
+                    span: Span::default(),
+                },
+                IrStatement::Scope {
+                    body: vec![
+                        IrStatement::Let {
+                            slot: 1,
+                            value: int(9),
+                            span: Span::default(),
+                        },
+                        IrStatement::If {
+                            condition: binary(IrBinaryOp::Eq, local(0), int(0), IrType::Bool),
+                            then_body: vec![IrStatement::Assign {
+                                slot: 0,
+                                value: int(0),
+                                span: Span::default(),
+                            }],
+                            else_body: Vec::new(),
+                            span: Span::default(),
+                        },
+                    ],
+                    span: Span::default(),
+                },
+                IrStatement::While {
+                    condition,
+                    body: vec![
+                        IrStatement::Assign {
+                            slot: 0,
+                            value: increment,
+                            span: Span::default(),
+                        },
+                        IrStatement::If {
+                            condition: skip_two,
+                            then_body: vec![IrStatement::Continue {
+                                span: Span::default(),
+                            }],
+                            else_body: Vec::new(),
+                            span: Span::default(),
+                        },
+                        IrStatement::If {
+                            condition: stop_at_five,
+                            then_body: vec![IrStatement::Break {
+                                span: Span::default(),
+                            }],
+                            else_body: Vec::new(),
+                            span: Span::default(),
+                        },
+                        IrStatement::Scope {
+                            body: vec![IrStatement::Evaluate {
+                                value: local(0),
+                                span: Span::default(),
+                            }],
+                            span: Span::default(),
+                        },
+                    ],
+                    span: Span::default(),
+                },
+                IrStatement::Return {
+                    value: Some(local(0)),
+                    span: Span::default(),
+                },
+            ],
+            span: Span::default(),
+        };
+        let program = Program {
+            functions: BTreeMap::from([("main".to_owned(), function)]),
+            ..Program::default()
+        };
+
+        let ir = emit_ir(&program).expect("structured control flow should lower and verify");
+        assert!(ir.contains("slot1 = alloca i64"));
+        assert!(ir.contains("while.cond"));
+        assert!(ir.contains("while.body"));
+        assert!(ir.contains("while.exit"));
+        assert!(ir.contains("if.then"));
+        assert!(ir.contains("if.merge"));
+        assert!(ir.contains("br label"));
+        assert!(ir.contains("ret i64"));
+    }
+
+    #[test]
+    fn rejects_break_outside_loop_in_invalid_ir() {
+        let function = IrFunction {
+            name: "main".to_owned(),
+            parameters: Vec::new(),
+            result: IrType::Unit,
+            local_count: 0,
+            body: vec![IrStatement::Break {
+                span: Span::default(),
+            }],
+            span: Span::default(),
+        };
+        let program = Program {
+            functions: BTreeMap::from([("main".to_owned(), function)]),
+            ..Program::default()
+        };
+
+        assert!(matches!(emit_ir(&program), Err(CodegenError::InvalidIr(_))));
     }
 
     #[test]

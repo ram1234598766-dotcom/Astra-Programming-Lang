@@ -2,7 +2,7 @@ name: Astra workspace validation
 
 on:
   push:
-    branches: [main]
+    branches: [main, "phase4-*"]
     paths:
       - ".github/workflows/phase1-validation.yml"
       - "Cargo.toml"
@@ -124,3 +124,13 @@ jobs:
           set -e
           test "$short_status" -eq 42
           test "$vm_short_output" -eq "$short_status"
+          vm_control_output="$(cargo run -p astra-cli -- run examples/phase4-native-control-flow-proof.astra)"
+          test "$vm_control_output" = "42"
+          cargo run -p astra-cli --features astra-cli/native -- build examples/phase4-native-control-flow-proof.astra /tmp/astra-phase4-control-flow-proof.o
+          clang-23 /tmp/astra-phase4-control-flow-proof.o -o /tmp/astra-phase4-control-flow-proof
+          set +e
+          /tmp/astra-phase4-control-flow-proof
+          control_status=$?
+          set -e
+          test "$control_status" -eq 42
+          test "$vm_control_output" -eq "$control_status"
