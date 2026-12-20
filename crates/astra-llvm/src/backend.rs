@@ -593,8 +593,9 @@ fn compile_statements<'ctx>(
                     .build_unconditional_branch(condition_block)
                     .map_err(builder_error)?;
                 builder.position_at_end(condition_block);
-                let condition = compile_expression(context, builder, condition, slots, functions, runtime)?
-                    .into_int_value();
+                let condition =
+                    compile_expression(context, builder, condition, slots, functions, runtime)?
+                        .into_int_value();
                 builder
                     .build_conditional_branch(condition, body_block, exit_block)
                     .map_err(builder_error)?;
