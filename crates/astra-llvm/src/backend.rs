@@ -820,7 +820,14 @@ fn compile_expression<'ctx>(
                 let negated = builder
                     .build_int_neg(wide, "neg.wide.result")
                     .map_err(builder_error)?;
-                let negated = guard_integer_overflow(context, builder, negated, trap, runtime, expression.span)?;
+                let negated = guard_integer_overflow(
+                    context,
+                    builder,
+                    negated,
+                    trap,
+                    runtime,
+                    expression.span,
+                )?;
                 builder
                     .build_int_truncate(negated, context.i64_type(), "neg")
                     .map(Into::into)
@@ -857,7 +864,14 @@ fn compile_expression<'ctx>(
                     let trap = functions.get("llvm.trap").copied().ok_or_else(|| {
                         CodegenError::InvalidIr("missing LLVM trap declaration".to_owned())
                     })?;
-                    guard_float_division_by_zero(context, builder, right_float, trap, runtime, expression.span)?;
+                    guard_float_division_by_zero(
+                        context,
+                        builder,
+                        right_float,
+                        trap,
+                        runtime,
+                        expression.span,
+                    )?;
                 }
                 let value = match op {
                     IrBinaryOp::Add => builder
@@ -938,7 +952,14 @@ fn compile_expression<'ctx>(
                 let trap = functions.get("llvm.trap").copied().ok_or_else(|| {
                     CodegenError::InvalidIr("missing LLVM trap declaration".to_owned())
                 })?;
-                guard_integer_division_by_zero(context, builder, right, trap, runtime, expression.span)?;
+                guard_integer_division_by_zero(
+                    context,
+                    builder,
+                    right,
+                    trap,
+                    runtime,
+                    expression.span,
+                )?;
                 let left_float = builder
                     .build_signed_int_to_float(left, context.f64_type(), "integer.dividend.float")
                     .map_err(builder_error)?;
@@ -954,7 +975,15 @@ fn compile_expression<'ctx>(
                 let trap = functions.get("llvm.trap").copied().ok_or_else(|| {
                     CodegenError::InvalidIr("missing LLVM trap declaration".to_owned())
                 })?;
-                guard_signed_division(context, builder, left, right, trap, runtime, expression.span)?;
+                guard_signed_division(
+                    context,
+                    builder,
+                    left,
+                    right,
+                    trap,
+                    runtime,
+                    expression.span,
+                )?;
             }
             if matches!(op, IrBinaryOp::Add | IrBinaryOp::Sub | IrBinaryOp::Mul) {
                 let trap = functions.get("llvm.trap").copied().ok_or_else(|| {
@@ -974,7 +1003,14 @@ fn compile_expression<'ctx>(
                     _ => unreachable!("checked arithmetic operators handled above"),
                 }
                 .map_err(builder_error)?;
-                let checked = guard_integer_overflow(context, builder, wide_result, trap, runtime, expression.span)?;
+                let checked = guard_integer_overflow(
+                    context,
+                    builder,
+                    wide_result,
+                    trap,
+                    runtime,
+                    expression.span,
+                )?;
                 let value = builder
                     .build_int_truncate(checked, context.i64_type(), "integer.checked")
                     .map_err(builder_error)?;
