@@ -1307,6 +1307,76 @@ mod tests {
     }
 
     #[test]
+    fn lowers_integer_range_loops_with_nested_break_and_continue() {
+        let int = |value| TypedExpr {
+            kind: IrExprKind::Int(value),
+            ty: IrType::Int,
+            span: Span::default(),
+        };
+        let condition = TypedExpr {
+            kind: IrExprKind::Local(2),
+            ty: IrType::Bool,
+            span: Span::default(),
+        };
+        let loop_body = vec![IrStatement::If {
+            condition,
+            then_body: vec![IrStatement::Break {
+                span: Span::default(),
+            }],
+            else_body: vec![IrStatement::Continue {
+                span: Span::default(),
+            }],
+            span: Span::default(),
+        }];
+        let function = IrFunction {
+            name: "main".to_owned(),
+            parameters: vec![IrType::Bool],
+            result: IrType::Int,
+            local_count: 3,
+            body: vec![
+                IrStatement::ForRange {
+                    binding_slot: 0,
+                    end_slot: 1,
+                    start: int(0),
+                    end: int(7),
+                    inclusive: false,
+                    body: loop_body,
+                    span: Span::default(),
+                },
+                IrStatement::ForRange {
+                    binding_slot: 0,
+                    end_slot: 1,
+                    start: int(1),
+                    end: int(3),
+                    inclusive: true,
+                    body: Vec::new(),
+                    span: Span::default(),
+                },
+                IrStatement::Return {
+                    value: Some(int(42)),
+                    span: Span::default(),
+                },
+            ],
+            span: Span::default(),
+        };
+        let program = Program {
+            functions: BTreeMap::from([("main".to_owned(), function)]),
+            ..Program::default()
+        };
+
+        let ir = emit_ir(&program).expect("integer range loops should lower and verify");
+        assert!(ir.contains("for.range.condition"));
+        assert!(ir.contains("for.range.body"));
+        assert!(ir.contains("for.range.increment"));
+        assert!(ir.contains("for.range.exit"));
+        assert!(ir.contains("icmp slt i64"));
+        assert!(ir.contains("icmp sle i64"));
+        assert!(ir.contains("for.range.is.final"));
+        assert!(ir.contains("if.then"));
+        assert!(ir.contains("if.else"));
+    }
+
+    #[test]
     fn reports_unsupported_types_without_panicking() {
         let function = IrFunction {
             name: "main".to_owned(),
