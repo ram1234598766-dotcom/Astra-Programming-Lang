@@ -2790,7 +2790,7 @@ fn main() {
 }
 ";
         let error = run(source, "main", vec![]).expect_err("deferred functions should fail");
-        assert_eq!(error.0, "integer overflow or division by zero");
+        assert_eq!(error.0, "division by zero");
     }
 
     #[test]
@@ -2853,14 +2853,14 @@ fn main() -> Int {
 }
 ";
         let error = run(source, "main", vec![]).expect_err("division error expected");
-        assert_eq!(error.0, "integer overflow or division by zero");
+        assert_eq!(error.0, "division by zero");
     }
 
     #[test]
     fn runtime_errors_preserve_instruction_spans_and_call_stack() {
         let source = "fn crash() -> Int { 1 // 0 }\nfn main() -> Int { crash() }";
         let error = run(source, "main", vec![]).unwrap_err();
-        assert_eq!(error.0, "integer overflow or division by zero");
+        assert_eq!(error.0, "division by zero");
         let span = error.1.expect("runtime error should carry a source span");
         let failing_expression = source.find("1 // 0").expect("source expression");
         assert_eq!(span.start, failing_expression);
