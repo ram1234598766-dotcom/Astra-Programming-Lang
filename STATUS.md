@@ -118,6 +118,10 @@ Phase 4 remains in progress. No phase acceptance or release is claimed.
 
 - **PR #39 — range expression evaluation:** added an LLVM IR test with direct calls as the range start and end expressions. The regression asserts each bound is evaluated exactly once and that start evaluation precedes end evaluation. PR run `50644950647` passed workspace and LLVM-native validation; merge commit `ed220995fd53da62a92771e8ee2fda576b54255f`; post-merge `main` run `50645094937` passed both workspace and LLVM-native validation jobs.
 
+## Phase 4 readiness report — 2026-12-20
+
+- Added `docs/PHASE4-READINESS-REPORT.md` with supported native features, verified CI run `50645892179`, reproduction commands, and the remaining error-diagnostic parity blocker. Phase 4 remains in progress and awaits owner review; no tag or release has been created.
+
 ## Current verified result
 - [x] Latest hosted main validation run `50645508182` passed workspace formatting/check/tests/strict Clippy/whitespace/credential scan and LLVM 23 native backend tests plus the full VM/native proof suite.
 

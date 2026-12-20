@@ -6,6 +6,10 @@ The project is in pre-release development. Changes remain under **Unreleased** u
 
 ## [Unreleased]
 
+### Phase 4 readiness report — 2026-12-20
+
+- Added `docs/PHASE4-READINESS-REPORT.md` with the verified LLVM scalar subset, full CI evidence, reproduction commands, known limitations, and explicit owner-review gate. Phase 4 remains unaccepted because native trap failures do not yet provide the VM's structured source-located diagnostics.
+
 ### Phase 4 integer range bound evaluation regression — 2026-12-20
 
 - PR #39 adds an LLVM IR regression using function calls as integer-range start and end expressions. It asserts each call is emitted exactly once and the start expression appears before the end expression, protecting the source evaluation-order contract.
