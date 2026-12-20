@@ -96,6 +96,10 @@ The VM/native diagnostic difference remains: VM runtime errors are structured, w
 
 Phase 4 remains in progress. No phase acceptance or release is claimed.
 
+## Phase 4 empty and singleton range parity — 2026-12-20
+
+- **PR #34 — range boundary semantics:** added `examples/phase4-native-empty-range-proof.astra` to cover descending exclusive and inclusive ranges, equal-bound exclusive ranges, and equal-bound inclusive ranges. CI compares VM and native execution. Merge commit `d63567a2e66d72bfca254dbd892b92aa902b7d5d`; PR run `50643025269` passed both jobs. Post-merge run `50643167633` is pending final LLVM-native completion.
+
 ## Current verified result
 
 - [x] Root Cargo workspace with astra-diagnostics, astra-syntax, astra-sema, astra-ir, astra-vm, astra-cli, and optional astra-llvm.
