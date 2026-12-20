@@ -4838,13 +4838,11 @@ fn calculate() -> Float {
     total *= 2.0
     total -= 6.0
     total /= 2.0
+    total %= 5.0
     total
 }
 ";
-        assert_eq!(
-            run(source, "calculate", vec![]).unwrap(),
-            Value::Float(42.0)
-        );
+        assert_eq!(run(source, "calculate", vec![]).unwrap(), Value::Float(2.0));
     }
 
     #[test]

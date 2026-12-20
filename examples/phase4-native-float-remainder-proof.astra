@@ -2,5 +2,7 @@ fn main() -> Int {
     let positive = 7.5 % 2.0
     let negative = -7.5 % 2.0
     let zero_divisor = 7.5 % 0.0
-    if positive == 1.5 and negative == -1.5 and zero_divisor != zero_divisor { 42 } else { 0 }
+    var compound = 17.5
+    compound %= 5.0
+    if positive == 1.5 and negative == -1.5 and zero_divisor != zero_divisor and compound == 2.5 { 42 } else { 0 }
 }
