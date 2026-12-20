@@ -731,7 +731,8 @@ mod tests {
             };
             let ir = emit_ir(&program).expect("checked integer division should verify");
             assert!(ir.contains("icmp eq i64"));
-            assert!(ir.contains("i64 0"));
+            assert!(ir.contains("divisor.is.zero"));
+            assert!(ir.contains("division.overflow"));
             assert!(ir.contains("llvm.trap"));
             assert!(ir.contains("unreachable"));
             assert!(ir.contains("sdiv") || op == IrBinaryOp::Rem);
