@@ -689,6 +689,12 @@ fn compile_expression<'ctx>(
             if left.ty == IrType::Float {
                 let left_float = left_value.into_float_value();
                 let right_float = right_value.into_float_value();
+                if *op == IrBinaryOp::Div {
+                    let trap = functions.get("llvm.trap").copied().ok_or_else(|| {
+                        CodegenError::InvalidIr("missing LLVM trap declaration".to_owned())
+                    })?;
+                    guard_float_division_by_zero(context, builder, right_float, trap)?;
+                }
                 let value = match op {
                     IrBinaryOp::Add => builder
                         .build_float_add(left_float, right_float, "fadd")
@@ -764,7 +770,23 @@ fn compile_expression<'ctx>(
             }
             let left = left_value.into_int_value();
             let right = right_value.into_int_value();
-            if matches!(op, IrBinaryOp::Div | IrBinaryOp::IntDiv | IrBinaryOp::Rem) {
+            if *op == IrBinaryOp::Div {
+                let trap = functions.get("llvm.trap").copied().ok_or_else(|| {
+                    CodegenError::InvalidIr("missing LLVM trap declaration".to_owned())
+                })?;
+                guard_integer_division_by_zero(context, builder, right, trap)?;
+                let left_float = builder
+                    .build_signed_int_to_float(left, context.f64_type(), "integer.dividend.float")
+                    .map_err(builder_error)?;
+                let right_float = builder
+                    .build_signed_int_to_float(right, context.f64_type(), "integer.divisor.float")
+                    .map_err(builder_error)?;
+                return builder
+                    .build_float_div(left_float, right_float, "integer.division")
+                    .map(Into::into)
+                    .map_err(builder_error);
+            }
+            if matches!(op, IrBinaryOp::IntDiv | IrBinaryOp::Rem) {
                 let trap = functions.get("llvm.trap").copied().ok_or_else(|| {
                     CodegenError::InvalidIr("missing LLVM trap declaration".to_owned())
                 })?;
@@ -934,6 +956,66 @@ fn guard_integer_overflow<'ctx>(
     builder.build_unreachable().map_err(builder_error)?;
     builder.position_at_end(valid);
     Ok(wide_result)
+}
+
+fn guard_integer_division_by_zero<'ctx>(
+    context: &'ctx Context,
+    builder: &Builder<'ctx>,
+    divisor: inkwell::values::IntValue<'ctx>,
+    trap: FunctionValue<'ctx>,
+) -> Result<(), CodegenError> {
+    let zero = context.i64_type().const_zero();
+    let is_zero = builder
+        .build_int_compare(IntPredicate::EQ, divisor, zero, "integer.divisor.is.zero")
+        .map_err(builder_error)?;
+    let function = builder
+        .get_insert_block()
+        .and_then(inkwell::basic_block::BasicBlock::get_parent)
+        .ok_or_else(|| {
+            CodegenError::InvalidIr("integer division has no parent function".to_owned())
+        })?;
+    let fail = context.append_basic_block(function, "integer.division.zero");
+    let valid = context.append_basic_block(function, "integer.division.valid");
+    builder
+        .build_conditional_branch(is_zero, fail, valid)
+        .map_err(builder_error)?;
+    builder.position_at_end(fail);
+    builder
+        .build_call(trap, &[], "integer.division.trap")
+        .map_err(builder_error)?;
+    builder.build_unreachable().map_err(builder_error)?;
+    builder.position_at_end(valid);
+    Ok(())
+}
+
+fn guard_float_division_by_zero<'ctx>(
+    context: &'ctx Context,
+    builder: &Builder<'ctx>,
+    divisor: inkwell::values::FloatValue<'ctx>,
+    trap: FunctionValue<'ctx>,
+) -> Result<(), CodegenError> {
+    let zero = context.f64_type().const_float(0.0);
+    let is_zero = builder
+        .build_float_compare(FloatPredicate::OEQ, divisor, zero, "float.divisor.is.zero")
+        .map_err(builder_error)?;
+    let function = builder
+        .get_insert_block()
+        .and_then(inkwell::basic_block::BasicBlock::get_parent)
+        .ok_or_else(|| {
+            CodegenError::InvalidIr("Float division has no parent function".to_owned())
+        })?;
+    let fail = context.append_basic_block(function, "float.division.zero");
+    let valid = context.append_basic_block(function, "float.division.valid");
+    builder
+        .build_conditional_branch(is_zero, fail, valid)
+        .map_err(builder_error)?;
+    builder.position_at_end(fail);
+    builder
+        .build_call(trap, &[], "float.division.trap")
+        .map_err(builder_error)?;
+    builder.build_unreachable().map_err(builder_error)?;
+    builder.position_at_end(valid);
+    Ok(())
 }
 
 fn guard_signed_division<'ctx>(
@@ -1327,6 +1409,70 @@ mod tests {
             assert!(ir.contains("sdiv") || op == IrBinaryOp::Rem);
             assert!(ir.contains("srem") || op != IrBinaryOp::Rem);
         }
+    }
+
+    #[test]
+    fn lowers_integer_true_division_to_float_and_guards_zero() {
+        let dividend = local(0);
+        let divisor = local(1);
+        let expression = binary(IrBinaryOp::Div, dividend, divisor, IrType::Float);
+        let function = IrFunction {
+            name: "main".to_owned(),
+            parameters: vec![IrType::Int, IrType::Int],
+            result: IrType::Float,
+            local_count: 2,
+            body: vec![IrStatement::Return {
+                value: Some(expression),
+                span: Span::default(),
+            }],
+            span: Span::default(),
+        };
+        let program = Program {
+            functions: BTreeMap::from([("main".to_owned(), function)]),
+            ..Program::default()
+        };
+
+        let ir = emit_ir(&program).expect("integer true division should lower to Float");
+        assert!(ir.contains("sitofp i64"));
+        assert!(ir.contains("fdiv double"));
+        assert!(ir.contains("integer.division.zero"));
+        assert!(ir.contains("call void @llvm.trap()"));
+        assert!(!ir.contains("division.overflow"));
+    }
+
+    #[test]
+    fn guards_float_division_by_positive_or_negative_zero() {
+        let dividend = TypedExpr {
+            kind: IrExprKind::Local(0),
+            ty: IrType::Float,
+            span: Span::default(),
+        };
+        let divisor = TypedExpr {
+            kind: IrExprKind::Local(1),
+            ty: IrType::Float,
+            span: Span::default(),
+        };
+        let expression = binary(IrBinaryOp::Div, dividend, divisor, IrType::Float);
+        let function = IrFunction {
+            name: "main".to_owned(),
+            parameters: vec![IrType::Float, IrType::Float],
+            result: IrType::Float,
+            local_count: 2,
+            body: vec![IrStatement::Return {
+                value: Some(expression),
+                span: Span::default(),
+            }],
+            span: Span::default(),
+        };
+        let program = Program {
+            functions: BTreeMap::from([("main".to_owned(), function)]),
+            ..Program::default()
+        };
+
+        let ir = emit_ir(&program).expect("Float division should guard a zero divisor");
+        assert!(ir.contains("fcmp oeq double"));
+        assert!(ir.contains("float.division.zero"));
+        assert!(ir.contains("call void @llvm.trap()"));
     }
 
     #[test]
