@@ -767,3 +767,13 @@ The opt-in LLVM backend now lowers Float literals to IEEE-754 `double`, supports
 
 - Implemented Float % in the VM using Rust's IEEE-754 floating remainder operation, aligning execution with the LLVM backend's frem instruction. Regression coverage checks positive and negative dividend signs and confirms a zero divisor yields NaN.
 - At this checkpoint, Float remainder compound assignment was not yet supported; the later Phase 4 compound-assignment extension adds `%=` with VM/native parity. This historical entry records the narrower binary-remainder milestone.
+
+
+
+### Phase 4 native statement-form if control-flow extension - 2026-12-20
+
+- Added LLVM lowering for statement-form if branches. Both branches compile into explicit basic blocks with a merge block when control can continue; branches that both terminate are represented with an unreachable merge.
+- Local-slot type discovery now traverses nested if branches and lexical Scope statements, allowing branch-local declarations and assignments to receive correctly typed LLVM storage.
+- Added backend regressions for assignments in both branches, local-slot allocation discovered inside branches, and early returns from both branches.
+- Added examples/phase4-native-statement-if-proof.astra. It exercises a function whose branches both return, followed by a statement if that mutates a local. LLVM CI runs the source through the VM and a Clang-linked native executable and compares their exit results.
+- Hosted validation is pending for the PR. Phase 4 remains in progress; no acceptance or release is claimed.
