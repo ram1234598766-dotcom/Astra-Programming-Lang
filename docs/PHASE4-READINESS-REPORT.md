@@ -4,8 +4,8 @@
 
 **Repository:** `ram1234598766-dotcom/Astra-Programming-Lang`  
 **Toolchain:** Rust stable, Inkwell 0.11.0, LLVM 23.1.8 (`llvm23-1`)  
-**Latest verified main commit:** `14b8cbcc9466c6379d78312d5b56f38b2877b91b`  
-**Latest full main validation:** [run 50646315327](https://github.com/ram1234598766-dotcom/Astra-Programming-Lang/actions/runs/50646315327) — both jobs passed.
+**Latest verified main commit:** `1874d9189b44e0423bfa93eac5fec4df1a46c21d`  
+**Latest full main validation:** [run 50646696760](https://github.com/ram1234598766-dotcom/Astra-Programming-Lang/actions/runs/50646696760) — both jobs passed.
 
 ## 1. Verified native subset
 
