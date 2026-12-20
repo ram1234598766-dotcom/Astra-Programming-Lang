@@ -75,7 +75,7 @@ Astra is an evolving general-purpose language project. Its Rust workspace curren
 - Source-mapped runtime diagnostics and structured expected-error causes.
 - A bounded VM with instruction, stack, depth, collection-element, and estimated allocation-byte budgets.
 
-**Latest hosted verification:** GitHub Actions run `50644653884` on merged `main` passed both jobs: workspace formatting, compilation, tests, strict semantic Clippy, whitespace validation, credential-pattern scanning, LLVM 23 backend tests, source-level VM/native comparisons, nested-loop control flow, empty and singleton ranges, checked-integer runtime traps, deterministic failed-assertion traps, and true-division parity including Float-returning calls. The badge above reflects the current `main` workflow state.
+**Latest hosted verification:** GitHub Actions run `50645094937` on merged `main` passed both jobs: workspace formatting, compilation, tests, strict semantic Clippy, whitespace validation, credential-pattern scanning, LLVM 23 backend tests, source-level VM/native comparisons, nested-loop control flow, empty and singleton ranges, single-evaluation range-bound IR regression, checked-integer runtime traps, deterministic failed-assertion traps, and true-division parity including Float-returning calls. The badge above reflects the current `main` workflow state.
 
 Phase 3 has been accepted. The LLVM 23.1.8 feature now compiles and passes backend tests and strict Clippy. A scalar proof program has been emitted as a host-native object, linked with Clang 23.1.8, and executed with the expected result `42`; CI checks the VM/native result match. See [STATUS.md](STATUS.md) for evidence and remaining scope.
 
@@ -410,7 +410,7 @@ clang-23 target/phase4-proof.o -o target/phase4-proof
 ./target/phase4-proof
 ```
 
-The CLI emits `.ll` when the output path ends in `.ll` (or uses the default) and a host-native object file for `.o` or `.obj`. Final executable linking remains the responsibility of the system linker/Clang. The LLVM backend currently supports scalar `Int`, `Bool`, and `Float`, direct scalar calls, statement-level `if`, `while`, integer-range `for`, nested `break`/`continue`, checked signed add/subtract/multiply/negation, and guarded integer `//`/`%` plus Float-returning `/` with zero-divisor checks.
+The CLI emits `.ll` when the output path ends in `.ll` (or uses the default) and a host-native object file for `.o` or `.obj`. Final executable linking remains the responsibility of the system linker/Clang. The LLVM backend currently supports scalar `Int`, `Bool`, and `Float`, direct scalar calls, statement-level `if`, `while`, integer-range `for`, nested `break`/`continue`, checked signed add/subtract/multiply/negation, and guarded integer `//`/`%` plus Float-returning `/` with zero-divisor checks. Integer-range start and end expressions are each evaluated exactly once, in source order, before iteration.
 
 ### Recommended validation
 
