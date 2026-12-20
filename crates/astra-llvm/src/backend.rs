@@ -1249,22 +1249,43 @@ fn guard_signed_division<'ctx>(
     let is_overflow = builder
         .build_and(dividend_is_min, divisor_is_minus_one, "division.overflow")
         .map_err(builder_error)?;
-    let is_invalid = builder
-        .build_or(divisor_is_zero, is_overflow, "division.invalid")
-        .map_err(builder_error)?;
     let function = builder
         .get_insert_block()
         .and_then(inkwell::basic_block::BasicBlock::get_parent)
         .ok_or_else(|| {
             CodegenError::InvalidIr("integer division has no parent function".to_owned())
         })?;
-    let fail = context.append_basic_block(function, "division.invalid");
+    let zero_fail = context.append_basic_block(function, "division.zero.fail");
+    let overflow_check = context.append_basic_block(function, "division.overflow.check");
+    let overflow_fail = context.append_basic_block(function, "division.overflow.fail");
     let valid = context.append_basic_block(function, "division.valid");
     builder
-        .build_conditional_branch(is_invalid, fail, valid)
+        .build_conditional_branch(divisor_is_zero, zero_fail, overflow_check)
         .map_err(builder_error)?;
-    builder.position_at_end(fail);
-    emit_runtime_failure(context, builder, trap, runtime, span, "integer overflow or division by zero", "division.trap")?;
+    builder.position_at_end(zero_fail);
+    emit_runtime_failure(
+        context,
+        builder,
+        trap,
+        runtime,
+        span,
+        "division by zero",
+        "division.zero.trap",
+    )?;
+    builder.position_at_end(overflow_check);
+    builder
+        .build_conditional_branch(is_overflow, overflow_fail, valid)
+        .map_err(builder_error)?;
+    builder.position_at_end(overflow_fail);
+    emit_runtime_failure(
+        context,
+        builder,
+        trap,
+        runtime,
+        span,
+        "integer overflow",
+        "division.overflow.trap",
+    )?;
     builder.position_at_end(valid);
     Ok(())
 }
