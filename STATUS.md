@@ -775,3 +775,9 @@ The opt-in LLVM backend now lowers Float literals to IEEE-754 `double`, supports
 - Native signed `/`, `//`, and `%` lowering checks for a zero divisor and the signed overflow pair `i64::MIN` with `-1` before emitting `sdiv`/`srem`; invalid operands branch to `llvm.trap` and `unreachable`.
 - The backend regression verifies all three integer operations contain the guard structure. This avoids LLVM undefined/poison arithmetic, but the native backend still traps instead of returning the VM's structured checked-arithmetic diagnostic because a shared runtime-error ABI is not implemented.
 - Added `examples/phase4-native-integer-div-rem-proof.astra` and LLVM CI VM/native execution parity coverage for positive and negative integer quotients and remainders. Phase 4 remains in progress; no phase acceptance or release is claimed.
+
+
+### Phase 4 LLVM statement-level conditional control flow checkpoint - 2026-12-20
+
+- Added LLVM lowering for statement-level `if` nodes and nested conditional branches. Branch-local `let` slots are discovered recursively; `Scope` bodies are traversed; terminated branches do not incorrectly branch into merge blocks, and one-sided early returns preserve the live fallthrough path.
+- Added backend regressions for nested two-sided early returns and one-sided early return with a continuing path. Changes are on the review branch and require hosted workspace and LLVM 23 validation before merge. Phase 4 remains in progress; no release is claimed.
