@@ -6,6 +6,11 @@ The project is in pre-release development. Changes remain under **Unreleased** u
 
 ## [Unreleased]
 
+### Phase 4 LLVM Float collection parity - 2026-12-20 (working branch)
+
+- Added `examples/phase4-native-float-list-proof.astra` to exercise a homogeneous `List<Float>` literal, Float list parameter passing, bounds-checked dynamic indexing, `for-each` iteration, and Float compound assignment. The VM and native LLVM executable both return `42`.
+- Extended the hosted LLVM job with this Float-list differential test. Local VM/native validation passes; the all-example sweep and hosted workflow for this follow-up are pending.
+
 ### Phase 4 LLVM floating-point native lowering - 2026-12-20 (working branch)
 
 - Added LLVM `double` lowering for `Float` literals, locals, parameters, function results, list element types, unary negation, arithmetic (`+`, `-`, `*`, `/`), and all six comparisons. Numeric separators in literals are normalized before parsing.

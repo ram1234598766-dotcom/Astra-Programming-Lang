@@ -1,0 +1,13 @@
+fn selected(values: List<Float>) -> Float {
+    values[2]
+}
+
+fn main() -> Int {
+    let values = [1.5, 2.5, 3.0]
+    var total = 0.0
+    for value in values {
+        total += value
+    }
+    let last = selected(values)
+    if total == 7.0 and last == 3.0 { 42 } else { 0 }
+}

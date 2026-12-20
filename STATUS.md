@@ -71,8 +71,13 @@ D005 was approved by the project owner on 2026-12-19: LLVM 23.1.8 with Inkwell 0
 
 - Added LLVM `double` representation for `IrType::Float`, including decimal literals (with numeric separators), unary negation, addition, subtraction, multiplication, division, and ordered comparisons. Floating-point `!=` uses unordered-not-equal so NaN comparison behavior matches the VM; division checks for zero and branches to `llvm.trap` before executing `fdiv`.
 - Float values now work as local values, function parameters, function results, list element types, and values in the existing typed control-flow/phi machinery. Floating-point remainder remains explicitly unsupported because the VM currently rejects it; the native backend reports the same unsupported operation instead of silently diverging.
-- Added `examples/phase4-native-float-proof.astra` and a backend regression covering Float parameters/returns, unary negation, add/subtract/multiply/divide, equality/inequality and ordered comparisons. The VM and native executable both return `42`; all nine VM/native proof programs pass.
-- A separate division-by-zero process check confirms the VM reports its runtime error and the native executable takes the LLVM trap path (signal status 132). The LLVM-enabled workspace suite passes 595 tests (ten backend tests), strict Clippy passes for `astra-llvm`, `astra-cli`, `astra-vm`, and `astra-sema`, and all 24 examples pass CLI check/run. Hosted validation for this Float extension is pending the next branch push.
+- Added `examples/phase4-native-float-proof.astra` and a backend regression covering Float parameters/returns, unary negation, add/subtract/multiply/divide, equality/inequality and ordered comparisons. The VM and native executable both return `42`; all ten VM/native proof programs pass.
+- A separate division-by-zero process check confirms the VM reports its runtime error and the native executable takes the LLVM trap path (signal status 132). The LLVM-enabled workspace suite passes 595 tests (ten backend tests), strict Clippy passes for `astra-llvm`, `astra-cli`, `astra-vm`, and `astra-sema`, and all 25 examples pass CLI check/run. Hosted GitHub Actions run `50615781294` passed both jobs for the Float lowering commit.
+
+## Phase 4 Float collection parity extension - 2026-12-20 (working tree)
+
+- Added `examples/phase4-native-float-list-proof.astra`: a homogeneous `List<Float>` is constructed, passed by value to a function, dynamically indexed with the existing bounds checks, and iterated with a Float accumulator using compound assignment. Both VM and native LLVM/Clang 23.1.8 execution return `42`.
+- Added the Float-list differential proof to the hosted LLVM workflow. All 25 examples pass CLI check/run, and all ten VM/native proof executables match (`42`) on LLVM/Clang 23.1.8. Hosted validation for the Float-list follow-up commit is pending.
 
 ## Current verified result
 
