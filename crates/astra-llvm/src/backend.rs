@@ -653,24 +653,26 @@ mod tests {
 
     #[test]
     fn lowers_float_arithmetic_negation_comparison_and_phi_values() {
-        let float = |value: &str| TypedExpr {
-            kind: IrExprKind::Float(value.to_owned()),
+        let float_local = |slot| TypedExpr {
+            kind: IrExprKind::Local(slot),
             ty: IrType::Float,
             span: Span::default(),
         };
-        let add = binary(IrBinaryOp::Add, float("1.5"), float("2.25"), IrType::Float);
+        // Use function parameters rather than constants: LLVM may constant-fold
+        // literal-only expressions and erase the instructions this test inspects.
+        let add = binary(IrBinaryOp::Add, float_local(0), float_local(1), IrType::Float);
         let negated = TypedExpr {
             kind: IrExprKind::Neg(Box::new(add)),
             ty: IrType::Float,
             span: Span::default(),
         };
-        let divided = binary(IrBinaryOp::Div, float("7.5"), float("2.0"), IrType::Float);
+        let divided = binary(IrBinaryOp::Div, float_local(0), float_local(1), IrType::Float);
         let expression = TypedExpr {
             kind: IrExprKind::If {
                 condition: Box::new(binary(
                     IrBinaryOp::Lt,
-                    float("1.0"),
-                    float("2.0"),
+                    float_local(0),
+                    float_local(1),
                     IrType::Bool,
                 )),
                 then_statements: Vec::new(),
@@ -683,9 +685,9 @@ mod tests {
         };
         let function = IrFunction {
             name: "main".to_owned(),
-            parameters: Vec::new(),
+            parameters: vec![IrType::Float, IrType::Float],
             result: IrType::Float,
-            local_count: 0,
+            local_count: 2,
             body: vec![IrStatement::Return {
                 value: Some(expression),
                 span: Span::default(),
@@ -708,22 +710,17 @@ mod tests {
 
     #[test]
     fn lowers_float_remainder_to_llvm_frem() {
-        let left = TypedExpr {
-            kind: IrExprKind::Float("7.5".to_owned()),
+        let local = |slot| TypedExpr {
+            kind: IrExprKind::Local(slot),
             ty: IrType::Float,
             span: Span::default(),
         };
-        let right = TypedExpr {
-            kind: IrExprKind::Float("2.0".to_owned()),
-            ty: IrType::Float,
-            span: Span::default(),
-        };
-        let expression = binary(IrBinaryOp::Rem, left, right, IrType::Float);
+        let expression = binary(IrBinaryOp::Rem, local(0), local(1), IrType::Float);
         let function = IrFunction {
             name: "main".to_owned(),
-            parameters: Vec::new(),
+            parameters: vec![IrType::Float, IrType::Float],
             result: IrType::Float,
-            local_count: 0,
+            local_count: 2,
             body: vec![IrStatement::Return {
                 value: Some(expression),
                 span: Span::default(),
