@@ -6,6 +6,10 @@ The project is in pre-release development. Changes remain under **Unreleased** u
 
 ## [Unreleased]
 
+### Phase 4 Float remainder compound assignment - 2026-12-20
+
+- Enabled `%=` for mutable Float locals in typed IR lowering. Added VM regression coverage and extended the LLVM 23 VM/native proof to verify compound Float remainder produces the same result in both execution modes.
+
 ### Phase 4 native Float remainder parity - 2026-12-20
 
 - Added a VM/native proof for Float remainder covering positive and negative dividends and zero-divisor NaN behavior. LLVM CI now executes the proof in both the VM and a Clang-linked native binary and compares their exit results.
