@@ -1,0 +1,18 @@
+fn equal(left: Str, right: Str) -> Bool {
+    left == right
+}
+
+fn identity(value: Str) -> Str {
+    value
+}
+
+fn main() -> Int {
+    let greeting = "Hello Astra"
+    let round_trip = identity(greeting)
+    let same = equal(round_trip, "Hello Astra")
+    let different = greeting != "Hello LLVM"
+    let empty_equal = "" == ""
+    let unicode_equal = "Astra 🚀" == "Astra 🚀"
+    let unicode_different = "café" != "cafe"
+    if same and different and empty_equal and unicode_equal and unicode_different { 42 } else { 0 }
+}

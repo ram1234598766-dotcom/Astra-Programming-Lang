@@ -146,6 +146,7 @@ fn llvm_type<'ctx>(
         IrType::Int => Ok(context.i64_type().into()),
         IrType::Float => Ok(context.f64_type().into()),
         IrType::Bool => Ok(context.bool_type().into()),
+        IrType::Str => Ok(context.ptr_type(AddressSpace::default()).into()),
         IrType::List(element) => {
             let _ = llvm_type(context, element)?;
             let node_pointer = context.ptr_type(AddressSpace::default());
@@ -1322,6 +1323,18 @@ fn compile_expression<'ctx>(
             .bool_type()
             .const_int(u64::from(*value), false)
             .into()),
+        IrExprKind::Str(value) => {
+            if value.contains('\0') {
+                return Err(CodegenError::Unsupported(
+                    "Str literals containing NUL bytes are not supported by the native backend"
+                        .to_owned(),
+                ));
+            }
+            builder
+                .build_global_string_ptr(value, "str.literal")
+                .map(|global| global.as_pointer_value().into())
+                .map_err(builder_error)
+        }
         IrExprKind::List(items) => {
             let IrType::List(element_type) = &expression.ty else {
                 return Err(CodegenError::InvalidIr(
@@ -1475,6 +1488,76 @@ fn compile_expression<'ctx>(
                     functions,
                     loop_targets,
                 );
+            }
+
+            if left.ty == IrType::Str || right.ty == IrType::Str {
+                if left.ty != IrType::Str
+                    || right.ty != IrType::Str
+                    || !matches!(op, IrBinaryOp::Eq | IrBinaryOp::Ne)
+                {
+                    return Err(CodegenError::Unsupported(format!("operator {op:?} on Str")));
+                }
+                if functions.contains_key("strcmp") {
+                    return Err(CodegenError::InvalidIr(
+                        "function name 'strcmp' is reserved by the LLVM string comparison helper"
+                            .to_owned(),
+                    ));
+                }
+                let left_value = compile_expression(
+                    context,
+                    module,
+                    builder,
+                    left,
+                    slots,
+                    functions,
+                    loop_targets,
+                )?
+                .into_pointer_value();
+                let right_value = compile_expression(
+                    context,
+                    module,
+                    builder,
+                    right,
+                    slots,
+                    functions,
+                    loop_targets,
+                )?
+                .into_pointer_value();
+                let pointer_type = context.ptr_type(AddressSpace::default());
+                let strcmp_type = context
+                    .i32_type()
+                    .fn_type(&[pointer_type.into(), pointer_type.into()], false);
+                let strcmp = module
+                    .get_function("strcmp")
+                    .unwrap_or_else(|| module.add_function("strcmp", strcmp_type, None));
+                let call = builder
+                    .build_call(
+                        strcmp,
+                        &[left_value.into(), right_value.into()],
+                        "str.compare",
+                    )
+                    .map_err(builder_error)?;
+                let comparison = match call.try_as_basic_value() {
+                    inkwell::values::ValueKind::Basic(value) => value.into_int_value(),
+                    inkwell::values::ValueKind::Instruction(_) => {
+                        return Err(CodegenError::InvalidIr(
+                            "strcmp did not produce a result".to_owned(),
+                        ));
+                    }
+                };
+                return builder
+                    .build_int_compare(
+                        if *op == IrBinaryOp::Eq {
+                            IntPredicate::EQ
+                        } else {
+                            IntPredicate::NE
+                        },
+                        comparison,
+                        context.i32_type().const_zero(),
+                        "str.equal",
+                    )
+                    .map(Into::into)
+                    .map_err(builder_error);
             }
 
             if left.ty == IrType::Float || right.ty == IrType::Float {
@@ -2228,6 +2311,82 @@ mod tests {
         }
     }
 
+    fn string(value: &str) -> TypedExpr {
+        TypedExpr {
+            kind: IrExprKind::Str(value.to_owned()),
+            ty: IrType::Str,
+            span: Span::default(),
+        }
+    }
+
+    #[test]
+    fn lowers_string_literals_and_equality_operators() {
+        let equal = binary(
+            IrBinaryOp::Eq,
+            string("Astra"),
+            string("Astra"),
+            IrType::Bool,
+        );
+        let not_equal = binary(
+            IrBinaryOp::Ne,
+            string("Astra"),
+            string("LLVM"),
+            IrType::Bool,
+        );
+        let condition = binary(IrBinaryOp::And, equal, not_equal, IrType::Bool);
+        let function = IrFunction {
+            name: "main".to_owned(),
+            parameters: Vec::new(),
+            result: IrType::Bool,
+            local_count: 0,
+            body: vec![IrStatement::Return {
+                value: Some(condition),
+                span: Span::default(),
+            }],
+            span: Span::default(),
+        };
+        let program = Program {
+            functions: BTreeMap::from([("main".to_owned(), function)]),
+            ..Program::default()
+        };
+
+        let ir = emit_ir(&program).expect("string comparisons should lower");
+        assert!(ir.contains("@strcmp"));
+        assert!(ir.contains("str.compare"));
+        assert!(ir.contains("str.equal"));
+        assert!(ir.contains("Astra"));
+    }
+
+    #[test]
+    fn rejects_string_literals_containing_nul_bytes() {
+        let condition = binary(
+            IrBinaryOp::Eq,
+            string("Astra\0Lang"),
+            string("Astra"),
+            IrType::Bool,
+        );
+        let function = IrFunction {
+            name: "main".to_owned(),
+            parameters: Vec::new(),
+            result: IrType::Bool,
+            local_count: 0,
+            body: vec![IrStatement::Return {
+                value: Some(condition),
+                span: Span::default(),
+            }],
+            span: Span::default(),
+        };
+        let program = Program {
+            functions: BTreeMap::from([("main".to_owned(), function)]),
+            ..Program::default()
+        };
+
+        assert!(matches!(
+            emit_ir(&program),
+            Err(CodegenError::Unsupported(message)) if message.contains("NUL")
+        ));
+    }
+
     #[test]
     #[allow(clippy::too_many_lines)]
     fn lowers_float_arithmetic_comparisons_and_function_parameters() {
@@ -2960,7 +3119,7 @@ mod tests {
         let function = IrFunction {
             name: "main".to_owned(),
             parameters: Vec::new(),
-            result: IrType::Str,
+            result: IrType::Error,
             local_count: 0,
             body: Vec::new(),
             span: Span::default(),

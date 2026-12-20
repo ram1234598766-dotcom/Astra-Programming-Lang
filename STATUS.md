@@ -92,6 +92,12 @@ D005 was approved by the project owner on 2026-12-19: LLVM 23.1.8 with Inkwell 0
 - Tuple return types containing stack-backed lists are rejected recursively so a tuple cannot accidentally let function-frame list nodes escape their lifetime. A dedicated regression covers this restriction.
 - The LLVM-enabled workspace suite passes 598 tests (thirteen backend tests), strict Clippy passes for the backend/CLI/VM/semantic crates, all 26 examples pass CLI check/run, and all eleven VM/native differential proofs match (`42`) on LLVM/Clang 23.1.8. Hosted tuple CI coverage is pending.
 
+## Phase 4 native Str literal and comparison lowering - 2026-12-20 (working tree)
+
+- Added LLVM pointer lowering for `Str` values and global string literal storage. String equality and inequality call the host C `strcmp` routine and compare its result with zero; this supports parameters, local values, empty strings, and UTF-8/Unicode literals. Embedded NUL bytes are rejected because the current representation is NUL-terminated. String concatenation/interpolation and relational ordering remain outside the native subset; the VM retains its existing string interpolation behavior.
+- Added `examples/phase4-native-string-proof.astra` covering Str parameter passing, Str function return values, equality/inequality, empty strings, and Unicode values. The VM and native LLVM/Clang 23.1.8 executable both return `42`. The proof is included in the hosted LLVM workflow and links with the platform C runtime.
+- Added backend unit tests for literal storage, both comparison operators, and rejection of embedded NUL bytes. The LLVM-enabled workspace suite passes 600 tests (fifteen backend tests), strict Clippy passes for `astra-llvm`, `astra-cli`, `astra-vm`, and `astra-sema`, all 27 examples pass CLI check/run, and all twelve native proof programs match the VM result (`42`). Formatting and `git diff --check` pass. Hosted validation for this working-tree Str extension is pending; Phase 4 remains open.
+
 ## Current verified result
 
 - [x] Root Cargo workspace with astra-diagnostics, astra-syntax, astra-sema, astra-ir, astra-vm, astra-cli, and optional astra-llvm.

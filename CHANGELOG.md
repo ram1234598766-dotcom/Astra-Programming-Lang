@@ -6,6 +6,12 @@ The project is in pre-release development. Changes remain under **Unreleased** u
 
 ## [Unreleased]
 
+### Phase 4 LLVM native Str literal and comparison lowering - 2026-12-20 (working branch)
+
+- Added native `Str` literal storage and LLVM pointer values. Equality and inequality use the host C `strcmp` routine; parameters, locals, empty strings, and UTF-8/Unicode literals are covered. Embedded NUL bytes are explicitly rejected because strings are NUL-terminated in the current native representation. Concatenation/interpolation and relational ordering remain unsupported in native code.
+- Added `examples/phase4-native-string-proof.astra` and backend regressions for string literal lowering, both comparison operators, and rejection of embedded NUL bytes. The proof covers Str parameters and return values; VM and native execution both return `42`.
+- Extended hosted LLVM validation with the string proof. Local LLVM-enabled workspace tests pass (600 total, fifteen backend tests), strict targeted Clippy passes, all 27 examples pass CLI check/run, and all twelve native proof programs match VM results. Hosted validation for this working-tree change is pending.
+
 ### Phase 4 LLVM heterogeneous tuple lowering - 2026-12-20 (working branch)
 
 - Added LLVM struct representation and lowering for heterogeneous tuple literals, tuple function parameters/returns, and compile-time-indexed field access. Nested tuple field types are lowered recursively; dynamic heterogeneous tuple indexing remains explicitly unsupported.
