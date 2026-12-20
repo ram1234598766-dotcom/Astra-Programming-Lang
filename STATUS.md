@@ -107,10 +107,10 @@ D005 was approved by the project owner on 2026-12-19: LLVM 23.1.8 with Inkwell 0
 
 ## Phase 4 Optional construction and pattern extraction - 2026-12-20 (working tree)
 
-- Added an LLVM struct representation for `Optional<T>` with a presence tag and payload. `Some(value)` stores the tag/payload, `none` lowers to the zero/absent value, `OptionalIsSome` reads the tag, and `OptionalPayload` extracts the payload. Optional values now work as local values, function parameters, and function results, including nested match/if lowering.
+- Added an LLVM struct representation for `Optional<T>` with a presence tag and payload. `Some(value)` stores the tag/payload, `none` lowers to the zero/absent value, `OptionalIsSome` reads the tag, and `OptionalPayload` extracts the payload. Optional values now work as local values, function parameters/results, homogeneous list elements, and tuple fields, including nested match/if lowering.
 - Added expression-local slot discovery and `IrExprKind::Let` lowering so match bindings allocate correctly in the native function frame. Added explicit native `Trap` emission for exhaustive-match fallback paths. `OptionalPropagate` remains explicitly unsupported; this checkpoint does not claim optional `?` propagation parity.
-- Added `examples/phase4-native-optionals-proof.astra`, covering `Some`/`none`, Optional function parameters/returns, matching, and both present/absent paths. VM and native LLVM/Clang 23.1.8 execution both return `42`.
-- Added a backend regression for Optional construction, presence checks, and payload extraction. Local validation passes 602 LLVM-enabled workspace tests (seventeen backend tests), strict targeted Clippy, all 29 example CLI check/run commands, all fourteen VM/native proof executables, and the Optional present/absent differential proof. Hosted validation is pending; no release has been created for this extension.
+- Added `examples/phase4-native-optionals-proof.astra`, covering `Some`/`none`, Optional function parameters/returns, matching, list indexing, tuple fields, and both present/absent paths. VM and native LLVM/Clang 23.1.8 execution both return `42`.
+- Added a backend regression for Optional construction, presence checks, and payload extraction. Local validation passes 602 LLVM-enabled workspace tests (seventeen backend tests), strict targeted Clippy, all 29 example CLI check/run commands, all fourteen VM/native proof executables, and the Optional present/absent differential proof. GitHub Actions run `50622747025` passed both `validate` and `llvm-native` jobs for this extension; Optional propagation remains a separate limitation and no release has been created.
 
 ## Current verified result
 

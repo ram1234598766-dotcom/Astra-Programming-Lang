@@ -9,8 +9,18 @@ fn read(value: Int | none) -> Int {
     }
 }
 
+fn read_first(values: List<Int | none>) -> Int {
+    read(values[0])
+}
+
+fn read_pair(values: (Int | none, Int | none)) -> Int {
+    read(values[0])
+}
+
 fn main() -> Int {
     let present = maybe(42, true)
     let absent = maybe(0, false)
-    if read(present) == 42 and read(absent) == 0 { 42 } else { 0 }
+    let values: List<Int | none> = [Some(42), none]
+    let pair: (Int | none, Int | none) = (Some(42), none)
+    if read(present) == 42 and read(absent) == 0 and read_first(values) == 42 and read_pair(pair) == 42 { 42 } else { 0 }
 }
