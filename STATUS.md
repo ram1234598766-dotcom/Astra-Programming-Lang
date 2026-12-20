@@ -84,7 +84,7 @@ Phase 4 remains in progress. No phase acceptance or release is claimed.
 - **PR #30 — subtraction and multiplication overflow:** added `examples/phase4-native-sub-overflow-trap.astra` and `examples/phase4-native-mul-overflow-trap.astra`.
 - **PR #30 — zero-divisor rejection:** added `examples/phase4-native-div-zero-trap.astra` and `examples/phase4-native-rem-zero-trap.astra`.
 - Extended the LLVM 23 CI helper so each failure case runs through the VM (which must return a non-zero error result) and through a Clang-linked native binary (which must terminate non-zero through `llvm.trap`). Together with PR #28, runtime coverage now includes signed add/subtract/multiply/negation overflow, `i64::MIN // -1`, `i64::MIN % -1`, and division/remainder by zero.
-- PR #30 merged as `52a3d033c8c845c5a5467328f28f20f20fe30d07`; pull-request run `50642098350` passed workspace and LLVM-native validation. Post-merge run `50642243805` is pending final completion at this checkpoint.
+- PR #30 merged as `52a3d033c8c845c5a5467328f28f20f20fe30d07`; pull-request run `50642098350` passed workspace and LLVM-native validation. Post-merge run `50642243805` passed both workspace validation and LLVM-native validation.
 
 The VM/native diagnostic difference remains: VM runtime errors are structured, while native invalid arithmetic terminates through `llvm.trap`. Phase 4 remains in progress; no phase acceptance or release is claimed.
 
