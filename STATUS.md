@@ -71,6 +71,14 @@ Native integer overflow currently traps through `llvm.trap`; it does not yet ret
 
 Phase 4 remains in progress. The native backend is still a limited scalar subset; native signed overflow traps instead of returning the VM's structured runtime diagnostic. No Phase 4 acceptance or release is claimed.
 
+## Phase 4 nested-loop and overflow-trap runtime proofs — 2026-12-20
+
+- **PR #27 — nested loop control flow:** added `examples/phase4-native-nested-loop-control-proof.astra`. It combines an inclusive outer range loop with an inner `while`, routes `continue` and `break` to the inner loop, then validates the outer loop result with `assert` and an early-returning scalar helper. Merge commit `515e4829c49ca5f2f3fff8a4dc5477af028f2c41`; pull-request run `50641436087` and post-merge run `50641543988` both passed.
+- **PR #28 — runtime overflow rejection:** added four source proofs for signed addition overflow, unary negation overflow, `i64::MIN // -1`, and `i64::MIN % -1`. CI verifies the VM returns a non-zero error result and the Clang-linked native program terminates non-zero through `llvm.trap`. Merge commit `5f99a8284cb2dced3e17f492e68e12a9f6493778`; pull-request run `50641661875` passed both jobs. Post-merge run `50641801143` passed both workspace validation and LLVM-native validation.
+- **Known semantic difference:** VM overflow returns a structured runtime diagnostic; native overflow terminates via `llvm.trap`. Runtime tests confirm both reject invalid arithmetic but do not claim identical diagnostics or exit codes.
+
+Phase 4 remains in progress. No phase acceptance or release is claimed.
+
 ## Current verified result
 
 - [x] Root Cargo workspace with astra-diagnostics, astra-syntax, astra-sema, astra-ir, astra-vm, astra-cli, and optional astra-llvm.
