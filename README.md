@@ -12,13 +12,13 @@
   <img src="https://img.shields.io/badge/implementation-Rust-orange" alt="Implemented in Rust" />
   <img src="https://img.shields.io/badge/edition-2024-blue" alt="Rust edition 2024" />
   <img src="https://img.shields.io/badge/license-MIT-green" alt="MIT license" />
-  <img src="https://img.shields.io/badge/status-Phase%203%20prototype-yellow" alt="Phase 3 prototype" />
+  <img src="https://img.shields.io/badge/status-Phase%204%20prototype-yellow" alt="Phase 4 prototype" />
 </p>
 
 Astra is an evolving general-purpose language project. Its Rust workspace currently contains a UTF-8-aware lexer and parser, static semantic analysis, typed intermediate representation (IR), bytecode compiler, bounded virtual machine (VM), and a command-line interface (CLI).
 
 > [!IMPORTANT]
-> **Astra is a development-stage language, not a finished production compiler.** Phase 1 and Phase 2 are accepted for their supported scopes. Phase 3 has a working but deliberately limited executable subset and remains under development and owner review. The current VM is a prototype; do not assume every construct accepted by semantic analysis can already execute.
+> **Astra is a development-stage language, not a finished production compiler.** Phases 1–3 are accepted for their documented scopes. Phase 4 is in progress: the opt-in LLVM backend supports a limited scalar subset with native control flow and checked integer arithmetic. The VM and native backend remain prototypes; do not assume every construct accepted by semantic analysis can already execute.
 
 ---
 
@@ -58,14 +58,14 @@ Astra is an evolving general-purpose language project. Its Rust workspace curren
 | **License** | MIT |
 | **Current milestone** | Phase 4: optional LLVM backend and VM/native parity work |
 | **Current executable path** | Source → parser → semantic checker → typed IR → bytecode → VM |
-| **Optional native path** | Typed IR ? `astra-llvm` ? verified LLVM IR text or host-native object file (Int, Bool, and Float scalar subset, including function calls, Float arithmetic, and guarded integer division/remainder) |
+| **Optional native path** | Typed IR → `astra-llvm` → verified LLVM IR or host-native object file (Int/Bool/Float scalar subset, `if`, `while`, integer-range `for`, nested `break`/`continue`, checked signed arithmetic, guarded division/remainder) |
 
 ## Project status
 
 <details open>
 <summary><strong>Current milestone and verified snapshot</strong></summary>
 
-**Phase 4 is in progress. Phase 3 was accepted by the project owner on 2026-12-19.** Native Float lowering now has VM/native proofs for arithmetic, comparisons, unary negation, Float function arguments/returns, and Float remainder (including negative dividends and zero-divisor NaN comparison). Native integer division/remainder guards are covered by backend IR regressions; the source-level VM/native parity proof covers positive and negative integer quotients and remainders. The LLVM backend also lowers nested statement-level `if` control flow, including branches with early returns. The current implementation includes:
+**Phase 4 is in progress. Phase 3 was accepted by the project owner on 2026-12-19.** The LLVM backend now lowers statement-level `if`, `while`, and integer-range `for` loops, including nested `break` and `continue`; signed integer addition, subtraction, multiplication, and negation are checked using widened arithmetic. Division and remainder guard zero divisors and signed overflow. Native Float lowering has VM/native proofs for arithmetic, comparisons, unary negation, Float function arguments/returns, and Float remainder. Source-level parity proofs now cover conditional branches, short-circuiting, range loops, while-loop control flow, and valid negative integer arithmetic. Native overflow still traps rather than returning the VM’s structured runtime diagnostic. The current implementation includes:
 
 - Seven active workspace crates: diagnostics, syntax, semantic analysis, IR, VM, CLI, and the optional LLVM backend.
 - A typed IR and stack-bytecode interpreter for a growing language subset.
@@ -75,7 +75,7 @@ Astra is an evolving general-purpose language project. Its Rust workspace curren
 - Source-mapped runtime diagnostics and structured expected-error causes.
 - A bounded VM with instruction, stack, depth, collection-element, and estimated allocation-byte budgets.
 
-**Latest local verification snapshot:** 587 workspace tests passed; workspace check, strict backend/VM/CLI/semantic Clippy, formatting, and diff checks passed. The LLVM-enabled backend tests, true/false-branch and short-circuit VM/native comparisons, and all 18 example check/run commands also passed against LLVM 23.1.8. The last hosted workflow run reflects the previous published revision; this Phase 4 checkpoint has passed the equivalent local gates and is pending the next hosted run. The badge above always reflects the current `main` workflow state.
+**Latest hosted verification:** GitHub Actions run `50640054083` on merged `main` passed both jobs: workspace formatting, compilation, tests, strict semantic Clippy, whitespace validation, credential-pattern scanning, LLVM 23 backend tests, and source-level VM/native comparisons for the current proof suite. The badge above reflects the current `main` workflow state.
 
 Phase 3 has been accepted. The LLVM 23.1.8 feature now compiles and passes backend tests and strict Clippy. A scalar proof program has been emitted as a host-native object, linked with Clang 23.1.8, and executed with the expected result `42`; CI checks the VM/native result match. See [STATUS.md](STATUS.md) for evidence and remaining scope.
 
@@ -289,7 +289,9 @@ flowchart TD
     F --> G["Bytecode compiler"]
     G --> H["Bounded Astra VM"]
     H --> I["astra run / test / repl"]
-    E -. "future backend" .-> J["Native / WebAssembly code generation"]
+    F -. "optional LLVM 23 scalar backend" .-> J["Verified LLVM IR / host-native object"]
+    J -. "external link step" .-> K["Clang 23 executable"]
+    E -. "future backend" .-> L["WebAssembly code generation"]
 ```
 
 ### Design principles
@@ -312,9 +314,9 @@ flowchart TD
 | `crates/astra-ir` | Typed IR and lowering | Phase 3 subset |
 | `crates/astra-vm` | Bytecode and interpreter | Phase 3 subset |
 | `crates/astra-cli` | CLI orchestration and REPL | Initial commands implemented |
-| `crates/astra-llvm` | Optional Inkwell-based LLVM IR backend | Initial scalar subset; feature-gated |
+| `crates/astra-llvm` | Optional Inkwell-based LLVM IR/native-object backend | Limited Int/Bool/Float scalar subset with loops and checked arithmetic; feature-gated |
 
-The architecture document also describes future boundaries for the production runtime, package manager, LSP, standard library, and templates. The LLVM backend now exists as an opt-in workspace crate; its supported subset is deliberately limited while Phase 4 proceeds.
+The architecture document also describes future boundaries for the production runtime, package manager, LSP, standard library, and templates. The opt-in LLVM backend supports scalar `Int`, `Bool`, and `Float` values, direct scalar function calls, conditional control flow, `while` and integer-range loops, nested loop control, and guarded integer arithmetic; unsupported IR is rejected explicitly.
 
 ## Examples gallery
 
@@ -322,28 +324,27 @@ Open an example directly in GitHub to explore the source. Run it with `cargo run
 
 | Example | What it demonstrates |
 |---|---|
-| [phase3-proof.astra](examples/phase3-proof.astra) | End-to-end proof program; compile-time expression, functions, list/map/tuple operations |
-| [phase4-native-proof.astra](examples/phase4-native-proof.astra) | True-branch scalar proof for LLVM object emission and VM/native comparison |
-| [phase4-native-false-proof.astra](examples/phase4-native-false-proof.astra) | False-branch scalar proof for LLVM object emission and VM/native comparison |
-| [phase4-native-short-circuit-proof.astra](examples/phase4-native-short-circuit-proof.astra) | Proves `and`/`or` short-circuit behavior across VM and native execution |
-| [phase4-native-short-circuit-proof.astra](examples/phase4-native-short-circuit-proof.astra) | Verifies lazy `and`/`or` evaluation in both VM and native output |
-| [phase4-native-false-proof.astra](examples/phase4-native-false-proof.astra) | False-branch scalar proof for LLVM object emission and VM/native comparison |
-| [phase4-native-short-circuit-proof.astra](examples/phase4-native-short-circuit-proof.astra) | Proves `and`/`or` short-circuit behavior across VM and native execution |
-| [phase4-native-short-circuit-proof.astra](examples/phase4-native-short-circuit-proof.astra) | Verifies lazy `and`/`or` evaluation in both VM and native output |
-| [phase3-closures.astra](examples/phase3-closures.astra) | Closure capture, function values, returned closures |
+| [phase3-proof.astra](examples/phase3-proof.astra) | End-to-end VM proof: compile-time expression, functions, collections, iteration, and tuple operations |
+| [phase4-native-proof.astra](examples/phase4-native-proof.astra) | True-branch scalar LLVM object emission and VM/native comparison |
+| [phase4-native-false-proof.astra](examples/phase4-native-false-proof.astra) | False-branch scalar LLVM object emission and VM/native comparison |
+| [phase4-native-short-circuit-proof.astra](examples/phase4-native-short-circuit-proof.astra) | Short-circuit boolean parity between VM and native execution |
+| [phase4-native-integer-range-proof.astra](examples/phase4-native-integer-range-proof.astra) | Exclusive integer-range loop and native/VM result parity |
+| [phase4-native-while-break-continue-proof.astra](examples/phase4-native-while-break-continue-proof.astra) | While loop with nested break and continue parity |
+| [phase4-native-negative-integer-proof.astra](examples/phase4-native-negative-integer-proof.astra) | Valid negative signed arithmetic and native/VM result parity |
+| [phase3-closures.astra](examples/phase3-closures.astra) | Closure capture, function values, and returned closures |
 | [phase3-string-interpolation.astra](examples/phase3-string-interpolation.astra) | Scalar interpolation and escaped braces |
 | [phase3-map.astra](examples/phase3-map.astra) | Map insertion and replacement |
 | [phase3-map-iteration.astra](examples/phase3-map-iteration.astra) | Deterministic map iteration |
-| [phase3-match.astra](examples/phase3-match.astra) | Literal patterns, bindings, guards, tuples |
+| [phase3-match.astra](examples/phase3-match.astra) | Literal patterns, bindings, guards, and tuples |
 | [phase3-enums.astra](examples/phase3-enums.astra) | Unit enums and exhaustive matching |
 | [phase3-enum-payloads.astra](examples/phase3-enum-payloads.astra) | Positional/named enum payloads and nested patterns |
 | [phase3-generic-enums.astra](examples/phase3-generic-enums.astra) | Concrete generic enum instantiation and inference |
-| [phase3-records.astra](examples/phase3-records.astra) | Records, nested values, generic inference |
+| [phase3-records.astra](examples/phase3-records.astra) | Records, nested values, and generic inference |
 | [phase3-nested-generic-records.astra](examples/phase3-nested-generic-records.astra) | Recursive nested generic record substitution |
 | [phase3-record-defaults.astra](examples/phase3-record-defaults.astra) | Compile-time field defaults |
 | [phase3-record-mutation.astra](examples/phase3-record-mutation.astra) | Mutable local record field assignment |
 | [phase3-optionals.astra](examples/phase3-optionals.astra) | Optional values, patterns, and propagation |
-| [phase3-fallible.astra](examples/phase3-fallible.astra) | Fallible results, `fail`, `?`, `catch`, typed errors |
+| [phase3-fallible.astra](examples/phase3-fallible.astra) | Fallible results, fail, propagation, catch, and typed errors |
 
 ## CLI reference
 
@@ -356,7 +357,7 @@ Run commands from the repository root:
 | `cargo run -p astra-cli -- test <file.astra>` | Execute source-level test blocks |
 | `cargo run -p astra-cli -- test <file.astra> <filter>` | Run tests whose labels contain a substring |
 | `cargo run -p astra-cli -- repl` | Start the interactive interpreter |
-| `cargo run -p astra-cli --features astra-cli/native -- build <file.astra> [output.ll|output.o]` | Emit verified LLVM IR or a host-native object file for the supported scalar subset |
+| `cargo run -p astra-cli --features astra-cli/native -- build <file.astra> [output.ll|output.o]` | Emit verified LLVM IR or a host-native object file for the supported scalar and control-flow subset |
 
 For command-specific options, use the CLI help:
 
@@ -391,7 +392,7 @@ clang-23 target/phase4-proof.o -o target/phase4-proof
 ./target/phase4-proof
 ```
 
-The CLI emits `.ll` when the output path ends in `.ll` (or uses the default) and a host-native object file for `.o` or `.obj`. Final executable linking remains the responsibility of the system linker/Clang. The LLVM backend currently supports the documented Int, Bool, and Float scalar subset.
+The CLI emits `.ll` when the output path ends in `.ll` (or uses the default) and a host-native object file for `.o` or `.obj`. Final executable linking remains the responsibility of the system linker/Clang. The LLVM backend currently supports scalar `Int`, `Bool`, and `Float`, direct scalar calls, statement-level `if`, `while`, integer-range `for`, nested `break`/`continue`, checked signed add/subtract/multiply/negation, and guarded integer division/remainder.
 
 ### Recommended validation
 
@@ -423,7 +424,7 @@ Please include the behavior you expect, a minimal Astra example, actual output, 
 <summary><strong>Important limitations — expand before relying on Astra</strong></summary>
 
 - **Not every semantically valid construct executes.** The IR/VM supports a deliberate subset; semantic support is broader.
-- **Native backend is early.** The optional LLVM crate lowers a limited scalar IR subset (Int, Bool, and Float, including scalar value-producing `if` expressions) to verified LLVM IR text or host-native object files. The CLI does not yet link executables itself; Clang 23.1.8 links the proof object in CI. Broad language coverage and comprehensive VM/native differential tests remain in progress.
+- **Native backend is early.** The optional LLVM crate lowers only a limited scalar IR subset (Int, Bool, and Float), including statement-level `if`, `while`, integer-range `for`, nested `break`/`continue`, and guarded signed arithmetic. The CLI does not yet link executables itself; Clang 23.1.8 links proof objects in CI. Native overflow traps rather than returning the VM’s structured runtime diagnostic. Broad language coverage and comprehensive VM/native differential tests remain in progress.
 - **No complete standard library or package manager.** Python imports are parsed but do not yet resolve to callable library signatures or a runtime bridge.
 - **No production concurrency runtime.** Scheduler, channels, task execution, and full ownership model remain future work.
 - **No LSP yet.** Editor protocol integration is planned, not an implemented workspace crate.
@@ -666,7 +667,7 @@ Open a panel, inspect the matching source file, then run it with the CLI command
 
 ### Native backend preview
 
-The optional LLVM 23 backend currently has VM/native proof programs for scalar integer and boolean control flow, function calls and assignments, and Float arithmetic, comparisons, unary negation, function arguments/returns, and remainder. The Float remainder proof checks positive and negative dividends and verifies that a zero-divisor NaN compares unequal to itself in both the VM and native executable. Run `cargo run -p astra-cli -- run examples/phase4-native-float-remainder-proof.astra` to exercise the VM proof. Float remainder compound assignment (`%=`) is covered by the same VM/native proof. The native backend is an opt-in preview; check the [Phase 4 status report](STATUS.md) for the exact supported subset and current validation state.
+The optional LLVM 23 backend has VM/native proof programs for scalar integer and boolean control flow, statement-level `if`, `while` loops, integer-range `for` loops, nested `break`/`continue`, direct scalar function calls, and checked signed add/subtract/multiply/negation. Division and remainder guard zero divisors and signed overflow. Float proofs cover arithmetic, comparisons, unary negation, function arguments/returns, remainder, and `%=` compound assignment. The Float remainder proof checks positive and negative dividends and verifies zero-divisor NaN behavior in both the VM and native executable. Run `cargo run -p astra-cli -- run examples/phase4-native-float-remainder-proof.astra` to exercise that VM proof. Native integer overflow traps rather than returning the VM’s structured runtime diagnostic. The native backend is an opt-in preview; check the [Phase 4 status report](STATUS.md) for the exact supported subset and validation evidence.
 
 ### Validate the project locally
 
@@ -681,7 +682,7 @@ cargo clippy -p astra-vm --all-targets --no-deps -- -D warnings
 git diff --check
 ```
 
-These are the core checks used for the current Phase 3 workspace. Some phase-specific CI gates may be narrower or additional; consult the workflow files and `STATUS.md` when changing a particular crate.
+These are the core checks for the current workspace. Phase 4 also has an LLVM 23 native CI job that builds and tests the feature-gated backend and compares selected VM/native proof results. Some phase-specific CI gates may be narrower or additional; consult the workflow files and `STATUS.md` when changing a particular crate.
 
 </details>
 

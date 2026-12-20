@@ -6,6 +6,13 @@ The project is in pre-release development. Changes remain under **Unreleased** u
 
 ## [Unreleased]
 
+### Phase 4 LLVM loops and checked signed integer arithmetic — 2026-12-20
+
+- Added LLVM lowering for `while` loops and exclusive/inclusive integer-range `for` loops, with nested `break` and `continue` routing. Inclusive range lowering checks the final bound before incrementing.
+- Added source-level VM/native parity proofs for integer ranges, while-loop control flow, and valid negative integer arithmetic. LLVM 23 CI builds and executes the native objects and compares their exit results with the VM.
+- Added checked native signed addition, subtraction, multiplication, and negation using widened `i128` intermediates and signed `i64` bounds. Invalid native results call `llvm.trap`; structured VM runtime diagnostics are not yet exposed through the native ABI.
+- PRs #16, #17, and #18 added loop lowering and backend regression coverage; merged to `main` as `c065492`, `f89f170`, and `5f5f929`. PR #19 added overflow guards (merge `3cd62a0`), PR #20 added source-level while-loop parity (merge `c46d66d`), and PR #22 corrected the signed minimum bound and added negative-arithmetic parity (merge `4f7e60d`). Their post-merge hosted validation runs passed: `50635906458`, `50636858590`, `50637657439`, `50639171314`, `50639419242`, and `50640054083` respectively. Phase 4 remains in progress; no phase acceptance or release is claimed.
+
 ### Phase 4 LLVM statement-level conditional control flow - 2026-12-20
 
 - Added LLVM lowering for statement-level `if` and nested `if` branches, including one-sided and two-sided early returns and scoped branch bodies. Branch-local slots are discovered recursively before allocation.
