@@ -11,7 +11,7 @@ The project is in pre-release development. Changes remain under **Unreleased** u
 - The project owner approved decision [D034](DECISIONS.md), accepting Phase 4 for the documented opt-in LLVM scalar backend (`Int`, `Bool`, `Float`) and its control-flow, direct-call, checked-arithmetic, and VM/native differential proof coverage.
 - Acceptance includes VM/native parity for covered runtime-failure category/message, exit status, and primary source location. Native ordered call-frame reporting is explicitly out of scope; the native ABI reports the primary failure location only.
 - This acceptance does not claim full-language native execution, a production-ready native CLI linker, or cross-platform LLVM validation. See [the Phase 4 readiness report](docs/PHASE4-READINESS-REPORT.md).
-- Existing implementation validation passed both jobs in main run [50653479439](https://github.com/ram1234598766-dotcom/Astra-Programming-Lang/actions/runs/50653479439). A fresh post-documentation run is required before tagging/releasing.
+- Existing implementation validation passed both jobs in main run [50653479439](https://github.com/ram1234598766-dotcom/Astra-Programming-Lang/actions/runs/50653479439). The final documentation commit `dbd30e2f52865cf462f6e9e49bebe30a391dd89f` passed both workspace and LLVM-native jobs in run [50655059174](https://github.com/ram1234598766-dotcom/Astra-Programming-Lang/actions/runs/50655059174).
 
 ### Phase 4 native arithmetic runtime diagnostics — 2026-12-20
 
