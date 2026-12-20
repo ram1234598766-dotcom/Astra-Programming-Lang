@@ -261,6 +261,16 @@ jobs:
             set -e
             test "$tuple_native_status" -ne 0
           done
+          vm_optional_output="$(cargo run -p astra-cli -- run examples/phase4-native-optionals-proof.astra)"
+          test "$vm_optional_output" = "42"
+          cargo run -p astra-cli --features astra-cli/native -- build examples/phase4-native-optionals-proof.astra /tmp/astra-phase4-optionals-proof.o
+          clang-23 -no-pie /tmp/astra-phase4-optionals-proof.o -o /tmp/astra-phase4-optionals-proof
+          set +e
+          /tmp/astra-phase4-optionals-proof
+          optional_status=$?
+          set -e
+          test "$optional_status" -eq 42
+          test "$vm_optional_output" -eq "$optional_status"
           float_invalid_source="/tmp/astra-phase4-float-div-zero.astra"
           printf 'fn main() -> Int {\n    let value = 1.0 / 0.0\n    if value > 0.0 { 42 } else { 0 }\n}\n' > "$float_invalid_source"
           set +e

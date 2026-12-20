@@ -1,0 +1,16 @@
+fn maybe(value: Int, include: Bool) -> Int | none {
+    if include { Some(value) } else { none }
+}
+
+fn read(value: Int | none) -> Int {
+    match value {
+        Some(item) => item,
+        none => 0,
+    }
+}
+
+fn main() -> Int {
+    let present = maybe(42, true)
+    let absent = maybe(0, false)
+    if read(present) == 42 and read(absent) == 0 { 42 } else { 0 }
+}

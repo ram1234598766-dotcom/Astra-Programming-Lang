@@ -147,6 +147,12 @@ fn llvm_type<'ctx>(
         IrType::Float => Ok(context.f64_type().into()),
         IrType::Bool => Ok(context.bool_type().into()),
         IrType::Str => Ok(context.ptr_type(AddressSpace::default()).into()),
+        IrType::Optional(inner) => {
+            let inner_type = llvm_type(context, inner)?;
+            Ok(context
+                .struct_type(&[context.bool_type().into(), inner_type], false)
+                .into())
+        }
         IrType::List(element) => {
             let _ = llvm_type(context, element)?;
             let node_pointer = context.ptr_type(AddressSpace::default());
@@ -430,7 +436,12 @@ fn collect_expression_slot_types(
     slot_types: &mut [Option<IrType>],
 ) -> Result<(), CodegenError> {
     match &expression.kind {
-        IrExprKind::Neg(value) | IrExprKind::Not(value) => {
+        IrExprKind::Neg(value)
+        | IrExprKind::Not(value)
+        | IrExprKind::OptionalSome(value)
+        | IrExprKind::OptionalIsSome(value)
+        | IrExprKind::OptionalPayload(value)
+        | IrExprKind::OptionalPropagate(value) => {
             collect_expression_slot_types(function_name, value, slot_types)?;
         }
         IrExprKind::Binary { left, right, .. } => {
@@ -465,6 +476,24 @@ fn collect_expression_slot_types(
         IrExprKind::TupleDynamicIndex { tuple, index } => {
             collect_expression_slot_types(function_name, tuple, slot_types)?;
             collect_expression_slot_types(function_name, index, slot_types)?;
+        }
+        IrExprKind::Let { slot, value, body } => {
+            let Some(slot_type) = slot_types.get_mut(*slot) else {
+                return Err(CodegenError::InvalidIr(format!(
+                    "expression local slot {slot} is outside function '{function_name}'"
+                )));
+            };
+            if slot_type
+                .as_ref()
+                .is_some_and(|existing| existing != &value.ty)
+            {
+                return Err(CodegenError::InvalidIr(format!(
+                    "expression local slot {slot} changes type in '{function_name}'"
+                )));
+            }
+            *slot_type = Some(value.ty.clone());
+            collect_expression_slot_types(function_name, value, slot_types)?;
+            collect_expression_slot_types(function_name, body, slot_types)?;
         }
         IrExprKind::Call { arguments, .. } => {
             for argument in arguments {
@@ -1447,6 +1476,99 @@ fn compile_expression<'ctx>(
                 .map(|global| global.as_pointer_value().into())
                 .map_err(builder_error)
         }
+        IrExprKind::OptionalNone => Ok(llvm_type(context, &expression.ty)?.const_zero()),
+        IrExprKind::OptionalSome(value) => {
+            let IrType::Optional(inner_type) = &expression.ty else {
+                return Err(CodegenError::InvalidIr(
+                    "Some expression has a non-optional result type".to_owned(),
+                ));
+            };
+            if value.ty != **inner_type {
+                return Err(CodegenError::InvalidIr(
+                    "Some payload type does not match its optional result type".to_owned(),
+                ));
+            }
+            let optional_type = llvm_type(context, &expression.ty)?.into_struct_type();
+            let aggregate: AggregateValueEnum<'ctx> = optional_type.const_zero().into();
+            let aggregate = builder
+                .build_insert_value(
+                    aggregate,
+                    context.bool_type().const_int(1, false),
+                    0,
+                    "optional.some.tag",
+                )
+                .map_err(builder_error)?;
+            let payload = compile_expression(
+                context,
+                module,
+                builder,
+                value,
+                slots,
+                functions,
+                loop_targets,
+            )?;
+            builder
+                .build_insert_value(aggregate, payload, 1, "optional.some.payload")
+                .map(|value| value.into_struct_value().into())
+                .map_err(builder_error)
+        }
+        IrExprKind::OptionalIsSome(value) => {
+            let IrType::Optional(_) = &value.ty else {
+                return Err(CodegenError::InvalidIr(
+                    "optional presence test has a non-optional operand".to_owned(),
+                ));
+            };
+            let optional = compile_expression(
+                context,
+                module,
+                builder,
+                value,
+                slots,
+                functions,
+                loop_targets,
+            )?
+            .into_struct_value();
+            builder
+                .build_extract_value(optional, 0, "optional.is.some")
+                .map_err(builder_error)
+        }
+        IrExprKind::OptionalPayload(value) => {
+            let IrType::Optional(inner_type) = &value.ty else {
+                return Err(CodegenError::InvalidIr(
+                    "optional payload extraction has a non-optional operand".to_owned(),
+                ));
+            };
+            if expression.ty != **inner_type {
+                return Err(CodegenError::InvalidIr(
+                    "optional payload result type does not match its operand".to_owned(),
+                ));
+            }
+            let optional = compile_expression(
+                context,
+                module,
+                builder,
+                value,
+                slots,
+                functions,
+                loop_targets,
+            )?
+            .into_struct_value();
+            builder
+                .build_extract_value(optional, 1, "optional.payload")
+                .map_err(builder_error)
+        }
+        IrExprKind::OptionalPropagate(_) => Err(CodegenError::Unsupported(
+            "optional propagation is not yet supported by the native backend".to_owned(),
+        )),
+        IrExprKind::Trap => {
+            let trap = module.get_function("llvm.trap").unwrap_or_else(|| {
+                module.add_function("llvm.trap", context.void_type().fn_type(&[], false), None)
+            });
+            builder
+                .build_call(trap, &[], "unreachable.trap")
+                .map_err(builder_error)?;
+            Ok(llvm_type(context, &expression.ty)?.const_zero())
+        }
         IrExprKind::List(items) => {
             let IrType::List(element_type) = &expression.ty else {
                 return Err(CodegenError::InvalidIr(
@@ -1940,6 +2062,30 @@ fn compile_expression<'ctx>(
                 .map_err(builder_error)?;
             phi.add_incoming(&[(&then_result, then_end), (&else_result, else_end)]);
             Ok(phi.as_basic_value())
+        }
+        IrExprKind::Let { slot, value, body } => {
+            let value = compile_expression(
+                context,
+                module,
+                builder,
+                value,
+                slots,
+                functions,
+                loop_targets,
+            )?;
+            let pointer = slots.get(*slot).and_then(|slot| *slot).ok_or_else(|| {
+                CodegenError::InvalidIr(format!("expression local slot {slot} is not allocated"))
+            })?;
+            builder.build_store(pointer, value).map_err(builder_error)?;
+            compile_expression(
+                context,
+                module,
+                builder,
+                body,
+                slots,
+                functions,
+                loop_targets,
+            )
         }
         IrExprKind::Call {
             function,
@@ -2440,6 +2586,133 @@ mod tests {
             ty: IrType::Str,
             span: Span::default(),
         }
+    }
+
+    #[test]
+    #[allow(clippy::too_many_lines)]
+    fn lowers_optional_construction_and_match_payload_extraction() {
+        let optional_type = IrType::Optional(Box::new(IrType::Int));
+        let some_value = TypedExpr {
+            kind: IrExprKind::OptionalSome(Box::new(TypedExpr {
+                kind: IrExprKind::Local(0),
+                ty: IrType::Int,
+                span: Span::default(),
+            })),
+            ty: optional_type.clone(),
+            span: Span::default(),
+        };
+        let none_value = TypedExpr {
+            kind: IrExprKind::OptionalNone,
+            ty: optional_type.clone(),
+            span: Span::default(),
+        };
+        let include = TypedExpr {
+            kind: IrExprKind::Local(1),
+            ty: IrType::Bool,
+            span: Span::default(),
+        };
+        let make = IrFunction {
+            name: "make".to_owned(),
+            parameters: vec![IrType::Int, IrType::Bool],
+            result: optional_type.clone(),
+            local_count: 2,
+            body: vec![IrStatement::Return {
+                value: Some(TypedExpr {
+                    kind: IrExprKind::If {
+                        condition: Box::new(include),
+                        then_statements: Vec::new(),
+                        then_value: Box::new(some_value),
+                        else_statements: Vec::new(),
+                        else_value: Box::new(none_value),
+                    },
+                    ty: optional_type.clone(),
+                    span: Span::default(),
+                }),
+                span: Span::default(),
+            }],
+            span: Span::default(),
+        };
+        let optional_local = TypedExpr {
+            kind: IrExprKind::Local(0),
+            ty: optional_type.clone(),
+            span: Span::default(),
+        };
+        let read = IrFunction {
+            name: "read".to_owned(),
+            parameters: vec![optional_type.clone()],
+            result: IrType::Int,
+            local_count: 2,
+            body: vec![IrStatement::Return {
+                value: Some(TypedExpr {
+                    kind: IrExprKind::If {
+                        condition: Box::new(TypedExpr {
+                            kind: IrExprKind::OptionalIsSome(Box::new(optional_local.clone())),
+                            ty: IrType::Bool,
+                            span: Span::default(),
+                        }),
+                        then_statements: vec![IrStatement::Let {
+                            slot: 1,
+                            value: TypedExpr {
+                                kind: IrExprKind::OptionalPayload(Box::new(optional_local)),
+                                ty: IrType::Int,
+                                span: Span::default(),
+                            },
+                            span: Span::default(),
+                        }],
+                        then_value: Box::new(TypedExpr {
+                            kind: IrExprKind::Local(1),
+                            ty: IrType::Int,
+                            span: Span::default(),
+                        }),
+                        else_statements: Vec::new(),
+                        else_value: Box::new(int(0)),
+                    },
+                    ty: IrType::Int,
+                    span: Span::default(),
+                }),
+                span: Span::default(),
+            }],
+            span: Span::default(),
+        };
+        let make_call = TypedExpr {
+            kind: IrExprKind::Call {
+                function: "make".to_owned(),
+                arguments: vec![int(42), boolean(true)],
+            },
+            ty: optional_type,
+            span: Span::default(),
+        };
+        let read_call = TypedExpr {
+            kind: IrExprKind::Call {
+                function: "read".to_owned(),
+                arguments: vec![make_call],
+            },
+            ty: IrType::Int,
+            span: Span::default(),
+        };
+        let main = IrFunction {
+            name: "main".to_owned(),
+            parameters: Vec::new(),
+            result: IrType::Int,
+            local_count: 0,
+            body: vec![IrStatement::Return {
+                value: Some(read_call),
+                span: Span::default(),
+            }],
+            span: Span::default(),
+        };
+        let program = Program {
+            functions: BTreeMap::from([
+                ("main".to_owned(), main),
+                ("make".to_owned(), make),
+                ("read".to_owned(), read),
+            ]),
+            ..Program::default()
+        };
+
+        let ir = emit_ir(&program).expect("optional construction and matching should lower");
+        assert!(ir.contains("insertvalue"));
+        assert!(ir.contains("extractvalue"));
     }
 
     #[test]

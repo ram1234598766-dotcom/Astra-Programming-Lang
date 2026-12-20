@@ -6,11 +6,18 @@ The project is in pre-release development. Changes remain under **Unreleased** u
 
 ## [Unreleased]
 
+### Phase 4 LLVM Optional construction and pattern extraction - 2026-12-20 (working branch)
+
+- Added a tagged LLVM struct representation for `Optional<T>`. `Some` construction, `none`, presence checks, and payload extraction now lower natively; Optional values work in function parameters/results and match-generated control flow.
+- Added expression-local slot discovery, `IrExprKind::Let` lowering, and explicit native trap emission for match fallthrough. Optional `?` propagation remains unsupported and is reported as such.
+- Added `examples/phase4-native-optionals-proof.astra` and a backend regression for Optional construction and extraction. VM and native execution both return `42` for present and absent paths.
+- Extended the hosted LLVM workflow with the Optional VM/native differential proof. Local validation passes 602 LLVM-enabled workspace tests (seventeen backend tests), strict targeted Clippy, all 29 example CLI check/run commands, and all fourteen VM/native proof executables. The Optional proof covers both present and absent values; VM and native execution both return `42`. Hosted validation is pending.
+
 ### Phase 4 LLVM bounds-checked homogeneous tuple dynamic indexing - 2026-12-20 (working branch)
 
 - Added LLVM lowering for dynamic indexing of homogeneous tuples. The backend evaluates the tuple and index once, checks signed negative and upper-bound cases before extracting any field, and selects the field using LLVM values. Heterogeneous tuple dynamic indexing remains unsupported; compile-time-indexed access is unchanged.
 - Added `examples/phase4-native-tuple-dynamic-proof.astra`, backend IR coverage, and negative/upper-bound VM/native trap checks. The positive VM/native proof returns `42` for both Int and Float tuples; invalid indexes fail safely in both backends.
-- Extended the hosted LLVM workflow with the positive proof and invalid-index checks. Local validation passes 601 LLVM-enabled workspace tests (sixteen backend tests), strict targeted Clippy, all 28 example CLI check/run commands, and all thirteen VM/native proof executables. Negative and upper-bound tuple indexes both fail in the VM (status 1) and native executable (LLVM trap status 132). Hosted validation is pending.
+- Extended the hosted LLVM workflow with the positive proof and invalid-index checks. Local validation passes 601 LLVM-enabled workspace tests (sixteen backend tests), strict targeted Clippy, all 28 example CLI check/run commands, and all thirteen VM/native proof executables. Negative and upper-bound tuple indexes both fail in the VM (status 1) and native executable (LLVM trap status 132). GitHub Actions run `50621542596` passed both `validate` and `llvm-native` jobs.
 
 ### Phase 4 LLVM native Str literal and comparison lowering - 2026-12-20 (working branch)
 
