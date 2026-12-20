@@ -1,0 +1,11 @@
+fn main() -> Int {
+    let positive_half = 5 / 2
+    let negative_half = -5 / 2
+    let minimum = 0 - 9223372036854775807 - 1
+    let minimum_quotient = minimum / -1
+    if positive_half == 2.5 and negative_half == -2.5 and minimum_quotient > 0.0 {
+        42
+    } else {
+        0
+    }
+}
