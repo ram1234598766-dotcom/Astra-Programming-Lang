@@ -99,6 +99,25 @@ fn compile_module<'ctx>(
     );
     let mut functions = BTreeMap::new();
     functions.insert("llvm.trap".to_owned(), trap);
+    let checked_result_type = context.struct_type(
+        &[context.i64_type().into(), context.bool_type().into()],
+        false,
+    );
+    for name in [
+        "llvm.sadd.with.overflow.i64",
+        "llvm.ssub.with.overflow.i64",
+        "llvm.smul.with.overflow.i64",
+    ] {
+        let intrinsic = module.add_function(
+            name,
+            checked_result_type.fn_type(
+                &[context.i64_type().into(), context.i64_type().into()],
+                false,
+            ),
+            Some(inkwell::module::Linkage::External),
+        );
+        functions.insert(name.to_owned(), intrinsic);
+    }
 
     for function in program.functions.values() {
         let parameters = function
@@ -432,6 +451,22 @@ fn compile_expression<'ctx>(
                 })?;
                 guard_signed_division(context, builder, left, right, trap)?;
             }
+            if matches!(op, IrBinaryOp::Add | IrBinaryOp::Sub | IrBinaryOp::Mul) {
+                let intrinsic_name = match op {
+                    IrBinaryOp::Add => "llvm.sadd.with.overflow.i64",
+                    IrBinaryOp::Sub => "llvm.ssub.with.overflow.i64",
+                    IrBinaryOp::Mul => "llvm.smul.with.overflow.i64",
+                    _ => unreachable!("checked arithmetic operator was matched above"),
+                };
+                let intrinsic = functions.get(intrinsic_name).copied().ok_or_else(|| {
+                    CodegenError::InvalidIr(format!("missing LLVM intrinsic '{intrinsic_name}'"))
+                })?;
+                let trap = functions.get("llvm.trap").copied().ok_or_else(|| {
+                    CodegenError::InvalidIr("missing LLVM trap declaration".to_owned())
+                })?;
+                return checked_integer_arithmetic(builder, left, right, intrinsic, trap)
+                    .map(Into::into);
+            }
             let value = match op {
                 IrBinaryOp::Add => builder.build_int_add(left, right, "add"),
                 IrBinaryOp::Sub => builder.build_int_sub(left, right, "sub"),
@@ -532,6 +567,56 @@ fn compile_expression<'ctx>(
         }
         other => Err(CodegenError::Unsupported(format!("expression {other:?}"))),
     }
+}
+
+fn checked_integer_arithmetic<'ctx>(
+    builder: &Builder<'ctx>,
+    left: inkwell::values::IntValue<'ctx>,
+    right: inkwell::values::IntValue<'ctx>,
+    intrinsic: FunctionValue<'ctx>,
+    trap: FunctionValue<'ctx>,
+) -> Result<inkwell::values::IntValue<'ctx>, CodegenError> {
+    let arguments = &[left.into(), right.into()];
+    let call = builder
+        .build_call(intrinsic, arguments, "checked.integer.operation")
+        .map_err(builder_error)?;
+    let result = match call.try_as_basic_value() {
+        inkwell::values::ValueKind::Basic(value) => value.into_struct_value(),
+        inkwell::values::ValueKind::Instruction(_) => {
+            return Err(CodegenError::InvalidIr(
+                "checked integer intrinsic returned no value".to_owned(),
+            ));
+        }
+    };
+    let value = builder
+        .build_extract_value(result, 0, "checked.integer.value")
+        .map_err(builder_error)?
+        .into_int_value();
+    let overflow = builder
+        .build_extract_value(result, 1, "checked.integer.overflow")
+        .map_err(builder_error)?
+        .into_int_value();
+    let function = builder
+        .get_insert_block()
+        .and_then(inkwell::basic_block::BasicBlock::get_parent)
+        .ok_or_else(|| {
+            CodegenError::InvalidIr("checked integer operation has no parent function".to_owned())
+        })?;
+    let fail = builder
+        .get_insert_block()
+        .map(|_| function.get_context().append_basic_block(function, "integer.overflow"))
+        .ok_or_else(|| CodegenError::InvalidIr("checked integer operation has no block".to_owned()))?;
+    let valid = function.get_context().append_basic_block(function, "integer.valid");
+    builder
+        .build_conditional_branch(overflow, fail, valid)
+        .map_err(builder_error)?;
+    builder.position_at_end(fail);
+    builder
+        .build_call(trap, &[], "integer.overflow.trap")
+        .map_err(builder_error)?;
+    builder.build_unreachable().map_err(builder_error)?;
+    builder.position_at_end(valid);
+    Ok(value)
 }
 
 #[allow(clippy::too_many_lines)]
@@ -708,6 +793,38 @@ mod tests {
                 > 0
         );
         std::fs::remove_file(object_path).expect("temporary object file should be removable");
+    }
+
+    #[test]
+    fn guards_integer_add_sub_mul_overflow_with_llvm_intrinsics() {
+        for (op, intrinsic) in [
+            (IrBinaryOp::Add, "llvm.sadd.with.overflow.i64"),
+            (IrBinaryOp::Sub, "llvm.ssub.with.overflow.i64"),
+            (IrBinaryOp::Mul, "llvm.smul.with.overflow.i64"),
+        ] {
+            let expression = binary(op, local(0), local(1), IrType::Int);
+            let function = IrFunction {
+                name: "main".to_owned(),
+                parameters: vec![IrType::Int, IrType::Int],
+                result: IrType::Int,
+                local_count: 2,
+                body: vec![IrStatement::Return {
+                    value: Some(expression),
+                    span: Span::default(),
+                }],
+                span: Span::default(),
+            };
+            let program = Program {
+                functions: BTreeMap::from([("main".to_owned(), function)]),
+                ..Program::default()
+            };
+            let ir = emit_ir(&program).expect("checked integer arithmetic should verify");
+            assert!(ir.contains(intrinsic));
+            assert!(ir.contains("extractvalue"));
+            assert!(ir.contains("checked.integer.overflow"));
+            assert!(ir.contains("integer.overflow.trap"));
+            assert!(ir.contains("unreachable"));
+        }
     }
 
     #[test]
