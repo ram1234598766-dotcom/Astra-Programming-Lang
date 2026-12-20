@@ -100,6 +100,15 @@ Phase 4 remains in progress. No phase acceptance or release is claimed.
 
 - **PR #34 — range boundary semantics:** added `examples/phase4-native-empty-range-proof.astra` to cover descending exclusive and inclusive ranges, equal-bound exclusive ranges, and equal-bound inclusive ranges. CI compares VM and native execution. Merge commit `d63567a2e66d72bfca254dbd892b92aa902b7d5d`; PR run `50643025269` passed both jobs. Post-merge run `50643167633` passed both workspace and LLVM-native validation jobs.
 
+## Phase 4 true-division semantic parity — 2026-12-20
+
+- **PR #35 — Int true division:** corrected LLVM lowering for `Int / Int` to sign-convert both operands to Float and emit `fdiv`, matching the VM's Float result. `//` and `%` remain checked signed integer operations.
+- **Zero-divisor checks:** native Int and Float true division now reject positive and negative zero through the native trap path, matching VM rejection. `i64::MIN / -1` remains valid true division and is covered by the source proof.
+- Added source-level VM/native proofs for fractional positive/negative quotients, signed minimum divided by -1, and Int/Float division by zero including negative zero.
+- PR #35 merged as `d9d4f21cab689e8cbefd264e292c5126b8a089bb`; PR run `50643918414` passed both workspace and LLVM-native validation. Post-merge run `50644132789` is pending.
+
+Phase 4 remains in progress. No phase acceptance or release is claimed.
+
 ## Current verified result
 
 - [x] Root Cargo workspace with astra-diagnostics, astra-syntax, astra-sema, astra-ir, astra-vm, astra-cli, and optional astra-llvm.
