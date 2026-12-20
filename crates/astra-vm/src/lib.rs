@@ -2570,18 +2570,44 @@ fn apply(op: BinaryOp, left: Value, right: Value) -> Result<Value, VmError> {
             }
         }
         (Value::Int(a), Value::Int(b)) => match op {
-            BinaryOp::Add => a.checked_add(b).map(Value::Int),
-            BinaryOp::Sub => a.checked_sub(b).map(Value::Int),
-            BinaryOp::Mul => a.checked_mul(b).map(Value::Int),
-            BinaryOp::Div | BinaryOp::IntDiv => a.checked_div(b).map(Value::Int),
-            BinaryOp::Rem => a.checked_rem(b).map(Value::Int),
+            BinaryOp::Add => a
+                .checked_add(b)
+                .map(Value::Int)
+                .ok_or_else(|| VmError::new("integer overflow".into())),
+            BinaryOp::Sub => a
+                .checked_sub(b)
+                .map(Value::Int)
+                .ok_or_else(|| VmError::new("integer overflow".into())),
+            BinaryOp::Mul => a
+                .checked_mul(b)
+                .map(Value::Int)
+                .ok_or_else(|| VmError::new("integer overflow".into())),
+            BinaryOp::IntDiv => {
+                if b == 0 {
+                    Err(VmError::new("division by zero".into()))
+                } else {
+                    a.checked_div(b)
+                        .map(Value::Int)
+                        .ok_or_else(|| VmError::new("integer overflow".into()))
+                }
+            }
+            BinaryOp::Rem => {
+                if b == 0 {
+                    Err(VmError::new("division by zero".into()))
+                } else {
+                    a.checked_rem(b)
+                        .map(Value::Int)
+                        .ok_or_else(|| VmError::new("integer overflow".into()))
+                }
+            }
             BinaryOp::Lt => return Ok(Value::Bool(a < b)),
             BinaryOp::Le => return Ok(Value::Bool(a <= b)),
             BinaryOp::Gt => return Ok(Value::Bool(a > b)),
             BinaryOp::Ge => return Ok(Value::Bool(a >= b)),
-            _ => return Err(VmError::new("invalid integer operation".into())),
-        }
-        .ok_or_else(|| VmError::new("integer overflow or division by zero".into())),
+            BinaryOp::Div | BinaryOp::And | BinaryOp::Or | BinaryOp::Eq | BinaryOp::Ne => {
+                return Err(VmError::new("invalid integer operation".into()));
+            }
+        },
         (Value::Float(a), Value::Float(b)) => match op {
             BinaryOp::Add => Ok(Value::Float(a + b)),
             BinaryOp::Sub => Ok(Value::Float(a - b)),
