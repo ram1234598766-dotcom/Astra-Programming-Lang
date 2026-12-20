@@ -6,6 +6,14 @@ The project is in pre-release development. Changes remain under **Unreleased** u
 
 ## [Unreleased]
 
+### Phase 4 native arithmetic runtime diagnostics — 2026-12-20
+
+- **PR #49:** introduced the versioned `RuntimeFailureAbiV1` native reporting contract with stable assertion, integer-overflow, and division-by-zero categories.
+- Native assertion and arithmetic failures now emit VM-compatible runtime error text/category, primary source file/line/column, and exit status 1 when source metadata is available. Coverage includes signed add/subtract/multiply/negation overflow, signed division/remainder overflow, integer division/remainder by zero, and Int/Float true division by zero.
+- VM integer division/remainder now distinguish division by zero from signed overflow. VM instruction-span tracking preserves expression-level locations, enabling exact VM/native primary-location parity.
+- PR #49 merged as `f9ae14977f502cb75975e9a5c941fc5a8b600076`; post-merge `main` run [50653479439](https://github.com/ram1234598766-dotcom/Astra-Programming-Lang/actions/runs/50653479439) passed workspace and LLVM-native jobs.
+- Native call-frame reporting remains unimplemented and is explicitly documented as a limitation of the current scalar backend. Phase 4 remains in progress pending architecture/owner review; no release tag is created.
+
 ### Phase 4 source-located native assertion diagnostics — 2026-12-20
 
 - **PR #47:** added source-aware LLVM IR/object emission APIs and passed the source file name/text from the native CLI build. Failed native assertions now write the same runtime error message and primary file/line/column as the VM to stderr and exit with status 1 using the C runtime `fprintf`/`exit` path instead of a process trap.
