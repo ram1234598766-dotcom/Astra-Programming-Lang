@@ -307,7 +307,24 @@ fn collect_slot_types(
             IrStatement::Scope { body, .. } => {
                 collect_slot_types(function_name, body, slot_types)?;
             }
-            IrStatement::ListSet { index, value, .. } => {
+            IrStatement::ListSet {
+                slot, index, value, ..
+            } => {
+                let expected_list_type = IrType::List(Box::new(value.ty.clone()));
+                let Some(slot_type) = slot_types.get_mut(*slot) else {
+                    return Err(CodegenError::InvalidIr(format!(
+                        "list mutation slot {slot} is outside function '{function_name}'"
+                    )));
+                };
+                if slot_type
+                    .as_ref()
+                    .is_some_and(|existing| existing != &expected_list_type)
+                {
+                    return Err(CodegenError::InvalidIr(format!(
+                        "list mutation slot {slot} has an incompatible element type in '{function_name}'"
+                    )));
+                }
+                *slot_type = Some(expected_list_type);
                 collect_expression_slot_types(function_name, index, slot_types)?;
                 collect_expression_slot_types(function_name, value, slot_types)?;
             }
@@ -430,6 +447,186 @@ fn collect_expression_slot_types(
         }
         _ => {}
     }
+    Ok(())
+}
+
+#[allow(clippy::too_many_arguments, clippy::too_many_lines)]
+fn compile_list_set<'ctx>(
+    context: &'ctx Context,
+    module: &Module<'ctx>,
+    builder: &Builder<'ctx>,
+    function_value: FunctionValue<'ctx>,
+    function_name: &str,
+    slot: usize,
+    index: &TypedExpr,
+    value: &TypedExpr,
+    slots: &[Option<PointerValue<'ctx>>],
+    functions: &BTreeMap<String, FunctionValue<'ctx>>,
+    loop_targets: &mut Vec<(BasicBlock<'ctx>, BasicBlock<'ctx>)>,
+) -> Result<(), CodegenError> {
+    if index.ty != IrType::Int {
+        return Err(CodegenError::InvalidIr(format!(
+            "list mutation index is not Int in '{function_name}'"
+        )));
+    }
+
+    let list_pointer = slots.get(slot).and_then(|slot| *slot).ok_or_else(|| {
+        CodegenError::InvalidIr(format!(
+            "list mutation slot {slot} is not allocated in '{function_name}'"
+        ))
+    })?;
+    let index_value = compile_expression(
+        context,
+        module,
+        builder,
+        index,
+        slots,
+        functions,
+        loop_targets,
+    )?
+    .into_int_value();
+    let replacement_value = compile_expression(
+        context,
+        module,
+        builder,
+        value,
+        slots,
+        functions,
+        loop_targets,
+    )?;
+
+    let list_type = IrType::List(Box::new(value.ty.clone()));
+    let list_struct_type = llvm_type(context, &list_type)?.into_struct_type();
+    let list_value = builder
+        .build_load(list_struct_type, list_pointer, "list.set.list")
+        .map_err(builder_error)?
+        .into_struct_value();
+    let head = builder
+        .build_extract_value(list_value, 0, "list.set.head")
+        .map_err(builder_error)?
+        .into_pointer_value();
+    let length = builder
+        .build_extract_value(list_value, 1, "list.set.length")
+        .map_err(builder_error)?
+        .into_int_value();
+
+    let negative = builder
+        .build_int_compare(
+            IntPredicate::SLT,
+            index_value,
+            context.i64_type().const_zero(),
+            "list.set.negative",
+        )
+        .map_err(builder_error)?;
+    let out_of_bounds = builder
+        .build_int_compare(IntPredicate::SGE, index_value, length, "list.set.oob")
+        .map_err(builder_error)?;
+    let invalid = builder
+        .build_or(negative, out_of_bounds, "list.set.invalid")
+        .map_err(builder_error)?;
+    emit_trap_if(context, module, builder, invalid, "list.set.bounds")?;
+
+    let node_type = llvm_list_node_type(
+        context,
+        match &list_type {
+            IrType::List(element) => element,
+            _ => unreachable!(),
+        },
+    )?;
+    let cursor_pointer = build_entry_alloca(
+        context,
+        function_value,
+        context.ptr_type(AddressSpace::default()).into(),
+        "list.set.cursor",
+    )?;
+    let counter_pointer = build_entry_alloca(
+        context,
+        function_value,
+        context.i64_type().into(),
+        "list.set.counter",
+    )?;
+    builder
+        .build_store(cursor_pointer, head)
+        .map_err(builder_error)?;
+    builder
+        .build_store(counter_pointer, context.i64_type().const_zero())
+        .map_err(builder_error)?;
+
+    let condition_block = context.append_basic_block(function_value, "list.set.cond");
+    let body_block = context.append_basic_block(function_value, "list.set.body");
+    let exit_block = context.append_basic_block(function_value, "list.set.exit");
+    builder
+        .build_unconditional_branch(condition_block)
+        .map_err(builder_error)?;
+
+    builder.position_at_end(condition_block);
+    let counter = builder
+        .build_load(
+            context.i64_type(),
+            counter_pointer,
+            "list.set.counter.value",
+        )
+        .map_err(builder_error)?
+        .into_int_value();
+    let condition = builder
+        .build_int_compare(IntPredicate::SLT, counter, index_value, "list.set.walk")
+        .map_err(builder_error)?;
+    builder
+        .build_conditional_branch(condition, body_block, exit_block)
+        .map_err(builder_error)?;
+
+    builder.position_at_end(body_block);
+    let cursor = builder
+        .build_load(
+            context.ptr_type(AddressSpace::default()),
+            cursor_pointer,
+            "list.set.cursor.value",
+        )
+        .map_err(builder_error)?
+        .into_pointer_value();
+    let next_pointer = builder
+        .build_struct_gep(node_type, cursor, 1, "list.set.next.ptr")
+        .map_err(builder_error)?;
+    let next = builder
+        .build_load(
+            context.ptr_type(AddressSpace::default()),
+            next_pointer,
+            "list.set.next",
+        )
+        .map_err(builder_error)?
+        .into_pointer_value();
+    builder
+        .build_store(cursor_pointer, next)
+        .map_err(builder_error)?;
+    let next_counter = builder
+        .build_int_add(
+            counter,
+            context.i64_type().const_int(1, false),
+            "list.set.next.counter",
+        )
+        .map_err(builder_error)?;
+    builder
+        .build_store(counter_pointer, next_counter)
+        .map_err(builder_error)?;
+    builder
+        .build_unconditional_branch(condition_block)
+        .map_err(builder_error)?;
+
+    builder.position_at_end(exit_block);
+    let cursor = builder
+        .build_load(
+            context.ptr_type(AddressSpace::default()),
+            cursor_pointer,
+            "list.set.cursor.value",
+        )
+        .map_err(builder_error)?
+        .into_pointer_value();
+    let element_pointer = builder
+        .build_struct_gep(node_type, cursor, 0, "list.set.element.ptr")
+        .map_err(builder_error)?;
+    builder
+        .build_store(element_pointer, replacement_value)
+        .map_err(builder_error)?;
     Ok(())
 }
 
@@ -978,6 +1175,21 @@ fn compile_statements<'ctx>(
                     .map_err(builder_error)?;
                 builder.position_at_end(exit_block);
             }
+            IrStatement::ListSet {
+                slot, index, value, ..
+            } => compile_list_set(
+                context,
+                module,
+                builder,
+                function_value,
+                function_name,
+                *slot,
+                index,
+                value,
+                slots,
+                functions,
+                loop_targets,
+            )?,
             IrStatement::Break { .. } => {
                 let Some((break_target, _)) = loop_targets.last() else {
                     return Err(CodegenError::InvalidIr(format!(
@@ -1843,6 +2055,14 @@ mod tests {
         }
     }
 
+    fn float_list_local(slot: usize) -> TypedExpr {
+        TypedExpr {
+            kind: IrExprKind::Local(slot),
+            ty: IrType::List(Box::new(IrType::Float)),
+            span: Span::default(),
+        }
+    }
+
     fn binary(op: IrBinaryOp, left: TypedExpr, right: TypedExpr, ty: IrType) -> TypedExpr {
         TypedExpr {
             kind: IrExprKind::Binary {
@@ -2082,6 +2302,68 @@ mod tests {
         assert!(ir.contains("@llvm.trap"));
         assert!(ir.contains("list.index.in.bounds"));
         assert!(ir.contains("list.index.next"));
+        assert!(ir.contains("list.index.value"));
+    }
+
+    #[test]
+    fn lowers_bounds_checked_list_element_mutation() {
+        let list = TypedExpr {
+            kind: IrExprKind::List(vec![float("1.5"), float("2.5"), float("3.0")]),
+            ty: IrType::List(Box::new(IrType::Float)),
+            span: Span::default(),
+        };
+        let selected = TypedExpr {
+            kind: IrExprKind::Index {
+                base: Box::new(float_list_local(0)),
+                index: Box::new(int(1)),
+            },
+            ty: IrType::Float,
+            span: Span::default(),
+        };
+        let result = TypedExpr {
+            kind: IrExprKind::If {
+                condition: Box::new(binary(IrBinaryOp::Eq, selected, float("3.5"), IrType::Bool)),
+                then_statements: Vec::new(),
+                then_value: Box::new(int(42)),
+                else_statements: Vec::new(),
+                else_value: Box::new(int(0)),
+            },
+            ty: IrType::Int,
+            span: Span::default(),
+        };
+        let function = IrFunction {
+            name: "main".to_owned(),
+            parameters: Vec::new(),
+            result: IrType::Int,
+            local_count: 1,
+            body: vec![
+                IrStatement::Let {
+                    slot: 0,
+                    value: list,
+                    span: Span::default(),
+                },
+                IrStatement::ListSet {
+                    slot: 0,
+                    index: int(1),
+                    value: float("3.5"),
+                    span: Span::default(),
+                },
+                IrStatement::Return {
+                    value: Some(result),
+                    span: Span::default(),
+                },
+            ],
+            span: Span::default(),
+        };
+        let program = Program {
+            functions: BTreeMap::from([("main".to_owned(), function)]),
+            ..Program::default()
+        };
+
+        let ir = emit_ir(&program).expect("bounds-checked Float list mutation should lower");
+        assert!(ir.contains("list.set.invalid"));
+        assert!(ir.contains("list.set.element.ptr"));
+        assert!(ir.contains("store double 3.500000e+00"));
         assert!(ir.contains("list.index.value"));
     }
 

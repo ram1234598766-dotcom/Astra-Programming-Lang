@@ -229,3 +229,21 @@ jobs:
           float_native_trap_status=$?
           set -e
           test "$float_native_trap_status" -ne 0
+          for invalid_index in -1 2; do
+            invalid_set_source="/tmp/astra-phase4-list-set-oob-$invalid_index.astra"
+            printf 'fn main() -> Int {\n    var values = [10, 20]\n    values[%s] = 30\n    42\n}\n' "$invalid_index" > "$invalid_set_source"
+            set +e
+            cargo run -p astra-cli -- run "$invalid_set_source" >/tmp/astra-list-set-vm-error.out 2>&1
+            invalid_set_vm_status=$?
+            set -e
+            test "$invalid_set_vm_status" -ne 0
+            invalid_set_object="/tmp/astra-phase4-list-set-oob-$invalid_index.o"
+            invalid_set_executable="/tmp/astra-phase4-list-set-oob-$invalid_index"
+            cargo run -p astra-cli --features astra-cli/native -- build "$invalid_set_source" "$invalid_set_object"
+            clang-23 "$invalid_set_object" -o "$invalid_set_executable"
+            set +e
+            "$invalid_set_executable" >/tmp/astra-list-set-native-trap.out 2>&1
+            invalid_set_native_status=$?
+            set -e
+            test "$invalid_set_native_status" -ne 0
+          done

@@ -69,15 +69,15 @@ Astra is an evolving general-purpose language project. Its Rust workspace curren
 
 - Seven active workspace crates: diagnostics, syntax, semantic analysis, IR, VM, CLI, and the optional LLVM backend.
 - A typed IR and stack-bytecode interpreter for a growing language subset.
-- `astra check`, `astra run`, `astra test`, and `astra repl` CLI workflows; optional `astra build` emits verified LLVM IR (`.ll`) or a host-native object file (`.o`) for the documented Int/Float/Bool scalar, control-flow, list iteration, and bounds-checked homogeneous list indexing subset.
+- `astra check`, `astra run`, `astra test`, and `astra repl` CLI workflows; optional `astra build` emits verified LLVM IR (`.ll`) or a host-native object file (`.o`) for the documented Int/Float/Bool scalar, control-flow, list iteration, bounds-checked homogeneous list indexing, and indexed mutation of mutable local lists.
 - Compile-time evaluation for pure literal/operator expressions.
 - Runtime support for collections, tuples, closures, records, enums, optionals, fallible values, string interpolation, lexical `defer`, and deterministic sets within the documented subset.
 - Source-mapped runtime diagnostics and structured expected-error causes.
 - A bounded VM with instruction, stack, depth, collection-element, and estimated allocation-byte budgets.
 
-**Latest working-tree verification:** the default workspace suite passes 585 tests; the LLVM-enabled workspace suite passes 595 tests, including ten backend tests. Strict Clippy passes for the LLVM backend, CLI, VM, and semantic-analysis crates. All 25 `.astra` examples pass CLI check/run, and all ten LLVM proof programs match the VM result (`42`) in native executables using LLVM 23.1.8. GitHub Actions run `50615781294` passed both `validate` and `llvm-native` jobs for the Float lowering commit. The badge above reflects the current `main` workflow state.
+**Latest working-tree verification:** the default workspace suite passes 585 tests; the LLVM-enabled workspace suite passes 596 tests, including eleven backend tests. Strict Clippy passes for the LLVM backend, CLI, VM, and semantic-analysis crates. All 25 `.astra` examples pass CLI check/run, and all ten LLVM proof programs match the VM result (`42`) in native executables using LLVM 23.1.8. GitHub Actions run `50616244530` passed both `validate` and `llvm-native` jobs for the Float-list checkpoint; list-mutation CI coverage is pending. The badge above reflects the current `main` workflow state.
 
-Phase 3 has been accepted. The optional LLVM 23.1.8 backend supports Int/Bool/Float scalar functions, integer and floating-point arithmetic/comparisons, short-circuit boolean operations, value-producing conditionals with branch statements, statement-level `if`/`while`/integer `for` ranges/`for-each` list iteration/`break`/`continue`/scope lowering, stack-backed homogeneous list literals, and bounds-checked dynamic list indexing (including list parameters). List mutation, list-returning functions, maps, and tuples remain explicitly unsupported in native code generation. Native parity for the current subset has passed locally; broader language coverage remains Phase 4 work. See [STATUS.md](STATUS.md) for evidence and remaining scope.
+Phase 3 has been accepted. The optional LLVM 23.1.8 backend supports Int/Bool/Float scalar functions, integer and floating-point arithmetic/comparisons, short-circuit boolean operations, value-producing conditionals with branch statements, statement-level `if`/`while`/integer `for` ranges/`for-each` list iteration/`break`/`continue`/scope lowering, stack-backed homogeneous list literals, and bounds-checked dynamic list indexing (including list parameters). Indexed mutation of a mutable local list (`values[index] = value`) is supported with bounds checks; list-returning functions, maps, and tuples remain explicitly unsupported in native code generation. Native parity for the current subset has passed locally; broader language coverage remains Phase 4 work. See [STATUS.md](STATUS.md) for evidence and remaining scope.
 
 </details>
 
@@ -277,7 +277,7 @@ Set elements are unique and iteration is sorted. The current runtime supports `I
 
 ## Architecture
 
-Astra uses one semantic pipeline before executable lowering. The VM path is implemented. Phase 4 adds an opt-in LLVM IR backend for a scalar/control-flow/list subset, including statement-level conditionals, loops, `for-each` over stack-backed lists, and bounds-checked dynamic list indexing, plus Float arithmetic and comparisons. The CLI emits verified `.ll` text or host-native `.o` object files; Clang can link the object into an executable. Automated parity coverage includes scalar expressions, short-circuit logic, structured control flow, integer ranges, nested list iteration, empty lists, and list indexing through function parameters; all ten native proof programs pass locally against LLVM 23.1.8, including floating-point arithmetic and comparison with VM-compatible division-by-zero traps.
+Astra uses one semantic pipeline before executable lowering. The VM path is implemented. Phase 4 adds an opt-in LLVM IR backend for a scalar/control-flow/list subset, including statement-level conditionals, loops, `for-each` over stack-backed lists, and bounds-checked dynamic list indexing, plus Float arithmetic and comparisons. The CLI emits verified `.ll` text or host-native `.o` object files; Clang can link the object into an executable. Automated parity coverage includes scalar expressions, short-circuit logic, structured control flow, integer ranges, nested list iteration, empty lists, and list indexing through function parameters; all ten native proof programs pass locally against LLVM 23.1.8, including mutable `List<Float>` elements and floating-point arithmetic/comparisons with VM-compatible division-by-zero traps.
 
 ```mermaid
 flowchart TD
@@ -332,7 +332,7 @@ Open an example directly in GitHub to explore the source. Run it with `cargo run
 | [phase4-native-for-each-proof.astra](examples/phase4-native-for-each-proof.astra) | Builds and iterates nested lists inside a loop, exercises `continue`/`break`, and checks an empty list |
 | [phase4-native-list-index-proof.astra](examples/phase4-native-list-index-proof.astra) | Reads list elements with bounds-checked indexing on local and function-parameter lists |
 | [phase4-native-float-proof.astra](examples/phase4-native-float-proof.astra) | Exercises Float parameters/returns, unary negation, arithmetic, and comparison |
-| [phase4-native-float-list-proof.astra](examples/phase4-native-float-list-proof.astra) | Exercises homogeneous `List<Float>` literals, iteration, parameter passing, and bounds-checked indexing |
+| [phase4-native-float-list-proof.astra](examples/phase4-native-float-list-proof.astra) | Exercises homogeneous `List<Float>` literals, indexed mutation, iteration, parameter passing, and bounds-checked indexing |
 | [phase3-closures.astra](examples/phase3-closures.astra) | Closure capture, function values, returned closures |
 | [phase3-string-interpolation.astra](examples/phase3-string-interpolation.astra) | Scalar interpolation and escaped braces |
 | [phase3-map.astra](examples/phase3-map.astra) | Map insertion and replacement |

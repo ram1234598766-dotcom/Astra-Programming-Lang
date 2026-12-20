@@ -79,6 +79,12 @@ D005 was approved by the project owner on 2026-12-19: LLVM 23.1.8 with Inkwell 0
 - Added `examples/phase4-native-float-list-proof.astra`: a homogeneous `List<Float>` is constructed, passed by value to a function, dynamically indexed with the existing bounds checks, and iterated with a Float accumulator using compound assignment. Both VM and native LLVM/Clang 23.1.8 execution return `42`.
 - Added the Float-list differential proof to the hosted LLVM workflow. All 25 examples pass CLI check/run, and all ten VM/native proof executables match (`42`) on LLVM/Clang 23.1.8. Hosted validation for the Float-list follow-up commit is pending.
 
+## Phase 4 LLVM list element mutation - 2026-12-20 (working tree)
+
+- Implemented native lowering for `IrStatement::ListSet` on mutable local homogeneous lists. The backend checks that an index is non-negative and below the list length before walking the linked nodes, then stores the replacement using the list element's LLVM type. Invalid indexes branch to `llvm.trap` before dereferencing or writing a node.
+- Added backend regression coverage for Float list mutation and extended `examples/phase4-native-float-list-proof.astra` to mutate an element before iteration and function-parameter indexing. VM and native execution both return `42`; all ten native proof programs pass locally.
+- Added CI cases for negative and upper-bound list mutation. The LLVM-enabled workspace suite passes 596 tests (eleven backend tests), strict Clippy passes for the backend/CLI/VM/semantic crates, all 25 examples pass CLI check/run, and all ten VM/native proof executables match (`42`). Local negative-index and upper-bound mutation checks confirm VM errors and native `llvm.trap` paths (status 132). Hosted validation for this working-tree change is pending.
+
 ## Current verified result
 
 - [x] Root Cargo workspace with astra-diagnostics, astra-syntax, astra-sema, astra-ir, astra-vm, astra-cli, and optional astra-llvm.

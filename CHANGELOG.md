@@ -6,10 +6,16 @@ The project is in pre-release development. Changes remain under **Unreleased** u
 
 ## [Unreleased]
 
+### Phase 4 LLVM bounds-checked list element mutation - 2026-12-20 (working branch)
+
+- Implemented native `ListSet` lowering for mutable local homogeneous lists. The generated code evaluates the index/value, checks negative and upper-bound indexes before traversing nodes, and stores the replacement in the selected node. Invalid indexes call `llvm.trap` before any invalid node access.
+- Added a backend regression and extended `examples/phase4-native-float-list-proof.astra` to mutate a `List<Float>` element before iterating and reading it through a function parameter. The VM and native executable both return `42`.
+- Extended the LLVM CI workflow with negative-index and upper-bound list-mutation trap checks. The LLVM-enabled workspace suite passes 596 tests (eleven backend tests), strict targeted Clippy passes, all 25 examples and ten VM/native proof programs pass, and local invalid-index checks confirm both backends fail safely. Hosted validation for this follow-up commit is pending.
+
 ### Phase 4 LLVM Float collection parity - 2026-12-20 (working branch)
 
 - Added `examples/phase4-native-float-list-proof.astra` to exercise a homogeneous `List<Float>` literal, Float list parameter passing, bounds-checked dynamic indexing, `for-each` iteration, and Float compound assignment. The VM and native LLVM executable both return `42`.
-- Extended the hosted LLVM job with this Float-list differential test. Local VM/native validation passes; the all-example sweep and hosted workflow for this follow-up are pending.
+- Extended the hosted LLVM job with this Float-list differential test. All 25 examples and ten VM/native proof programs passed locally; hosted run `50616244530` passed both jobs.
 
 ### Phase 4 LLVM floating-point native lowering - 2026-12-20 (working branch)
 
