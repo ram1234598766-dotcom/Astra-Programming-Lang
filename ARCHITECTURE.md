@@ -218,7 +218,7 @@ The IR distinguishes:
 - **Optionals:** explicit presence/absence branches.
 - **Panics:** exceptional runtime failure for programmer errors and invariant violations; include stack/source metadata.
 
-The VM and native backend must share the same language-level failure meaning. In the current Phase 4 scalar prototype, failed assertions and checked integer arithmetic terminate through the LLVM `llvm.trap` intrinsic; the VM reports structured runtime diagnostics. This is an explicit prototype boundary, not yet full diagnostic parity. A future native runtime ABI must preserve error categories and source meaning without allowing an unwinding panic to cross a C ABI boundary. No arbitrary exception mechanism is exposed in Astra 0.1.
+The VM and native backend must share the same language-level failure meaning for the supported subset. Under approved decision D034, the Phase 4 scalar LLVM backend reports assertion and checked-arithmetic failures through the versioned `RuntimeFailureAbiV1` contract, with stable error categories, VM-compatible messages, exit status 1, and the primary source file/line/column when source metadata is available. The native runtime does not unwind through the C ABI. Native stack-trace formatting may differ: this Phase 4 scalar milestone reports the primary failure location only and does not maintain ordered Astra-to-Astra call frames. This is an explicit scope boundary, not a claim of full-language native execution; broader native runtime values, call-frame tracking, and cross-platform backend validation remain future work. No arbitrary exception mechanism is exposed in Astra 0.1.
 
 ## 7. Concurrency runtime
 
