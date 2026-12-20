@@ -18,7 +18,7 @@
 Astra is an evolving general-purpose language project. Its Rust workspace currently contains a UTF-8-aware lexer and parser, static semantic analysis, typed intermediate representation (IR), bytecode compiler, bounded virtual machine (VM), and a command-line interface (CLI).
 
 > [!IMPORTANT]
-> **Astra is a development-stage language, not a finished production compiler.** Phases 1–3 are accepted for their documented scopes. Phase 4 is in progress: the opt-in LLVM backend supports a limited scalar subset with native control flow and checked integer arithmetic. The VM and native backend remain prototypes; do not assume every construct accepted by semantic analysis can already execute.
+> **Astra is a development-stage language, not a finished production compiler.** Phases 1–4 are accepted for their documented scopes. Phase 4 accepts an opt-in LLVM backend for a limited Int/Bool/Float scalar subset with native control flow, checked arithmetic, and VM/native runtime-diagnostic parity. The VM and native backend remain prototypes; do not assume every construct accepted by semantic analysis can already execute.
 
 ---
 
@@ -56,20 +56,20 @@ Astra is an evolving general-purpose language project. Its Rust workspace curren
 | **Minimum Rust version** | 1.85 |
 | **Workspace version** | 0.1.0 (development) |
 | **License** | MIT |
-| **Current milestone** | Phase 4: optional LLVM backend and VM/native parity work |
+| **Current milestone** | Phase 4 accepted: optional scalar LLVM backend and VM/native parity |
 | **Current executable path** | Source → parser → semantic checker → typed IR → bytecode → VM |
 | **Optional native path** | Typed IR → `astra-llvm` → verified LLVM IR or host-native object file (Int/Bool/Float scalar subset, `if`, `while`, integer-range `for`, nested `break`/`continue`, checked signed arithmetic, guarded division/remainder) |
 
 ## Project status
 ## Phase 4 readiness
 
-See [the Phase 4 LLVM readiness report](docs/PHASE4-READINESS-REPORT.md) for verified features, CI evidence, reproduction commands, and remaining scope. Native assertion and arithmetic failure diagnostics now match the VM's error category/message, primary source location, and exit status; native call-frame reporting remains a documented limitation. Phase 4 remains in progress pending architecture/owner review.
+See [the Phase 4 LLVM readiness report](docs/PHASE4-READINESS-REPORT.md) for accepted scope, verified features, CI evidence, reproduction commands, and remaining limitations. Under owner-approved [decision D034](DECISIONS.md), native assertion and arithmetic failures match the VM's error category/message, primary source location, and exit status for the covered cases. Native call-frame reporting remains outside the accepted scalar backend scope.
 
 
 <details open>
 <summary><strong>Current milestone and verified snapshot</strong></summary>
 
-**Phase 4 is in progress. Phase 3 was accepted by the project owner on 2026-12-19.** The LLVM backend now lowers statement-level `if`, `while`, and integer-range `for` loops, including nested `break` and `continue`; signed integer addition, subtraction, multiplication, and negation are checked using widened arithmetic. Integer `//` and `%` guard zero divisors and signed overflow; `/` returns Float for Int operands and guards Int/Float zero divisors, including negative zero. Native Float lowering has VM/native proofs for arithmetic, comparisons, unary negation, Float function arguments/returns, and Float remainder. Source-level parity proofs now cover conditional branches, short-circuiting, range loops, while-loop control flow, and valid negative integer arithmetic. Native assertion and checked-arithmetic failures now use the versioned `RuntimeFailureAbiV1` reporting path when source metadata is available. Differential CI compares VM/native exit status, error category/message, and primary source location across the covered assertion, overflow, and division-by-zero cases. Native call-frame reporting remains a documented limitation. The current implementation includes:
+**Phase 4 was accepted on 2026-12-20 for the documented scalar LLVM backend under D034. Phase 3 was accepted on 2026-12-19.** The LLVM backend now lowers statement-level `if`, `while`, and integer-range `for` loops, including nested `break` and `continue`; signed integer addition, subtraction, multiplication, and negation are checked using widened arithmetic. Integer `//` and `%` guard zero divisors and signed overflow; `/` returns Float for Int operands and guards Int/Float zero divisors, including negative zero. Native Float lowering has VM/native proofs for arithmetic, comparisons, unary negation, Float function arguments/returns, and Float remainder. Source-level parity proofs now cover conditional branches, short-circuiting, range loops, while-loop control flow, and valid negative integer arithmetic. Native assertion and checked-arithmetic failures now use the versioned `RuntimeFailureAbiV1` reporting path when source metadata is available. Differential CI compares VM/native exit status, error category/message, and primary source location across the covered assertion, overflow, and division-by-zero cases. Native call-frame reporting remains a documented limitation. The current implementation includes:
 
 - Seven active workspace crates: diagnostics, syntax, semantic analysis, IR, VM, CLI, and the optional LLVM backend.
 - A typed IR and stack-bytecode interpreter for a growing language subset.
@@ -471,7 +471,7 @@ Astra is developed in explicit phases and recorded decisions rather than silentl
 | Phase 1 | Syntax, diagnostics, parser, formatter foundations | Accepted |
 | Phase 2 | Static semantic analysis for the documented subset | Accepted |
 | Phase 3 | Typed IR, bytecode VM, compile-time evaluation, CLI | Accepted by owner 2026-12-19 |
-| Phase 4 | LLVM native backend with VM/native differential tests | In progress |
+| Phase 4 | LLVM native scalar backend with VM/native differential tests | Accepted for documented scope |
 | Later phases | WebAssembly, runtime/ownership, packages, standard library, LSP | Planned |
 
 Approved compiler/backend decision D005 pins LLVM 23.1.8 with Inkwell 0.11.0 (`llvm23-1`). The approved runtime decisions currently include D015–D033. Highlights:
@@ -502,7 +502,7 @@ See [DECISIONS.md](DECISIONS.md) for the exact contracts and approval history. T
 <details>
 <summary><strong>Is Astra ready for production?</strong></summary>
 
-No. Astra is an actively developed prototype. The semantic foundations are substantial, but the executable VM and initial LLVM backend support only documented subsets; Phase 4 remains in progress.
+No. Astra is an actively developed prototype. The semantic foundations are substantial, but the executable VM and initial LLVM backend support only documented subsets; Phase 4 is accepted for its documented scalar backend scope.
 
 </details>
 
