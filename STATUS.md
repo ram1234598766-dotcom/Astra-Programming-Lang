@@ -739,3 +739,8 @@ No Phase 3 commit or push has been made. Continue local implementation and testi
 - Fresh isolated-target Windows workspace validation passed 563 tests (4 diagnostics, 12 CLI unit, 3 CLI integration, 1 runtime-diagnostics integration, 34 IR, 312 semantic, 63 syntax, and 134 VM). Workspace check, formatting, and `git diff --check` passed. Strict VM Clippy (`--no-deps`) also passed.
 - Added regression coverage proving cleanup panics after a recoverable runtime error remain host panics and still drain all nested scopes. Deferred bytecode source maps now include generated branch/control-flow instructions, and the synthetic deferred function keeps its instruction/source-map lengths aligned.
 - D032 implementation and validation are complete. Changes remain local and uncommitted; no commit or push was made.
+
+
+### Phase 4 native Float lowering checkpoint - 2026-12-20
+
+The opt-in LLVM backend now lowers Float literals to IEEE-754 `double`, supports Float local slots and function signatures, unary negation, arithmetic operators (`+`, `-`, `*`, `/`, `%`), and Float comparisons. Equality uses ordered-equal, inequality uses unordered-not-equal, and relational comparisons use ordered predicates. Invalid Float literals and invalid Float operator combinations return structured code-generation errors. Added `examples/phase4-native-float-proof.astra`; the LLVM CI job compares its VM result with a linked native executable. Hosted validation is pending; do not treat this checkpoint as merged or accepted until both CI jobs pass.
