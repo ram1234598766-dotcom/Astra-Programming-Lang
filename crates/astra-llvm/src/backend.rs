@@ -898,7 +898,8 @@ fn guard_integer_overflow<'ctx>(
     trap: FunctionValue<'ctx>,
 ) -> Result<inkwell::values::IntValue<'ctx>, CodegenError> {
     let wide_type = context.i128_type();
-    let minimum = wide_type.const_int(i64::MIN.unsigned_abs(), true);
+    // Sign-extend bit 63 into i128 to represent i64::MIN, not positive 2^63.
+    let minimum = wide_type.const_int(1_u64 << 63, true);
     let maximum = wide_type.const_int(i64::MAX as u64, false);
     let below_minimum = builder
         .build_int_compare(IntPredicate::SLT, wide_result, minimum, "integer.below.min")
@@ -1487,6 +1488,7 @@ mod tests {
         assert!(ir.contains("mul i128"));
         assert!(ir.contains("sub i128 0,"));
         assert!(ir.contains("icmp slt i128"));
+        assert!(ir.contains("i128 -9223372036854775808"), "unexpected widened minimum constant in LLVM IR:\n{ir}");
         assert!(ir.contains("icmp sgt i128"));
         assert!(ir.contains("integer.overflow"));
         assert!(ir.contains("llvm.trap"));
