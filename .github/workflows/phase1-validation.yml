@@ -305,6 +305,16 @@ jobs:
           set -e
           test "$true_division_status" -eq 42
           test "$vm_true_division_output" -eq "$true_division_status"
+          vm_true_division_call_output="$(cargo run -p astra-cli -- run examples/phase4-native-true-division-call-proof.astra)"
+          test "$vm_true_division_call_output" = "42"
+          cargo run -p astra-cli --features astra-cli/native -- build examples/phase4-native-true-division-call-proof.astra /tmp/astra-phase4-true-division-call-proof.o
+          clang-23 /tmp/astra-phase4-true-division-call-proof.o -o /tmp/astra-phase4-true-division-call-proof
+          set +e
+          /tmp/astra-phase4-true-division-call-proof
+          true_division_call_status=$?
+          set -e
+          test "$true_division_call_status" -eq 42
+          test "$vm_true_division_call_output" -eq "$true_division_call_status"
           check_overflow_trap examples/phase4-native-int-true-div-zero-trap.astra astra-int-true-div-zero
           check_overflow_trap examples/phase4-native-float-div-zero-trap.astra astra-float-div-zero
           check_overflow_trap examples/phase4-native-float-negative-zero-div-trap.astra astra-float-negative-zero-div
