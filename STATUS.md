@@ -105,7 +105,7 @@ Phase 4 remains in progress. No phase acceptance or release is claimed.
 - **PR #35 — Int true division:** corrected LLVM lowering for `Int / Int` to sign-convert both operands to Float and emit `fdiv`, matching the VM's Float result. `//` and `%` remain checked signed integer operations.
 - **Zero-divisor checks:** native Int and Float true division now reject positive and negative zero through the native trap path, matching VM rejection. `i64::MIN / -1` remains valid true division and is covered by the source proof.
 - Added source-level VM/native proofs for fractional positive/negative quotients, signed minimum divided by -1, and Int/Float division by zero including negative zero.
-- PR #35 merged as `d9d4f21cab689e8cbefd264e292c5126b8a089bb`; PR run `50643918414` passed both workspace and LLVM-native validation. Post-merge run `50644132789` is pending.
+- PR #35 merged as `d9d4f21cab689e8cbefd264e292c5126b8a089bb`; PR run `50643918414` passed both workspace and LLVM-native validation. Post-merge `main` run `50644132789` passed both workspace and LLVM-native validation jobs.
 
 Phase 4 remains in progress. No phase acceptance or release is claimed.
 
