@@ -9,7 +9,7 @@ use inkwell::{
     module::Module,
     targets::{CodeModel, FileType, InitializationConfig, RelocMode, Target, TargetMachine},
     types::{BasicMetadataTypeEnum, BasicType, BasicTypeEnum},
-    values::{BasicBlock, BasicMetadataValueEnum, BasicValue, BasicValueEnum, FunctionValue, PointerValue},
+    values::{BasicMetadataValueEnum, BasicValue, BasicValueEnum, FunctionValue, PointerValue},
 };
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -230,14 +230,21 @@ fn collect_slot_types(
                         "local slot {slot} is outside function '{function_name}'"
                     )));
                 };
-                if slot_type.as_ref().is_some_and(|existing| existing != &value.ty) {
+                if slot_type
+                    .as_ref()
+                    .is_some_and(|existing| existing != &value.ty)
+                {
                     return Err(CodegenError::InvalidIr(format!(
                         "local slot {slot} changes type in '{function_name}'"
                     )));
                 }
                 *slot_type = Some(value.ty.clone());
             }
-            IrStatement::If { then_body, else_body, .. } => {
+            IrStatement::If {
+                then_body,
+                else_body,
+                ..
+            } => {
                 collect_slot_types(then_body, slot_types, function_name)?;
                 collect_slot_types(else_body, slot_types, function_name)?;
             }
@@ -362,21 +369,41 @@ fn compile_statements<'ctx>(
                     builder.build_unreachable().map_err(builder_error)?;
                 }
             }
-            IrStatement::While { condition, body, .. } => {
+            IrStatement::While {
+                condition, body, ..
+            } => {
                 let condition_block = context.append_basic_block(function_value, "while.condition");
                 let body_block = context.append_basic_block(function_value, "while.body");
                 let exit_block = context.append_basic_block(function_value, "while.exit");
-                builder.build_unconditional_branch(condition_block).map_err(builder_error)?;
+                builder
+                    .build_unconditional_branch(condition_block)
+                    .map_err(builder_error)?;
                 builder.position_at_end(condition_block);
                 let condition = compile_expression(context, builder, condition, slots, functions)?
                     .into_int_value();
-                builder.build_conditional_branch(condition, body_block, exit_block).map_err(builder_error)?;
+                builder
+                    .build_conditional_branch(condition, body_block, exit_block)
+                    .map_err(builder_error)?;
                 loop_targets.push((condition_block, exit_block));
                 builder.position_at_end(body_block);
-                compile_statements(context, builder, function_value, body, slots, functions, function_name, loop_targets)?;
+                compile_statements(
+                    context,
+                    builder,
+                    function_value,
+                    body,
+                    slots,
+                    functions,
+                    function_name,
+                    loop_targets,
+                )?;
                 loop_targets.pop();
-                if builder.get_insert_block().is_some_and(|block| block.get_terminator().is_none()) {
-                    builder.build_unconditional_branch(condition_block).map_err(builder_error)?;
+                if builder
+                    .get_insert_block()
+                    .is_some_and(|block| block.get_terminator().is_none())
+                {
+                    builder
+                        .build_unconditional_branch(condition_block)
+                        .map_err(builder_error)?;
                 }
                 builder.position_at_end(exit_block);
             }
@@ -384,13 +411,17 @@ fn compile_statements<'ctx>(
                 let Some((_, exit_block)) = loop_targets.last() else {
                     return Err(CodegenError::InvalidIr("break outside loop".to_owned()));
                 };
-                builder.build_unconditional_branch(*exit_block).map_err(builder_error)?;
+                builder
+                    .build_unconditional_branch(*exit_block)
+                    .map_err(builder_error)?;
             }
             IrStatement::Continue { .. } => {
                 let Some((condition_block, _)) = loop_targets.last() else {
                     return Err(CodegenError::InvalidIr("continue outside loop".to_owned()));
                 };
-                builder.build_unconditional_branch(*condition_block).map_err(builder_error)?;
+                builder
+                    .build_unconditional_branch(*condition_block)
+                    .map_err(builder_error)?;
             }
             IrStatement::Scope { body, .. } => {
                 compile_statements(
@@ -966,8 +997,12 @@ mod tests {
                     condition,
                     body: vec![IrStatement::If {
                         condition: branch_condition,
-                        then_body: vec![IrStatement::Break { span: Span::default() }],
-                        else_body: vec![IrStatement::Continue { span: Span::default() }],
+                        then_body: vec![IrStatement::Break {
+                            span: Span::default(),
+                        }],
+                        else_body: vec![IrStatement::Continue {
+                            span: Span::default(),
+                        }],
                         span: Span::default(),
                     }],
                     span: Span::default(),
