@@ -231,20 +231,98 @@ fn collect_slot_types(
                     )));
                 }
                 *slot_type = Some(value.ty.clone());
+                collect_expression_slot_types(function_name, value, slot_types)?;
+            }
+            IrStatement::Return {
+                value: Some(value), ..
+            }
+            | IrStatement::Fail { value, .. }
+            | IrStatement::Evaluate { value, .. }
+            | IrStatement::Defer { value, .. }
+            | IrStatement::RecordSet { value, .. } => {
+                collect_expression_slot_types(function_name, value, slot_types)?;
+            }
+            IrStatement::Assert { condition, .. } => {
+                collect_expression_slot_types(function_name, condition, slot_types)?;
             }
             IrStatement::If {
+                condition,
                 then_body,
                 else_body,
                 ..
             } => {
+                collect_expression_slot_types(function_name, condition, slot_types)?;
                 collect_slot_types(function_name, then_body, slot_types)?;
                 collect_slot_types(function_name, else_body, slot_types)?;
             }
-            IrStatement::While { body, .. } | IrStatement::Scope { body, .. } => {
+            IrStatement::While {
+                condition, body, ..
+            } => {
+                collect_expression_slot_types(function_name, condition, slot_types)?;
                 collect_slot_types(function_name, body, slot_types)?;
             }
-            _ => {}
+            IrStatement::Scope { body, .. } => {
+                collect_slot_types(function_name, body, slot_types)?;
+            }
+            IrStatement::ListSet { index, value, .. } => {
+                collect_expression_slot_types(function_name, index, slot_types)?;
+                collect_expression_slot_types(function_name, value, slot_types)?;
+            }
+            IrStatement::MapSet { key, value, .. } => {
+                collect_expression_slot_types(function_name, key, slot_types)?;
+                collect_expression_slot_types(function_name, value, slot_types)?;
+            }
+            IrStatement::ForEach { iterable, body, .. } => {
+                collect_expression_slot_types(function_name, iterable, slot_types)?;
+                collect_slot_types(function_name, body, slot_types)?;
+            }
+            IrStatement::ForRange {
+                start, end, body, ..
+            } => {
+                collect_expression_slot_types(function_name, start, slot_types)?;
+                collect_expression_slot_types(function_name, end, slot_types)?;
+                collect_slot_types(function_name, body, slot_types)?;
+            }
+            IrStatement::Return { value: None, .. }
+            | IrStatement::Break { .. }
+            | IrStatement::Continue { .. } => {}
         }
+    }
+    Ok(())
+}
+
+fn collect_expression_slot_types(
+    function_name: &str,
+    expression: &TypedExpr,
+    slot_types: &mut [Option<IrType>],
+) -> Result<(), CodegenError> {
+    match &expression.kind {
+        IrExprKind::Neg(value) | IrExprKind::Not(value) => {
+            collect_expression_slot_types(function_name, value, slot_types)?;
+        }
+        IrExprKind::Binary { left, right, .. } => {
+            collect_expression_slot_types(function_name, left, slot_types)?;
+            collect_expression_slot_types(function_name, right, slot_types)?;
+        }
+        IrExprKind::If {
+            condition,
+            then_statements,
+            then_value,
+            else_statements,
+            else_value,
+        } => {
+            collect_expression_slot_types(function_name, condition, slot_types)?;
+            collect_slot_types(function_name, then_statements, slot_types)?;
+            collect_expression_slot_types(function_name, then_value, slot_types)?;
+            collect_slot_types(function_name, else_statements, slot_types)?;
+            collect_expression_slot_types(function_name, else_value, slot_types)?;
+        }
+        IrExprKind::Call { arguments, .. } => {
+            for argument in arguments {
+                collect_expression_slot_types(function_name, argument, slot_types)?;
+            }
+        }
+        _ => {}
     }
     Ok(())
 }
@@ -270,7 +348,8 @@ fn compile_statements<'ctx>(
 
         match statement {
             IrStatement::Let { slot, value, .. } | IrStatement::Assign { slot, value, .. } => {
-                let result = compile_expression(context, builder, value, slots, functions)?;
+                let result =
+                    compile_expression(context, builder, value, slots, functions, loop_targets)?;
                 let pointer = slots.get(*slot).and_then(|slot| *slot).ok_or_else(|| {
                     CodegenError::InvalidIr(format!(
                         "local slot {slot} is not allocated in '{function_name}'"
@@ -283,17 +362,27 @@ fn compile_statements<'ctx>(
             IrStatement::Return { value, .. } => {
                 let result = value
                     .as_ref()
-                    .map(|value| compile_expression(context, builder, value, slots, functions))
+                    .map(|value| {
+                        compile_expression(context, builder, value, slots, functions, loop_targets)
+                    })
                     .transpose()?;
                 let return_value = result.as_ref().map(|value| value as &dyn BasicValue);
                 builder.build_return(return_value).map_err(builder_error)?;
             }
             IrStatement::Evaluate { value, .. } => {
-                let _ = compile_expression(context, builder, value, slots, functions)?;
+                let _ =
+                    compile_expression(context, builder, value, slots, functions, loop_targets)?;
             }
             IrStatement::Assert { condition, .. } => {
-                let value = compile_expression(context, builder, condition, slots, functions)?
-                    .into_int_value();
+                let value = compile_expression(
+                    context,
+                    builder,
+                    condition,
+                    slots,
+                    functions,
+                    loop_targets,
+                )?
+                .into_int_value();
                 let pass = context.append_basic_block(function_value, "assert.pass");
                 let fail = context.append_basic_block(function_value, "assert.fail");
                 builder
@@ -309,8 +398,15 @@ fn compile_statements<'ctx>(
                 else_body,
                 ..
             } => {
-                let condition = compile_expression(context, builder, condition, slots, functions)?
-                    .into_int_value();
+                let condition = compile_expression(
+                    context,
+                    builder,
+                    condition,
+                    slots,
+                    functions,
+                    loop_targets,
+                )?
+                .into_int_value();
                 let then_block = context.append_basic_block(function_value, "if.then");
                 let else_block = context.append_basic_block(function_value, "if.else");
                 let merge_block = context.append_basic_block(function_value, "if.merge");
@@ -376,8 +472,15 @@ fn compile_statements<'ctx>(
                     .map_err(builder_error)?;
 
                 builder.position_at_end(condition_block);
-                let condition = compile_expression(context, builder, condition, slots, functions)?
-                    .into_int_value();
+                let condition = compile_expression(
+                    context,
+                    builder,
+                    condition,
+                    slots,
+                    functions,
+                    loop_targets,
+                )?
+                .into_int_value();
                 builder
                     .build_conditional_branch(condition, body_block, exit_block)
                     .map_err(builder_error)?;
@@ -453,6 +556,7 @@ fn compile_expression<'ctx>(
     expression: &TypedExpr,
     slots: &[Option<PointerValue<'ctx>>],
     functions: &BTreeMap<String, FunctionValue<'ctx>>,
+    loop_targets: &mut Vec<(BasicBlock<'ctx>, BasicBlock<'ctx>)>,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     match &expression.kind {
         IrExprKind::Int(value) => Ok(context
@@ -473,7 +577,8 @@ fn compile_expression<'ctx>(
         }
         IrExprKind::Neg(value) => {
             let value =
-                compile_expression(context, builder, value, slots, functions)?.into_int_value();
+                compile_expression(context, builder, value, slots, functions, loop_targets)?
+                    .into_int_value();
             builder
                 .build_int_neg(value, "neg")
                 .map(Into::into)
@@ -481,20 +586,31 @@ fn compile_expression<'ctx>(
         }
         IrExprKind::Not(value) => {
             let value =
-                compile_expression(context, builder, value, slots, functions)?.into_int_value();
+                compile_expression(context, builder, value, slots, functions, loop_targets)?
+                    .into_int_value();
             builder
                 .build_not(value, "not")
                 .map(Into::into)
                 .map_err(builder_error)
         }
         IrExprKind::Binary { op, left, right } => {
-            let left =
-                compile_expression(context, builder, left, slots, functions)?.into_int_value();
+            let left = compile_expression(context, builder, left, slots, functions, loop_targets)?
+                .into_int_value();
             if matches!(op, IrBinaryOp::And | IrBinaryOp::Or) {
-                return compile_short_circuit(context, builder, *op, left, right, slots, functions);
+                return compile_short_circuit(
+                    context,
+                    builder,
+                    *op,
+                    left,
+                    right,
+                    slots,
+                    functions,
+                    loop_targets,
+                );
             }
             let right =
-                compile_expression(context, builder, right, slots, functions)?.into_int_value();
+                compile_expression(context, builder, right, slots, functions, loop_targets)?
+                    .into_int_value();
             let value = match op {
                 IrBinaryOp::Add => builder.build_int_add(left, right, "add"),
                 IrBinaryOp::Sub => builder.build_int_sub(left, right, "sub"),
@@ -524,19 +640,16 @@ fn compile_expression<'ctx>(
             else_statements,
             else_value,
         } => {
-            if !then_statements.is_empty() || !else_statements.is_empty() {
-                return Err(CodegenError::Unsupported(
-                    "if expressions with branch statements are not supported yet".to_owned(),
-                ));
-            }
             let condition =
-                compile_expression(context, builder, condition, slots, functions)?.into_int_value();
+                compile_expression(context, builder, condition, slots, functions, loop_targets)?
+                    .into_int_value();
             let function = builder
                 .get_insert_block()
                 .and_then(inkwell::basic_block::BasicBlock::get_parent)
                 .ok_or_else(|| {
                     CodegenError::InvalidIr("if expression has no parent function".to_owned())
                 })?;
+            let function_name = function.get_name().to_string_lossy().into_owned();
             let then_block = context.append_basic_block(function, "if.then");
             let else_block = context.append_basic_block(function, "if.else");
             let merge_block = context.append_basic_block(function, "if.merge");
@@ -545,7 +658,27 @@ fn compile_expression<'ctx>(
                 .map_err(builder_error)?;
 
             builder.position_at_end(then_block);
-            let then_result = compile_expression(context, builder, then_value, slots, functions)?;
+            let mut then_loop_targets = loop_targets.clone();
+            compile_statements(
+                context,
+                builder,
+                function,
+                &function_name,
+                then_statements,
+                slots,
+                functions,
+                &mut then_loop_targets,
+            )?;
+            if builder
+                .get_insert_block()
+                .is_some_and(|block| block.get_terminator().is_some())
+            {
+                return Err(CodegenError::InvalidIr(
+                    "if expression then branch terminates before producing a value".to_owned(),
+                ));
+            }
+            let then_result =
+                compile_expression(context, builder, then_value, slots, functions, loop_targets)?;
             let then_end = builder
                 .get_insert_block()
                 .ok_or_else(|| CodegenError::InvalidIr("if then branch has no block".to_owned()))?;
@@ -554,7 +687,27 @@ fn compile_expression<'ctx>(
                 .map_err(builder_error)?;
 
             builder.position_at_end(else_block);
-            let else_result = compile_expression(context, builder, else_value, slots, functions)?;
+            let mut else_loop_targets = loop_targets.clone();
+            compile_statements(
+                context,
+                builder,
+                function,
+                &function_name,
+                else_statements,
+                slots,
+                functions,
+                &mut else_loop_targets,
+            )?;
+            if builder
+                .get_insert_block()
+                .is_some_and(|block| block.get_terminator().is_some())
+            {
+                return Err(CodegenError::InvalidIr(
+                    "if expression else branch terminates before producing a value".to_owned(),
+                ));
+            }
+            let else_result =
+                compile_expression(context, builder, else_value, slots, functions, loop_targets)?;
             let else_end = builder
                 .get_insert_block()
                 .ok_or_else(|| CodegenError::InvalidIr("if else branch has no block".to_owned()))?;
@@ -579,7 +732,7 @@ fn compile_expression<'ctx>(
             let arguments = arguments
                 .iter()
                 .map(|argument| {
-                    compile_expression(context, builder, argument, slots, functions)
+                    compile_expression(context, builder, argument, slots, functions, loop_targets)
                         .map(BasicMetadataValueEnum::from)
                 })
                 .collect::<Result<Vec<_>, _>>()?;
@@ -597,7 +750,7 @@ fn compile_expression<'ctx>(
     }
 }
 
-#[allow(clippy::too_many_lines)]
+#[allow(clippy::too_many_arguments, clippy::too_many_lines)]
 fn compile_short_circuit<'ctx>(
     context: &'ctx Context,
     builder: &Builder<'ctx>,
@@ -606,6 +759,7 @@ fn compile_short_circuit<'ctx>(
     right: &TypedExpr,
     slots: &[Option<PointerValue<'ctx>>],
     functions: &BTreeMap<String, FunctionValue<'ctx>>,
+    loop_targets: &mut Vec<(BasicBlock<'ctx>, BasicBlock<'ctx>)>,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     let left_end = builder.get_insert_block().ok_or_else(|| {
         CodegenError::InvalidIr("logical expression has no insertion block".to_owned())
@@ -633,8 +787,8 @@ fn compile_short_circuit<'ctx>(
     }
 
     builder.position_at_end(right_block);
-    let right_value =
-        compile_expression(context, builder, right, slots, functions)?.into_int_value();
+    let right_value = compile_expression(context, builder, right, slots, functions, loop_targets)?
+        .into_int_value();
     let right_end = builder
         .get_insert_block()
         .ok_or_else(|| CodegenError::InvalidIr("logical right operand has no block".to_owned()))?;
@@ -689,6 +843,14 @@ mod tests {
         }
     }
 
+    fn boolean(value: bool) -> TypedExpr {
+        TypedExpr {
+            kind: IrExprKind::Bool(value),
+            ty: IrType::Bool,
+            span: Span::default(),
+        }
+    }
+
     #[test]
     fn emits_and_verifies_integer_arithmetic_function() {
         let expression = TypedExpr {
@@ -733,6 +895,64 @@ mod tests {
                 > 0
         );
         std::fs::remove_file(object_path).expect("temporary object file should be removable");
+    }
+
+    #[test]
+    fn lowers_if_expression_branch_statements_and_nested_local_slots() {
+        let expression = TypedExpr {
+            kind: IrExprKind::If {
+                condition: Box::new(boolean(true)),
+                then_statements: vec![
+                    IrStatement::Let {
+                        slot: 1,
+                        value: int(40),
+                        span: Span::default(),
+                    },
+                    IrStatement::Assign {
+                        slot: 0,
+                        value: binary(IrBinaryOp::Add, local(1), int(2), IrType::Int),
+                        span: Span::default(),
+                    },
+                ],
+                then_value: Box::new(local(0)),
+                else_statements: vec![IrStatement::Assign {
+                    slot: 0,
+                    value: int(1),
+                    span: Span::default(),
+                }],
+                else_value: Box::new(local(0)),
+            },
+            ty: IrType::Int,
+            span: Span::default(),
+        };
+        let function = IrFunction {
+            name: "main".to_owned(),
+            parameters: Vec::new(),
+            result: IrType::Int,
+            local_count: 2,
+            body: vec![
+                IrStatement::Let {
+                    slot: 0,
+                    value: int(0),
+                    span: Span::default(),
+                },
+                IrStatement::Return {
+                    value: Some(expression),
+                    span: Span::default(),
+                },
+            ],
+            span: Span::default(),
+        };
+        let program = Program {
+            functions: BTreeMap::from([("main".to_owned(), function)]),
+            ..Program::default()
+        };
+
+        let ir = emit_ir(&program).expect("if expression branch statements should lower");
+        assert!(ir.contains("slot1 = alloca i64"));
+        assert!(ir.contains("store i64 40"));
+        assert!(ir.contains("phi i64"));
+        assert!(ir.contains("ret i64"));
     }
 
     #[test]

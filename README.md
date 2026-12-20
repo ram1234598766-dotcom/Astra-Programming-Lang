@@ -75,9 +75,9 @@ Astra is an evolving general-purpose language project. Its Rust workspace curren
 - Source-mapped runtime diagnostics and structured expected-error causes.
 - A bounded VM with instruction, stack, depth, collection-element, and estimated allocation-byte budgets.
 
-**Latest working-tree verification:** the default workspace suite passes 585 tests; the LLVM-enabled workspace suite passes 589 tests, including four backend tests. Strict Clippy passes for the LLVM backend, CLI, VM, and semantic-analysis crates. All 19 `.astra` examples pass CLI check/run, and all four LLVM proof programs match the VM result (`42`) in native executables using LLVM 23.1.8. The hosted workflow for this working branch is still pending. The badge above reflects the current `main` workflow state.
+**Latest working-tree verification:** the default workspace suite passes 585 tests; the LLVM-enabled workspace suite passes 590 tests, including five backend tests. Strict Clippy passes for the LLVM backend, CLI, VM, and semantic-analysis crates. All 20 `.astra` examples pass CLI check/run, and all five LLVM proof programs match the VM result (`42`) in native executables using LLVM 23.1.8. The hosted workflow for this working branch is still pending. The badge above reflects the current `main` workflow state.
 
-Phase 3 has been accepted. The optional LLVM 23.1.8 backend supports scalar functions, arithmetic/comparisons, short-circuit boolean operations, value-producing conditionals, and statement-level `if`/`while`/`break`/`continue`/scope lowering. Native parity for the current control-flow subset has passed locally; broader language coverage remains Phase 4 work. See [STATUS.md](STATUS.md) for evidence and remaining scope.
+Phase 3 has been accepted. The optional LLVM 23.1.8 backend supports scalar functions, arithmetic/comparisons, short-circuit boolean operations, value-producing conditionals with branch statements, and statement-level `if`/`while`/`break`/`continue`/scope lowering. Native parity for the current control-flow subset has passed locally; broader language coverage remains Phase 4 work. See [STATUS.md](STATUS.md) for evidence and remaining scope.
 
 </details>
 
@@ -327,6 +327,7 @@ Open an example directly in GitHub to explore the source. Run it with `cargo run
 | [phase4-native-false-proof.astra](examples/phase4-native-false-proof.astra) | False-branch scalar proof for LLVM object emission and VM/native comparison |
 | [phase4-native-short-circuit-proof.astra](examples/phase4-native-short-circuit-proof.astra) | Proves lazy `and`/`or` evaluation in both VM and native execution |
 | [phase4-native-control-flow-proof.astra](examples/phase4-native-control-flow-proof.astra) | Exercises `while`, nested `if`, `break`, and `continue` |
+| [phase4-native-if-expression-statements-proof.astra](examples/phase4-native-if-expression-statements-proof.astra) | Exercises value-producing `if` expressions with branch statements and nested locals |
 | [phase3-closures.astra](examples/phase3-closures.astra) | Closure capture, function values, returned closures |
 | [phase3-string-interpolation.astra](examples/phase3-string-interpolation.astra) | Scalar interpolation and escaped braces |
 | [phase3-map.astra](examples/phase3-map.astra) | Map insertion and replacement |

@@ -134,3 +134,13 @@ jobs:
           set -e
           test "$control_status" -eq 42
           test "$vm_control_output" -eq "$control_status"
+          vm_if_expression_output="$(cargo run -p astra-cli -- run examples/phase4-native-if-expression-statements-proof.astra)"
+          test "$vm_if_expression_output" = "42"
+          cargo run -p astra-cli --features astra-cli/native -- build examples/phase4-native-if-expression-statements-proof.astra /tmp/astra-phase4-if-expression-proof.o
+          clang-23 /tmp/astra-phase4-if-expression-proof.o -o /tmp/astra-phase4-if-expression-proof
+          set +e
+          /tmp/astra-phase4-if-expression-proof
+          if_expression_status=$?
+          set -e
+          test "$if_expression_status" -eq 42
+          test "$vm_if_expression_output" -eq "$if_expression_status"

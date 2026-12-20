@@ -8,9 +8,9 @@ The project is in pre-release development. Changes remain under **Unreleased** u
 
 ### Phase 4 structured control-flow lowering - 2026-12-20 (working branch)
 
-- Added recursive LLVM local-slot discovery and statement lowering for nested `if`/`else`, `while`, `break`, `continue`, and lexical scopes. Branches that terminate on every path now produce a valid unreachable merge block; invalid loop-control statements return explicit IR errors.
-- Added `examples/phase4-native-control-flow-proof.astra` and a backend IR regression for nested control flow. The VM proof returns `42`; the LLVM-enabled CI job now builds the native object and compares its exit code with the VM result.
-- Windows formatting, default workspace check, 585 default-feature tests, whitespace checks, and all 19 example CLI check/run commands passed. In isolated Ubuntu 24.04 with LLVM/Clang 23.1.8, the LLVM-enabled workspace suite passed 589 tests, strict Clippy passed for the backend/CLI/VM/semantic crates, and all four native proof executables matched their VM results (`42`). Hosted CI remains pending; no changes have been merged to `main` or released.
+- Added recursive LLVM local-slot discovery and statement lowering for nested `if`/`else`, `while`, `break`, `continue`, and lexical scopes. Value-producing `if` expressions now lower branch statement lists before merging values through phi nodes; nested branch-local slots are allocated recursively. Branches that terminate on every path produce a valid unreachable merge block; branches that terminate before yielding an expression value are rejected.
+- Added `examples/phase4-native-control-flow-proof.astra` and `examples/phase4-native-if-expression-statements-proof.astra`, plus backend regressions for nested control flow, branch statements, and nested local allocation. Both new VM proofs return `42`; the LLVM-enabled CI job builds native objects and compares their exit codes with the VM results.
+- Windows formatting, default workspace check, 585 default-feature tests, whitespace checks, and all 20 example CLI check/run commands passed. In isolated Ubuntu 24.04 with LLVM/Clang 23.1.8, the LLVM-enabled workspace suite passed 590 tests, strict Clippy passed for the backend/CLI/VM/semantic crates, and all five native proof executables matched their VM results (`42`). Hosted CI for this latest extension remains pending; no changes have been merged to `main` or released.
 
 ### Phase 4 LLVM backend foundation - 2026-12-19
 
