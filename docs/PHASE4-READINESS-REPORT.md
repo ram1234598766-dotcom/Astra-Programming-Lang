@@ -4,8 +4,8 @@
 
 **Repository:** `ram1234598766-dotcom/Astra-Programming-Lang`  
 **Toolchain:** Rust stable, Inkwell 0.11.0, LLVM 23.1.8 (`llvm23-1`)  
-**Latest verified main commit:** `dbd30e2f52865cf462f6e9e49bebe30a391dd89f`  
-**Latest full main validation:** [run 50655059174](https://github.com/ram1234598766-dotcom/Astra-Programming-Lang/actions/runs/50655059174) — both workspace and LLVM 23.1.8 native jobs passed.
+**Latest verified main commit:** `13e0632f93443cfccd5897cf1a5cd4254e40df87`  
+**Latest full main validation:** [run 50656201187](https://github.com/ram1234598766-dotcom/Astra-Programming-Lang/actions/runs/50656201187) — both workspace and LLVM 23.1.8 native jobs passed.
 
 ## 1. Verified native subset
 
@@ -120,5 +120,6 @@ The CI workflow also runs the full source-level proof suite and runtime rejectio
 
 - Phase 4 is **accepted on 2026-12-20** for the documented scalar LLVM backend under owner-approved D034.
 - The accepted scope does not claim full Astra language execution, native ordered call-frame reporting, cross-platform LLVM validation, or a production-ready native CLI linker.
-- The post-acceptance documentation commit must pass both workspace and LLVM 23.1.8 native CI jobs before any phase tag/release is created.
-- No release tag or binary release is claimed by this readiness report.
+- Owner-approved tags and preview releases are published: [v0.0.1 Phase 3 preview](https://github.com/ram1234598766-dotcom/Astra-Programming-Lang/releases/tag/v0.0.1) and [v0.0.2 Phase 4 preview](https://github.com/ram1234598766-dotcom/Astra-Programming-Lang/releases/tag/v0.0.2).
+- Windows x64 release workflow run [50656353022](https://github.com/ram1234598766-dotcom/Astra-Programming-Lang/actions/runs/50656353022) passed tagged workspace tests, default-feature CLI build, ZIP packaging, SHA-256 manifest generation, and publishing.
+- The release ZIP is a default-feature CLI build; it does not bundle the optional LLVM native backend. No macOS/Linux archive or signed installer is published yet.
