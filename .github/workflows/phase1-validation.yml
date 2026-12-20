@@ -154,3 +154,13 @@ jobs:
           set -e
           test "$for_range_status" -eq 42
           test "$vm_for_range_output" -eq "$for_range_status"
+          vm_for_each_output="$(cargo run -p astra-cli -- run examples/phase4-native-for-each-proof.astra)"
+          test "$vm_for_each_output" = "42"
+          cargo run -p astra-cli --features astra-cli/native -- build examples/phase4-native-for-each-proof.astra /tmp/astra-phase4-for-each-proof.o
+          clang-23 /tmp/astra-phase4-for-each-proof.o -o /tmp/astra-phase4-for-each-proof
+          set +e
+          /tmp/astra-phase4-for-each-proof
+          for_each_status=$?
+          set -e
+          test "$for_each_status" -eq 42
+          test "$vm_for_each_output" -eq "$for_each_status"

@@ -3,7 +3,7 @@ use std::path::Path;
 
 use astra_ir::{IrBinaryOp, IrExprKind, IrFunction, IrStatement, IrType, Program, TypedExpr};
 use inkwell::{
-    IntPredicate, OptimizationLevel,
+    AddressSpace, IntPredicate, OptimizationLevel,
     basic_block::BasicBlock,
     builder::Builder,
     context::Context,
@@ -96,6 +96,12 @@ fn compile_module<'ctx>(
     let mut functions = BTreeMap::new();
 
     for function in program.functions.values() {
+        if matches!(function.result, IrType::List(_)) {
+            return Err(CodegenError::Unsupported(format!(
+                "function '{}' returns a list value whose stack-backed storage cannot escape",
+                function.name
+            )));
+        }
         let parameters = function
             .parameters
             .iter()
@@ -128,8 +134,42 @@ fn llvm_type<'ctx>(
     match ty {
         IrType::Int => Ok(context.i64_type().into()),
         IrType::Bool => Ok(context.bool_type().into()),
+        IrType::List(element) => {
+            let _ = llvm_type(context, element)?;
+            let node_pointer = context.ptr_type(AddressSpace::default());
+            Ok(context
+                .struct_type(&[node_pointer.into(), context.i64_type().into()], false)
+                .into())
+        }
         other => Err(CodegenError::Unsupported(format!("type {other:?}"))),
     }
+}
+
+fn llvm_list_node_type<'ctx>(
+    context: &'ctx Context,
+    element_type: &IrType,
+) -> Result<inkwell::types::StructType<'ctx>, CodegenError> {
+    let element_type = llvm_type(context, element_type)?;
+    let next_pointer = context.ptr_type(AddressSpace::default());
+    Ok(context.struct_type(&[element_type, next_pointer.into()], false))
+}
+
+fn build_entry_alloca<'ctx>(
+    context: &'ctx Context,
+    function_value: FunctionValue<'ctx>,
+    ty: BasicTypeEnum<'ctx>,
+    name: &str,
+) -> Result<PointerValue<'ctx>, CodegenError> {
+    let entry = function_value.get_first_basic_block().ok_or_else(|| {
+        CodegenError::InvalidIr("function has no entry block for local allocation".to_owned())
+    })?;
+    let alloca_builder = context.create_builder();
+    if let Some(first_instruction) = entry.get_first_instruction() {
+        alloca_builder.position_before(&first_instruction);
+    } else {
+        alloca_builder.position_at_end(entry);
+    }
+    alloca_builder.build_alloca(ty, name).map_err(builder_error)
 }
 
 #[allow(clippy::too_many_lines)]
@@ -209,6 +249,7 @@ fn compile_function<'ctx>(
     Ok(())
 }
 
+#[allow(clippy::too_many_lines)]
 fn collect_slot_types(
     function_name: &str,
     statements: &[IrStatement],
@@ -272,7 +313,40 @@ fn collect_slot_types(
                 collect_expression_slot_types(function_name, key, slot_types)?;
                 collect_expression_slot_types(function_name, value, slot_types)?;
             }
-            IrStatement::ForEach { iterable, body, .. } => {
+            IrStatement::ForEach {
+                binding_slot,
+                list_slot,
+                index_slot,
+                iterable,
+                body,
+                ..
+            } => {
+                let IrType::List(element_type) = &iterable.ty else {
+                    return Err(CodegenError::Unsupported(format!(
+                        "for-each iteration over type {:?} in '{function_name}'",
+                        iterable.ty
+                    )));
+                };
+                for (slot, expected_type) in [
+                    (list_slot, iterable.ty.clone()),
+                    (binding_slot, element_type.as_ref().clone()),
+                    (index_slot, IrType::Int),
+                ] {
+                    let Some(slot_type) = slot_types.get_mut(*slot) else {
+                        return Err(CodegenError::InvalidIr(format!(
+                            "for-each local slot {slot} is outside function '{function_name}'"
+                        )));
+                    };
+                    if slot_type
+                        .as_ref()
+                        .is_some_and(|existing| existing != &expected_type)
+                    {
+                        return Err(CodegenError::InvalidIr(format!(
+                            "for-each local slot {slot} has an incompatible type in '{function_name}'"
+                        )));
+                    }
+                    *slot_type = Some(expected_type);
+                }
                 collect_expression_slot_types(function_name, iterable, slot_types)?;
                 collect_slot_types(function_name, body, slot_types)?;
             }
@@ -337,6 +411,15 @@ fn collect_expression_slot_types(
             collect_expression_slot_types(function_name, then_value, slot_types)?;
             collect_slot_types(function_name, else_statements, slot_types)?;
             collect_expression_slot_types(function_name, else_value, slot_types)?;
+        }
+        IrExprKind::List(items) => {
+            for item in items {
+                collect_expression_slot_types(function_name, item, slot_types)?;
+            }
+        }
+        IrExprKind::Index { base, index } => {
+            collect_expression_slot_types(function_name, base, slot_types)?;
+            collect_expression_slot_types(function_name, index, slot_types)?;
         }
         IrExprKind::Call { arguments, .. } => {
             for argument in arguments {
@@ -530,6 +613,187 @@ fn compile_statements<'ctx>(
                 }
                 builder.position_at_end(exit_block);
             }
+            IrStatement::ForEach {
+                binding_slot,
+                list_slot,
+                index_slot,
+                iterable,
+                body,
+                ..
+            } => {
+                let IrType::List(element_type) = &iterable.ty else {
+                    return Err(CodegenError::Unsupported(format!(
+                        "for-each iteration over type {:?} in '{function_name}'",
+                        iterable.ty
+                    )));
+                };
+                let list_value =
+                    compile_expression(context, builder, iterable, slots, functions, loop_targets)?;
+                let list_pointer = slots.get(*list_slot).and_then(|slot| *slot).ok_or_else(
+                    || {
+                        CodegenError::InvalidIr(format!(
+                            "for-each list slot {list_slot} is not allocated in '{function_name}'"
+                        ))
+                    },
+                )?;
+                let binding_pointer = slots
+                    .get(*binding_slot)
+                    .and_then(|slot| *slot)
+                    .ok_or_else(|| {
+                        CodegenError::InvalidIr(format!(
+                            "for-each binding slot {binding_slot} is not allocated in '{function_name}'"
+                        ))
+                    })?;
+                let index_pointer = slots.get(*index_slot).and_then(|slot| *slot).ok_or_else(
+                    || {
+                        CodegenError::InvalidIr(format!(
+                            "for-each index slot {index_slot} is not allocated in '{function_name}'"
+                        ))
+                    },
+                )?;
+                builder
+                    .build_store(list_pointer, list_value)
+                    .map_err(builder_error)?;
+
+                let list_struct_type = llvm_type(context, &iterable.ty)?.into_struct_type();
+                let list_value = builder
+                    .build_load(list_struct_type, list_pointer, "for.each.list")
+                    .map_err(builder_error)?
+                    .into_struct_value();
+                let head = builder
+                    .build_extract_value(list_value, 0, "for.each.head")
+                    .map_err(builder_error)?
+                    .into_pointer_value();
+                let cursor_pointer = build_entry_alloca(
+                    context,
+                    function_value,
+                    context.ptr_type(AddressSpace::default()).into(),
+                    "for.each.cursor",
+                )?;
+                builder
+                    .build_store(cursor_pointer, head)
+                    .map_err(builder_error)?;
+                builder
+                    .build_store(index_pointer, context.i64_type().const_zero())
+                    .map_err(builder_error)?;
+
+                let condition_block = context.append_basic_block(function_value, "for.each.cond");
+                let body_block = context.append_basic_block(function_value, "for.each.body");
+                let increment_block =
+                    context.append_basic_block(function_value, "for.each.increment");
+                let exit_block = context.append_basic_block(function_value, "for.each.exit");
+                builder
+                    .build_unconditional_branch(condition_block)
+                    .map_err(builder_error)?;
+
+                builder.position_at_end(condition_block);
+                let list_value = builder
+                    .build_load(list_struct_type, list_pointer, "for.each.list")
+                    .map_err(builder_error)?
+                    .into_struct_value();
+                let length = builder
+                    .build_extract_value(list_value, 1, "for.each.length")
+                    .map_err(builder_error)?
+                    .into_int_value();
+                let index = builder
+                    .build_load(context.i64_type(), index_pointer, "for.each.index")
+                    .map_err(builder_error)?
+                    .into_int_value();
+                let condition = builder
+                    .build_int_compare(IntPredicate::SLT, index, length, "for.each.test")
+                    .map_err(builder_error)?;
+                builder
+                    .build_conditional_branch(condition, body_block, exit_block)
+                    .map_err(builder_error)?;
+
+                builder.position_at_end(body_block);
+                let cursor = builder
+                    .build_load(
+                        context.ptr_type(AddressSpace::default()),
+                        cursor_pointer,
+                        "for.each.cursor.value",
+                    )
+                    .map_err(builder_error)?
+                    .into_pointer_value();
+                let node_type = llvm_list_node_type(context, element_type)?;
+                let value_pointer = builder
+                    .build_struct_gep(node_type, cursor, 0, "for.each.value.ptr")
+                    .map_err(builder_error)?;
+                let element = builder
+                    .build_load(
+                        llvm_type(context, element_type)?,
+                        value_pointer,
+                        "for.each.value",
+                    )
+                    .map_err(builder_error)?;
+                builder
+                    .build_store(binding_pointer, element)
+                    .map_err(builder_error)?;
+
+                loop_targets.push((exit_block, increment_block));
+                let body_result = compile_statements(
+                    context,
+                    builder,
+                    function_value,
+                    function_name,
+                    body,
+                    slots,
+                    functions,
+                    loop_targets,
+                );
+                loop_targets.pop();
+                body_result?;
+                let body_end = builder.get_insert_block().ok_or_else(|| {
+                    CodegenError::InvalidIr("for-each body has no insertion block".to_owned())
+                })?;
+                if body_end.get_terminator().is_none() {
+                    builder
+                        .build_unconditional_branch(increment_block)
+                        .map_err(builder_error)?;
+                }
+
+                builder.position_at_end(increment_block);
+                let cursor = builder
+                    .build_load(
+                        context.ptr_type(AddressSpace::default()),
+                        cursor_pointer,
+                        "for.each.cursor.value",
+                    )
+                    .map_err(builder_error)?
+                    .into_pointer_value();
+                let next_pointer = builder
+                    .build_struct_gep(node_type, cursor, 1, "for.each.next.ptr")
+                    .map_err(builder_error)?;
+                let next = builder
+                    .build_load(
+                        context.ptr_type(AddressSpace::default()),
+                        next_pointer,
+                        "for.each.next",
+                    )
+                    .map_err(builder_error)?
+                    .into_pointer_value();
+                builder
+                    .build_store(cursor_pointer, next)
+                    .map_err(builder_error)?;
+                let index = builder
+                    .build_load(context.i64_type(), index_pointer, "for.each.index")
+                    .map_err(builder_error)?
+                    .into_int_value();
+                let next_index = builder
+                    .build_int_add(
+                        index,
+                        context.i64_type().const_int(1, false),
+                        "for.each.next.index",
+                    )
+                    .map_err(builder_error)?;
+                builder
+                    .build_store(index_pointer, next_index)
+                    .map_err(builder_error)?;
+                builder
+                    .build_unconditional_branch(condition_block)
+                    .map_err(builder_error)?;
+                builder.position_at_end(exit_block);
+            }
             IrStatement::ForRange {
                 binding_slot,
                 end_slot,
@@ -718,6 +982,23 @@ fn compile_expression<'ctx>(
             .bool_type()
             .const_int(u64::from(*value), false)
             .into()),
+        IrExprKind::List(items) => {
+            let IrType::List(element_type) = &expression.ty else {
+                return Err(CodegenError::InvalidIr(
+                    "list literal has a non-list expression type".to_owned(),
+                ));
+            };
+            compile_list_literal(
+                context,
+                builder,
+                items,
+                element_type,
+                &expression.ty,
+                slots,
+                functions,
+                loop_targets,
+            )
+        }
         IrExprKind::Local(slot) => {
             let pointer = slots.get(*slot).and_then(|slot| *slot).ok_or_else(|| {
                 CodegenError::InvalidIr(format!("local slot {slot} is not allocated"))
@@ -901,6 +1182,84 @@ fn compile_expression<'ctx>(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
+fn compile_list_literal<'ctx>(
+    context: &'ctx Context,
+    builder: &Builder<'ctx>,
+    items: &[TypedExpr],
+    element_type: &IrType,
+    list_ir_type: &IrType,
+    slots: &[Option<PointerValue<'ctx>>],
+    functions: &BTreeMap<String, FunctionValue<'ctx>>,
+    loop_targets: &mut Vec<(BasicBlock<'ctx>, BasicBlock<'ctx>)>,
+) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+    let current_block = builder
+        .get_insert_block()
+        .ok_or_else(|| CodegenError::InvalidIr("list literal has no insertion block".to_owned()))?;
+    let function = current_block
+        .get_parent()
+        .ok_or_else(|| CodegenError::InvalidIr("list literal has no parent function".to_owned()))?;
+    let node_type = llvm_list_node_type(context, element_type)?;
+    let mut nodes = Vec::with_capacity(items.len());
+    for _ in items {
+        nodes.push(build_entry_alloca(
+            context,
+            function,
+            node_type.into(),
+            "list.node",
+        )?);
+    }
+
+    for (index, item) in items.iter().enumerate() {
+        if item.ty != *element_type {
+            return Err(CodegenError::InvalidIr(
+                "list literal contains an element with an inconsistent type".to_owned(),
+            ));
+        }
+        let value = compile_expression(context, builder, item, slots, functions, loop_targets)?;
+        let node = nodes[index];
+        let value_pointer = builder
+            .build_struct_gep(node_type, node, 0, "list.node.value")
+            .map_err(builder_error)?;
+        builder
+            .build_store(value_pointer, value)
+            .map_err(builder_error)?;
+        let next = nodes
+            .get(index + 1)
+            .copied()
+            .unwrap_or_else(|| context.ptr_type(AddressSpace::default()).const_null());
+        let next_pointer = builder
+            .build_struct_gep(node_type, node, 1, "list.node.next")
+            .map_err(builder_error)?;
+        builder
+            .build_store(next_pointer, next)
+            .map_err(builder_error)?;
+    }
+
+    let head = nodes
+        .first()
+        .copied()
+        .unwrap_or_else(|| context.ptr_type(AddressSpace::default()).const_null());
+    let length = u64::try_from(items.len()).map_err(|_| {
+        CodegenError::InvalidIr("list literal is too large for the native target".to_owned())
+    })?;
+    let list_type = llvm_type(context, list_ir_type)?.into_struct_type();
+    let with_head = builder
+        .build_insert_value(list_type.const_zero(), head, 0, "list.with.head")
+        .map_err(builder_error)?
+        .into_struct_value();
+    let with_length = builder
+        .build_insert_value(
+            with_head,
+            context.i64_type().const_int(length, false),
+            1,
+            "list.with.length",
+        )
+        .map_err(builder_error)?
+        .into_struct_value();
+    Ok(with_length.into())
+}
+
 #[allow(clippy::too_many_arguments, clippy::too_many_lines)]
 fn compile_short_circuit<'ctx>(
     context: &'ctx Context,
@@ -970,6 +1329,14 @@ mod tests {
         TypedExpr {
             kind: IrExprKind::Local(slot),
             ty: IrType::Int,
+            span: Span::default(),
+        }
+    }
+
+    fn list_local(slot: usize) -> TypedExpr {
+        TypedExpr {
+            kind: IrExprKind::Local(slot),
+            ty: IrType::List(Box::new(IrType::Int)),
             span: Span::default(),
         }
     }
@@ -1046,6 +1413,60 @@ mod tests {
                 > 0
         );
         std::fs::remove_file(object_path).expect("temporary object file should be removable");
+    }
+
+    #[test]
+    fn lowers_list_literals_and_for_each_iteration() {
+        let list = TypedExpr {
+            kind: IrExprKind::List(vec![int(1), int(2), int(3)]),
+            ty: IrType::List(Box::new(IrType::Int)),
+            span: Span::default(),
+        };
+        let function = IrFunction {
+            name: "main".to_owned(),
+            parameters: Vec::new(),
+            result: IrType::Int,
+            local_count: 5,
+            body: vec![
+                IrStatement::Let {
+                    slot: 0,
+                    value: list,
+                    span: Span::default(),
+                },
+                IrStatement::Let {
+                    slot: 4,
+                    value: int(0),
+                    span: Span::default(),
+                },
+                IrStatement::ForEach {
+                    binding_slot: 1,
+                    list_slot: 2,
+                    index_slot: 3,
+                    iterable: list_local(0),
+                    body: vec![IrStatement::Assign {
+                        slot: 4,
+                        value: binary(IrBinaryOp::Add, local(4), local(1), IrType::Int),
+                        span: Span::default(),
+                    }],
+                    span: Span::default(),
+                },
+                IrStatement::Return {
+                    value: Some(local(4)),
+                    span: Span::default(),
+                },
+            ],
+            span: Span::default(),
+        };
+        let program = Program {
+            functions: BTreeMap::from([("main".to_owned(), function)]),
+            ..Program::default()
+        };
+
+        let ir = emit_ir(&program).expect("list literal and for-each IR should lower and verify");
+        assert!(ir.contains("list.node.value"));
+        assert!(ir.contains("for.each.cond"));
+        assert!(ir.contains("for.each.next"));
+        assert!(ir.contains("for.each.value"));
     }
 
     #[test]

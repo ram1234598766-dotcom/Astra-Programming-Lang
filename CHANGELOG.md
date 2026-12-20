@@ -6,6 +6,13 @@ The project is in pre-release development. Changes remain under **Unreleased** u
 
 ## [Unreleased]
 
+### Phase 4 LLVM list literal and iteration lowering - 2026-12-20 (working branch)
+
+- Added stack-backed LLVM representation for homogeneous list literals and native `for-each` iteration. The list value stores a head pointer and length; nodes and loop cursors are allocated in the function entry block. Empty lists use a null head and zero length. List literals inside loop bodies are explicitly rejected to avoid reusing the same stack-backed nodes across iterations.
+- The iterator checks its index against the list length before loading a node and routes `break` and `continue` through the correct exit/increment blocks. List-returning functions are explicitly rejected because this initial representation cannot let function-frame storage escape; list indexing, mutation, maps, and tuples remain unsupported in native code generation.
+- Added `examples/phase4-native-for-each-proof.astra`, which iterates `[1, 2, 3, 4]`, skips one item with `continue`, exits early with `break`, and then confirms an empty typed list skips its body. The VM and native executable both return `42`. All seven native differential proofs now pass.
+- LLVM-enabled workspace validation passes 592 tests, including seven backend tests; strict Clippy passes for the backend, CLI, VM, and semantic crates. All 22 examples pass CLI check/run, and the exact LLVM/Clang 23.1.8 environment passes all seven native proof comparisons. Hosted validation for this list extension is pending the next branch push; no Phase 4 release tag has been created.
+
 ### Phase 4 structured control-flow lowering - 2026-12-20 (working branch)
 
 - Added recursive LLVM local-slot discovery and statement lowering for nested `if`/`else`, `while`, inclusive/exclusive integer `for` ranges, `break`, `continue`, and lexical scopes. Value-producing `if` expressions lower branch statement lists before merging values through phi nodes; nested branch-local slots are allocated recursively. Range loops evaluate bounds once, route `continue` through increment, and exit inclusive ranges before incrementing the final bound. Branches that terminate before yielding an expression value are rejected.
