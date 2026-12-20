@@ -6,6 +6,13 @@ The project is in pre-release development. Changes remain under **Unreleased** u
 
 ## [Unreleased]
 
+### Phase 4 native Float lowering - 2026-12-20
+
+- Extended the opt-in LLVM backend with IEEE-754 double-precision (`f64`) Float constants, local storage, function parameters/returns, unary negation, arithmetic (`+`, `-`, `*`, `/`, `%`), and ordered comparisons; `!=` uses unordered-not-equal semantics to match IEEE comparisons.
+- Added a source-level Float proof combining arithmetic and comparison. The LLVM CI job runs it in the VM, emits a native object, links it with Clang 23.1.8, and compares the native process result with the VM result.
+- This change remains subject to the required hosted LLVM-enabled workspace, test, and strict Clippy gates before merge.
+
+
 ### Phase 4 LLVM backend foundation - 2026-12-19
 
 - Recorded owner approval of D005: LLVM 23.1.8 with Inkwell 0.11.0 (`llvm23-1`). Added the optional `astra-llvm` workspace crate and the `astra-cli/native` feature; the interpreter-only build remains independent of LLVM.
