@@ -124,3 +124,13 @@ jobs:
           set -e
           test "$short_status" -eq 42
           test "$vm_short_output" -eq "$short_status"
+          vm_call_output="$(cargo run -p astra-cli -- run examples/phase4-native-call-assignment-proof.astra)"
+          test "$vm_call_output" = "42"
+          cargo run -p astra-cli --features astra-cli/native -- build examples/phase4-native-call-assignment-proof.astra /tmp/astra-phase4-call-assignment-proof.o
+          clang-23 /tmp/astra-phase4-call-assignment-proof.o -o /tmp/astra-phase4-call-assignment-proof
+          set +e
+          /tmp/astra-phase4-call-assignment-proof
+          call_status=$?
+          set -e
+          test "$call_status" -eq 42
+          test "$vm_call_output" -eq "$call_status"
