@@ -1,0 +1,7 @@
+fn main() -> Int {
+    var total = 0
+    for value in 0..7 {
+        total = total + value
+    }
+    if total == 21 { 42 } else { 0 }
+}
