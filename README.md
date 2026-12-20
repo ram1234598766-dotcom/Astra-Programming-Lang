@@ -65,7 +65,7 @@ Astra is an evolving general-purpose language project. Its Rust workspace curren
 <details open>
 <summary><strong>Current milestone and verified snapshot</strong></summary>
 
-**Phase 4 is in progress. Phase 3 was accepted by the project owner on 2026-12-19.** The LLVM backend now lowers statement-level `if`, `while`, and integer-range `for` loops, including nested `break` and `continue`; signed integer addition, subtraction, multiplication, and negation are checked using widened arithmetic. Division and remainder guard zero divisors and signed overflow. Native Float lowering has VM/native proofs for arithmetic, comparisons, unary negation, Float function arguments/returns, and Float remainder. Source-level parity proofs now cover conditional branches, short-circuiting, range loops, while-loop control flow, and valid negative integer arithmetic. Native overflow still traps rather than returning the VM’s structured runtime diagnostic. The current implementation includes:
+**Phase 4 is in progress. Phase 3 was accepted by the project owner on 2026-12-19.** The LLVM backend now lowers statement-level `if`, `while`, and integer-range `for` loops, including nested `break` and `continue`; signed integer addition, subtraction, multiplication, and negation are checked using widened arithmetic. Division and remainder guard zero divisors and signed overflow. Native Float lowering has VM/native proofs for arithmetic, comparisons, unary negation, Float function arguments/returns, and Float remainder. Source-level parity proofs now cover conditional branches, short-circuiting, range loops, while-loop control flow, and valid negative integer arithmetic. Native overflow and failed assertions terminate through `llvm.trap` rather than returning the VM’s structured runtime diagnostic. The current implementation includes:
 
 - Seven active workspace crates: diagnostics, syntax, semantic analysis, IR, VM, CLI, and the optional LLVM backend.
 - A typed IR and stack-bytecode interpreter for a growing language subset.
@@ -342,6 +342,7 @@ Open an example directly in GitHub to explore the source. Run it with `cargo run
 | [phase4-native-mul-overflow-trap.astra](examples/phase4-native-mul-overflow-trap.astra) | Runtime rejection of signed multiplication overflow |
 | [phase4-native-div-zero-trap.astra](examples/phase4-native-div-zero-trap.astra) | Runtime rejection of integer division by zero |
 | [phase4-native-rem-zero-trap.astra](examples/phase4-native-rem-zero-trap.astra) | Runtime rejection of integer remainder by zero |
+| [phase4-native-assert-fail-trap.astra](examples/phase4-native-assert-fail-trap.astra) | Runtime rejection of a failed assertion in VM and native code |
 | [phase3-closures.astra](examples/phase3-closures.astra) | Closure capture, function values, and returned closures |
 | [phase3-string-interpolation.astra](examples/phase3-string-interpolation.astra) | Scalar interpolation and escaped braces |
 | [phase3-map.astra](examples/phase3-map.astra) | Map insertion and replacement |
