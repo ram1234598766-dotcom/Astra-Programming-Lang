@@ -1314,7 +1314,7 @@ mod tests {
             span: Span::default(),
         };
         let condition = TypedExpr {
-            kind: IrExprKind::Local(2),
+            kind: IrExprKind::Local(0),
             ty: IrType::Bool,
             span: Span::default(),
         };
@@ -1335,8 +1335,8 @@ mod tests {
             local_count: 3,
             body: vec![
                 IrStatement::ForRange {
-                    binding_slot: 0,
-                    end_slot: 1,
+                    binding_slot: 1,
+                    end_slot: 2,
                     start: int(0),
                     end: int(7),
                     inclusive: false,
