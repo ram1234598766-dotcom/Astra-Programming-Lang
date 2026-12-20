@@ -6,6 +6,11 @@ The project is in pre-release development. Changes remain under **Unreleased** u
 
 ## [Unreleased]
 
+### Phase 4 native Float remainder parity - 2026-12-20
+
+- Added a VM/native proof for Float remainder covering positive and negative dividends and zero-divisor NaN behavior. LLVM CI now executes the proof in both the VM and a Clang-linked native binary and compares their exit results.
+- Added VM IEEE-754 Float remainder support in PR #7; Float remainder compound assignment remains unsupported.
+
 ### Phase 4 VM Float remainder parity - 2026-12-20
 
 - Implemented Float % in the VM using IEEE-754 floating remainder semantics, matching the LLVM backend's frem lowering. Added regressions for positive and negative dividends and a zero divisor (which produces NaN).
