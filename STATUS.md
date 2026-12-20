@@ -88,6 +88,14 @@ Phase 4 remains in progress. No phase acceptance or release is claimed.
 
 The VM/native diagnostic difference remains: VM runtime errors are structured, while native invalid arithmetic terminates through `llvm.trap`. Phase 4 remains in progress; no phase acceptance or release is claimed.
 
+## Phase 4 native assertion failure safety — 2026-12-20
+
+- **PR #31 — complete checked-integer trap examples:** README gallery now lists subtraction overflow, multiplication overflow, division by zero, and remainder by zero proofs in addition to the earlier cases. PR validation run `50642509371` and post-merge `main` run `50642627955` both passed workspace and LLVM-native validation.
+- **PR #32 — assertion failure safety:** replaces a bare LLVM `unreachable` on failed `assert` with an explicit `llvm.trap` call, adds an IR regression, and compares VM/native rejection of `assert false`. Pull-request validation is in progress at this checkpoint.
+- **Architecture clarification:** D005 approved Inkwell 0.11.0 with LLVM 23.1.8. Native failed assertions and checked arithmetic currently terminate through `llvm.trap`; VM runtime errors remain structured diagnostics. This is a known prototype limitation, not full diagnostic parity.
+
+Phase 4 remains in progress. No phase acceptance or release is claimed.
+
 ## Current verified result
 
 - [x] Root Cargo workspace with astra-diagnostics, astra-syntax, astra-sema, astra-ir, astra-vm, astra-cli, and optional astra-llvm.
