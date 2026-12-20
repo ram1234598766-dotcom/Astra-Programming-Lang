@@ -249,3 +249,13 @@ jobs:
           set -e
           test "$integer_boundary_status" -eq 42
           test "$vm_integer_boundary_output" -eq "$integer_boundary_status"
+          vm_nested_loop_output="$(cargo run -p astra-cli -- run examples/phase4-native-nested-loop-control-proof.astra)"
+          test "$vm_nested_loop_output" = "42"
+          cargo run -p astra-cli --features astra-cli/native -- build examples/phase4-native-nested-loop-control-proof.astra /tmp/astra-phase4-nested-loop-proof.o
+          clang-23 /tmp/astra-phase4-nested-loop-proof.o -o /tmp/astra-phase4-nested-loop-proof
+          set +e
+          /tmp/astra-phase4-nested-loop-proof
+          nested_loop_status=$?
+          set -e
+          test "$nested_loop_status" -eq 42
+          test "$vm_nested_loop_output" -eq "$nested_loop_status"
