@@ -2583,10 +2583,7 @@ impl Builder<'_> {
                 return None;
             }
             if expected == IrType::Float
-                && matches!(
-                    operator,
-                    astra_syntax::Punct::SlashSlashEq | astra_syntax::Punct::PercentEq
-                )
+                && operator == astra_syntax::Punct::SlashSlashEq
             {
                 self.diagnostics.push(Diagnostic::error(
                     "E3005",
@@ -5075,6 +5072,7 @@ mod tests {
             ("-=", IrBinaryOp::Sub),
             ("*=", IrBinaryOp::Mul),
             ("/=", IrBinaryOp::Div),
+            ("%=", IrBinaryOp::Rem),
         ] {
             let source = format!(
                 "fn update() -> Float {{ var total = 40.0\n total {operator} 2.0\n total }}"
@@ -5106,7 +5104,6 @@ mod tests {
         for source in [
             "fn invalid() -> Int { let total = 40\n total += 2\n total }",
             "fn invalid() -> Float { var total = 4.0\n total //= 2.0\n total }",
-            "fn invalid() -> Float { var total = 4.0\n total %= 2.0\n total }",
             "fn invalid() -> Int { var total = 40\n total /= 2\n total }",
             "fn invalid() { var values = [1, 2]\n values[0] += 1 }",
         ] {
