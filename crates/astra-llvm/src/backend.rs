@@ -1338,6 +1338,7 @@ fn guard_signed_division<'ctx>(
     Ok(())
 }
 
+#[allow(clippy::too_many_arguments)]
 fn compile_short_circuit<'ctx>(
     context: &'ctx Context,
     builder: &Builder<'ctx>,
