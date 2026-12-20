@@ -1276,7 +1276,6 @@ fn builder_error(error: impl std::fmt::Display) -> CodegenError {
 
 #[cfg(test)]
 mod tests {
-    use astra_diagnostics::SourceFile;
     use astra_diagnostics::Span;
     use astra_ir::{IrBinaryOp, IrExprKind, IrFunction, IrStatement, IrType, Program, TypedExpr};
     use std::collections::BTreeMap;
@@ -1419,7 +1418,7 @@ mod tests {
             ..Program::default()
         };
 
-        let ir = emit_ir_with_source(&program, "assert.astra", source)
+        let ir = crate::emit_ir_with_source(&program, "assert.astra", source)
             .expect("source-aware assertion failure should lower");
         assert!(ir.contains("@fprintf"));
         assert!(ir.contains("@stderr"));
