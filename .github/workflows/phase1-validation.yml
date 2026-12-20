@@ -184,3 +184,13 @@ jobs:
           set -e
           test "$integer_div_rem_status" -eq 42
           test "$vm_integer_div_rem_output" -eq "$integer_div_rem_status"
+          vm_range_output="$(cargo run -p astra-cli -- run examples/phase4-native-integer-range-proof.astra)"
+          test "$vm_range_output" = "42"
+          cargo run -p astra-cli --features astra-cli/native -- build examples/phase4-native-integer-range-proof.astra /tmp/astra-phase4-integer-range-proof.o
+          clang-23 /tmp/astra-phase4-integer-range-proof.o -o /tmp/astra-phase4-integer-range-proof
+          set +e
+          /tmp/astra-phase4-integer-range-proof
+          integer_range_status=$?
+          set -e
+          test "$integer_range_status" -eq 42
+          test "$vm_range_output" -eq "$integer_range_status"
