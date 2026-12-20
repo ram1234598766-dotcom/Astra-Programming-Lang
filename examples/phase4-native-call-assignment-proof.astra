@@ -1,0 +1,10 @@
+fn add(left: Int, right: Int) -> Int {
+    left + right
+}
+
+fn main() -> Int {
+    var total = add(20, 20)
+    total += 2
+    assert total == 42
+    total
+}
