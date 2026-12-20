@@ -1,0 +1,82 @@
+name: Astra preview releases
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: astra-release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  windows-x64:
+    name: Build and publish Windows x64 preview
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check out tagged source
+        uses: actions/checkout@v4
+
+      - name: Install stable Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Validate the tagged workspace
+        run: |
+          cargo fmt --all -- --check
+          cargo test --locked --workspace
+
+      - name: Build Astra CLI for Windows x64
+        run: cargo build --locked --release -p astra-cli
+
+      - name: Package binary and checksum
+        id: package
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $tag = "${{ github.ref_name }}"
+          if ($tag -notmatch '^v[0-9]+\.[0-9]+\.[0-9]+$') {
+            throw "Ref '$tag' is not a supported version tag."
+          }
+
+          $stage = Join-Path $PWD "dist\astra-windows-x86_64"
+          New-Item -ItemType Directory -Force -Path $stage | Out-Null
+          Copy-Item "target\release\astra.exe" $stage
+          Copy-Item "README.md", "LICENSE", "CHANGELOG.md" $stage
+
+          $archive = Join-Path $PWD "dist\astra-windows-x86_64.zip"
+          Compress-Archive -Path (Join-Path $stage "*") -DestinationPath $archive -Force
+          $hash = (Get-FileHash $archive -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$hash  astra-windows-x86_64.zip" |
+            Set-Content -Path (Join-Path $PWD "dist\SHA256SUMS.txt") -Encoding ascii
+
+      - name: Choose phase release title
+        id: release-meta
+        shell: pwsh
+        run: |
+          $tag = "${{ github.ref_name }}"
+          switch ($tag) {
+            "v0.0.1" { $title = "Phase 3 preview"; $prerelease = "true" }
+            "v0.0.2" { $title = "Phase 4 preview"; $prerelease = "true" }
+            "v0.1.0" { $title = "Phase 11"; $prerelease = "false" }
+            default  { $title = "Astra $tag preview"; $prerelease = "true" }
+          }
+          "title=$title" >> $env:GITHUB_OUTPUT
+          "prerelease=$prerelease" >> $env:GITHUB_OUTPUT
+
+      - name: Publish GitHub release
+        uses: softprops/action-gh-release@v2
+        with:
+          name: ${{ steps.release-meta.outputs.title }}
+          tag_name: ${{ github.ref_name }}
+          target_commitish: ${{ github.sha }}
+          prerelease: ${{ steps.release-meta.outputs.prerelease }}
+          generate_release_notes: true
+          fail_on_unmatched_files: true
+          files: |
+            dist/astra-windows-x86_64.zip
+            dist/SHA256SUMS.txt
