@@ -98,7 +98,7 @@ Phase 4 remains in progress. No phase acceptance or release is claimed.
 
 ## Phase 4 empty and singleton range parity — 2026-12-20
 
-- **PR #34 — range boundary semantics:** added `examples/phase4-native-empty-range-proof.astra` to cover descending exclusive and inclusive ranges, equal-bound exclusive ranges, and equal-bound inclusive ranges. CI compares VM and native execution. Merge commit `d63567a2e66d72bfca254dbd892b92aa902b7d5d`; PR run `50643025269` passed both jobs. Post-merge run `50643167633` is pending final LLVM-native completion.
+- **PR #34 — range boundary semantics:** added `examples/phase4-native-empty-range-proof.astra` to cover descending exclusive and inclusive ranges, equal-bound exclusive ranges, and equal-bound inclusive ranges. CI compares VM and native execution. Merge commit `d63567a2e66d72bfca254dbd892b92aa902b7d5d`; PR run `50643025269` passed both jobs. Post-merge run `50643167633` passed both workspace and LLVM-native validation jobs.
 
 ## Current verified result
 
