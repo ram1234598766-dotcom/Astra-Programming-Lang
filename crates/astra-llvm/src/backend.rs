@@ -56,6 +56,10 @@ pub fn emit_ir(program: &Program) -> Result<String, CodegenError> {
 }
 
 /// Lowers the scalar subset while embedding source-aware native runtime diagnostics.
+///
+/// # Errors
+///
+/// Returns an error when the IR is unsupported or LLVM rejects the generated module.
 pub fn emit_ir_with_source(
     program: &Program,
     source_name: &str,
@@ -83,6 +87,10 @@ pub fn emit_object(program: &Program, output: &Path) -> Result<(), CodegenError>
 }
 
 /// Emits an object with source-aware native runtime diagnostics.
+///
+/// # Errors
+///
+/// Returns an error when native target initialization, lowering, or object emission fails.
 pub fn emit_object_with_source(
     program: &Program,
     output: &Path,
