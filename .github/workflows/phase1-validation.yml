@@ -278,7 +278,7 @@ jobs:
             set -e
             test "$vm_status" -ne 0
             cargo run -p astra-cli --features astra-cli/native -- build "$source_file" "/tmp/$binary_name.o"
-            clang-23 "/tmp/$binary_name.o" -o "/tmp/$binary_name"
+            clang-23 -no-pie "/tmp/$binary_name.o" -o "/tmp/$binary_name"
             ulimit -c 0
             set +e
             "/tmp/$binary_name" >"/tmp/$binary_name-native.log" 2>&1
