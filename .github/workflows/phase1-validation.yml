@@ -318,3 +318,29 @@ jobs:
           check_overflow_trap examples/phase4-native-int-true-div-zero-trap.astra astra-int-true-div-zero
           check_overflow_trap examples/phase4-native-float-div-zero-trap.astra astra-float-div-zero
           check_overflow_trap examples/phase4-native-float-negative-zero-div-trap.astra astra-float-negative-zero-div
+          check_assertion_diagnostic() {
+            source_file="examples/phase4-native-assert-fail-trap.astra"
+            vm_log="/tmp/astra-assert-diagnostic-vm.log"
+            native_log="/tmp/astra-assert-diagnostic-native.log"
+            set +e
+            cargo run -p astra-cli -- run "$source_file" >"$vm_log" 2>&1
+            vm_status=$?
+            set -e
+            test "$vm_status" -eq 1
+            cargo run -p astra-cli --features astra-cli/native -- build "$source_file" /tmp/astra-assert-diagnostic.o
+            clang-23 /tmp/astra-assert-diagnostic.o -o /tmp/astra-assert-diagnostic
+            set +e
+            /tmp/astra-assert-diagnostic >"$native_log" 2>&1
+            native_status=$?
+            set -e
+            test "$native_status" -eq 1
+            vm_error="$(grep '^runtime error:' "$vm_log" | head -n 1)"
+            native_error="$(grep '^runtime error:' "$native_log" | head -n 1)"
+            test -n "$vm_error"
+            test "$vm_error" = "$native_error"
+            vm_location="$(grep '^ --> ' "$vm_log" | head -n 1)"
+            native_location="$(grep '^ --> ' "$native_log" | head -n 1)"
+            test -n "$vm_location"
+            test "$vm_location" = "$native_location"
+          }
+          check_assertion_diagnostic

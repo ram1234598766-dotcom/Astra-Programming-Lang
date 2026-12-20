@@ -57,7 +57,7 @@ fn run_file_command(command: &str, path: &str, args: impl Iterator<Item = String
     if command == "build" {
         #[cfg(feature = "native")]
         {
-            build_native_ir(path, args, &prepared.ir);
+            build_native_ir(path, &source, args, &prepared.ir);
             return;
         }
         #[cfg(not(feature = "native"))]
@@ -139,7 +139,12 @@ fn run_vm_command(
 }
 
 #[cfg(feature = "native")]
-fn build_native_ir(path: &str, mut args: impl Iterator<Item = String>, ir: &astra_ir::Program) {
+fn build_native_ir(
+    path: &str,
+    source: &str,
+    mut args: impl Iterator<Item = String>,
+    ir: &astra_ir::Program,
+) {
     let output = args.next().unwrap_or_else(|| {
         std::path::Path::new(path)
             .with_extension("ll")
@@ -156,10 +161,10 @@ fn build_native_ir(path: &str, mut args: impl Iterator<Item = String>, ir: &astr
         Some("o" | "obj")
     );
     let result = if is_object {
-        astra_llvm::emit_object(ir, output_path)
+        astra_llvm::emit_object_with_source(ir, output_path, path, source)
             .map(|()| format!("wrote native object to {output}"))
     } else {
-        astra_llvm::emit_ir(ir).and_then(|llvm_ir| {
+        astra_llvm::emit_ir_with_source(ir, path, source).and_then(|llvm_ir| {
             fs::write(&output, llvm_ir)
                 .map_err(|error| {
                     astra_llvm::CodegenError::Llvm(format!("cannot write {output}: {error}"))

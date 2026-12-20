@@ -1,6 +1,7 @@
 use std::collections::BTreeMap;
 use std::path::Path;
 
+use astra_diagnostics::SourceFile;
 use astra_ir::{IrBinaryOp, IrExprKind, IrFunction, IrStatement, IrType, Program, TypedExpr};
 use inkwell::{
     FloatPredicate, IntPredicate, OptimizationLevel,
@@ -10,7 +11,10 @@ use inkwell::{
     module::Module,
     targets::{CodeModel, FileType, InitializationConfig, RelocMode, Target, TargetMachine},
     types::{BasicMetadataTypeEnum, BasicType, BasicTypeEnum},
-    values::{BasicMetadataValueEnum, BasicValue, BasicValueEnum, FunctionValue, PointerValue},
+    values::{
+        BasicMetadataValueEnum, BasicValue, BasicValueEnum, FunctionValue, GlobalValue,
+        PointerValue,
+    },
 };
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -48,8 +52,24 @@ impl std::error::Error for CodegenError {}
 ///
 /// Returns an error when the IR contains unsupported constructs or LLVM rejects the module.
 pub fn emit_ir(program: &Program) -> Result<String, CodegenError> {
+    emit_ir_internal(program, None)
+}
+
+/// Lowers the scalar subset while embedding source-aware native runtime diagnostics.
+pub fn emit_ir_with_source(
+    program: &Program,
+    source_name: &str,
+    source: &str,
+) -> Result<String, CodegenError> {
+    emit_ir_internal(program, Some((source_name, source)))
+}
+
+fn emit_ir_internal(
+    program: &Program,
+    source: Option<(&str, &str)>,
+) -> Result<String, CodegenError> {
     let context = Context::create();
-    let module = compile_module(&context, program)?;
+    let module = compile_module(&context, program, source)?;
     Ok(module.print_to_string().to_string())
 }
 
@@ -59,8 +79,26 @@ pub fn emit_ir(program: &Program) -> Result<String, CodegenError> {
 ///
 /// Returns an error when native target initialization, IR lowering, or object emission fails.
 pub fn emit_object(program: &Program, output: &Path) -> Result<(), CodegenError> {
+    emit_object_internal(program, output, None)
+}
+
+/// Emits an object with source-aware native runtime diagnostics.
+pub fn emit_object_with_source(
+    program: &Program,
+    output: &Path,
+    source_name: &str,
+    source: &str,
+) -> Result<(), CodegenError> {
+    emit_object_internal(program, output, Some((source_name, source)))
+}
+
+fn emit_object_internal(
+    program: &Program,
+    output: &Path,
+    source: Option<(&str, &str)>,
+) -> Result<(), CodegenError> {
     let context = Context::create();
-    let module = compile_module(&context, program)?;
+    let module = compile_module(&context, program, source)?;
     Target::initialize_native(&InitializationConfig::default()).map_err(CodegenError::Llvm)?;
     let triple = TargetMachine::get_default_triple();
     let target =
@@ -87,12 +125,107 @@ pub fn emit_object(program: &Program, output: &Path) -> Result<(), CodegenError>
         .map_err(|error| CodegenError::Llvm(error.to_string()))
 }
 
+struct RuntimeDiagnostics<'ctx> {
+    source: SourceFile,
+    fprintf: FunctionValue<'ctx>,
+    exit: FunctionValue<'ctx>,
+    stderr: GlobalValue<'ctx>,
+}
+
+fn emit_runtime_failure<'ctx>(
+    context: &'ctx Context,
+    builder: &Builder<'ctx>,
+    trap: FunctionValue<'ctx>,
+    runtime: Option<&RuntimeDiagnostics<'ctx>>,
+    span: astra_diagnostics::Span,
+    message: &str,
+    trap_name: &str,
+) -> Result<(), CodegenError> {
+    if let Some(runtime) = runtime {
+        let pointer_type = context.ptr_type(inkwell::AddressSpace::default());
+        let stderr = builder
+            .build_load(
+                pointer_type,
+                runtime.stderr.as_pointer_value(),
+                "runtime.stderr",
+            )
+            .map_err(builder_error)?
+            .into_pointer_value();
+        let format = builder
+            .build_global_string_ptr("runtime error: %s\n --> %s:%u:%u\n", "runtime.error.format")
+            .map_err(builder_error)?;
+        let message = builder
+            .build_global_string_ptr(message, "runtime.error.message")
+            .map_err(builder_error)?;
+        let file = builder
+            .build_global_string_ptr(runtime.source.name(), "runtime.error.file")
+            .map_err(builder_error)?;
+        let (line, column) = runtime.source.line_column(span.start);
+        let arguments = [
+            stderr.into(),
+            format.as_pointer_value().into(),
+            message.as_pointer_value().into(),
+            file.as_pointer_value().into(),
+            context
+                .i32_type()
+                .const_int(u64::try_from(line).unwrap_or(u64::MAX), false)
+                .into(),
+            context
+                .i32_type()
+                .const_int(u64::try_from(column).unwrap_or(u64::MAX), false)
+                .into(),
+        ];
+        builder
+            .build_call(runtime.fprintf, &arguments, "runtime.error.write")
+            .map_err(builder_error)?;
+        builder
+            .build_call(
+                runtime.exit,
+                &[context.i32_type().const_int(1, false).into()],
+                "runtime.error.exit",
+            )
+            .map_err(builder_error)?;
+    } else {
+        builder
+            .build_call(trap, &[], trap_name)
+            .map_err(builder_error)?;
+    }
+    builder.build_unreachable().map_err(builder_error)?;
+    Ok(())
+}
+
 fn compile_module<'ctx>(
     context: &'ctx Context,
     program: &Program,
+    source: Option<(&str, &str)>,
 ) -> Result<Module<'ctx>, CodegenError> {
     let module = context.create_module("astra");
     let builder = context.create_builder();
+    let runtime = source.map(|(name, text)| {
+        let pointer_type = context.ptr_type(inkwell::AddressSpace::default());
+        let fprintf = module.add_function(
+            "fprintf",
+            context
+                .i32_type()
+                .fn_type(&[pointer_type.into(), pointer_type.into()], true),
+            Some(inkwell::module::Linkage::External),
+        );
+        let exit = module.add_function(
+            "exit",
+            context
+                .void_type()
+                .fn_type(&[context.i32_type().into()], false),
+            Some(inkwell::module::Linkage::External),
+        );
+        let stderr = module.add_global(pointer_type, None, "stderr");
+        stderr.set_linkage(inkwell::module::Linkage::External);
+        RuntimeDiagnostics {
+            source: SourceFile::new(name, text),
+            fprintf,
+            exit,
+            stderr,
+        }
+    });
     let trap = module.add_function(
         "llvm.trap",
         context.void_type().fn_type(&[], false),
@@ -119,7 +252,15 @@ fn compile_module<'ctx>(
         let value = functions.get(&function.name).ok_or_else(|| {
             CodegenError::InvalidIr(format!("missing declaration for '{}'", function.name))
         })?;
-        compile_function(context, &module, &builder, *value, function, &functions)?;
+        compile_function(
+            context,
+            &module,
+            &builder,
+            *value,
+            function,
+            &functions,
+            runtime.as_ref(),
+        )?;
     }
 
     module
@@ -147,6 +288,7 @@ fn compile_function<'ctx>(
     function_value: FunctionValue<'ctx>,
     function: &IrFunction,
     functions: &BTreeMap<String, FunctionValue<'ctx>>,
+    runtime: Option<&RuntimeDiagnostics<'ctx>>,
 ) -> Result<(), CodegenError> {
     let entry = context.append_basic_block(function_value, "entry");
     builder.position_at_end(entry);
@@ -199,6 +341,7 @@ fn compile_function<'ctx>(
         functions,
         &function.name,
         &mut loop_targets,
+        runtime,
     )?;
 
     if builder
@@ -292,6 +435,7 @@ fn compile_statements<'ctx>(
     functions: &BTreeMap<String, FunctionValue<'ctx>>,
     function_name: &str,
     loop_targets: &mut Vec<(BasicBlock<'ctx>, BasicBlock<'ctx>)>,
+    runtime: Option<&RuntimeDiagnostics<'ctx>>,
 ) -> Result<(), CodegenError> {
     for statement in statements {
         if builder
@@ -321,7 +465,7 @@ fn compile_statements<'ctx>(
             IrStatement::Evaluate { value, .. } => {
                 let _ = compile_expression(context, builder, value, slots, functions)?;
             }
-            IrStatement::Assert { condition, .. } => {
+            IrStatement::Assert { condition, span } => {
                 let value = compile_expression(context, builder, condition, slots, functions)?
                     .into_int_value();
                 let pass = context.append_basic_block(function_value, "assert.pass");
@@ -333,10 +477,15 @@ fn compile_statements<'ctx>(
                 let trap = functions.get("llvm.trap").copied().ok_or_else(|| {
                     CodegenError::InvalidIr("missing LLVM trap declaration".to_owned())
                 })?;
-                builder
-                    .build_call(trap, &[], "assert.trap")
-                    .map_err(builder_error)?;
-                builder.build_unreachable().map_err(builder_error)?;
+                emit_runtime_failure(
+                    context,
+                    builder,
+                    trap,
+                    runtime,
+                    *span,
+                    "assertion failed",
+                    "assert.trap",
+                )?;
                 builder.position_at_end(pass);
             }
             IrStatement::If {
@@ -364,6 +513,7 @@ fn compile_statements<'ctx>(
                     functions,
                     function_name,
                     loop_targets,
+                    runtime,
                 )?;
                 let then_reaches_merge = builder
                     .get_insert_block()
@@ -384,6 +534,7 @@ fn compile_statements<'ctx>(
                     functions,
                     function_name,
                     loop_targets,
+                    runtime,
                 )?;
                 let else_reaches_merge = builder
                     .get_insert_block()
@@ -425,6 +576,7 @@ fn compile_statements<'ctx>(
                     functions,
                     function_name,
                     loop_targets,
+                    runtime,
                 )?;
                 loop_targets.pop();
                 if builder
@@ -510,6 +662,7 @@ fn compile_statements<'ctx>(
                     functions,
                     function_name,
                     loop_targets,
+                    runtime,
                 )?;
                 loop_targets.pop();
                 if builder
@@ -590,6 +743,7 @@ fn compile_statements<'ctx>(
                     functions,
                     function_name,
                     loop_targets,
+                    runtime,
                 )?;
             }
             other => {
@@ -1122,6 +1276,7 @@ fn builder_error(error: impl std::fmt::Display) -> CodegenError {
 
 #[cfg(test)]
 mod tests {
+    use astra_diagnostics::SourceFile;
     use astra_diagnostics::Span;
     use astra_ir::{IrBinaryOp, IrExprKind, IrFunction, IrStatement, IrType, Program, TypedExpr};
     use std::collections::BTreeMap;
@@ -1229,6 +1384,49 @@ mod tests {
         assert!(ir.contains("assert.fail"));
         assert!(ir.contains("call void @llvm.trap()"));
         assert!(ir.contains("unreachable"));
+    }
+
+    #[test]
+    fn emits_source_located_assertion_diagnostics_when_source_is_available() {
+        let source = "assert false\n";
+        let function = IrFunction {
+            name: "main".to_owned(),
+            parameters: Vec::new(),
+            result: IrType::Int,
+            local_count: 0,
+            body: vec![
+                IrStatement::Assert {
+                    condition: TypedExpr {
+                        kind: IrExprKind::Bool(false),
+                        ty: IrType::Bool,
+                        span: Span::new(0, 12),
+                    },
+                    span: Span::new(0, 12),
+                },
+                IrStatement::Return {
+                    value: Some(TypedExpr {
+                        kind: IrExprKind::Int(42),
+                        ty: IrType::Int,
+                        span: Span::default(),
+                    }),
+                    span: Span::default(),
+                },
+            ],
+            span: Span::default(),
+        };
+        let program = Program {
+            functions: BTreeMap::from([("main".to_owned(), function)]),
+            ..Program::default()
+        };
+
+        let ir = emit_ir_with_source(&program, "assert.astra", source)
+            .expect("source-aware assertion failure should lower");
+        assert!(ir.contains("@fprintf"));
+        assert!(ir.contains("@stderr"));
+        assert!(ir.contains("@exit"));
+        assert!(ir.contains("runtime error: %s"));
+        assert!(ir.contains("assertion failed"));
+        assert!(ir.contains("assert.astra"));
     }
 
     #[test]
