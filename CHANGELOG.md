@@ -9,7 +9,7 @@ The project is in pre-release development. Changes remain under **Unreleased** u
 ### Phase 4 integer range bound evaluation regression — 2026-12-20
 
 - PR #39 adds an LLVM IR regression using function calls as integer-range start and end expressions. It asserts each call is emitted exactly once and the start expression appears before the end expression, protecting the source evaluation-order contract.
-- PR #39 merged as `ed220995fd53da62a92771e8ee2fda576b54255f`; pull-request run `50644950647` passed workspace and LLVM-native validation. Post-merge `main` run `50645094937` is pending.
+- PR #39 merged as `ed220995fd53da62a92771e8ee2fda576b54255f`; pull-request run `50644950647` passed workspace and LLVM-native validation. Post-merge `main` run `50645094937` passed both workspace and LLVM-native validation jobs.
 
 ### Phase 4 true-division function-call parity — 2026-12-20
 
