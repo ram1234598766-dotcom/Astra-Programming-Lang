@@ -288,7 +288,8 @@ fn compile_expression<'ctx>(
             })?;
             if !parsed.is_finite() {
                 return Err(CodegenError::InvalidIr(
-                    "non-finite Float literals are not supported by native code generation".to_owned(),
+                    "non-finite Float literals are not supported by native code generation"
+                        .to_owned(),
                 ));
             }
             Ok(context.f64_type().const_float(parsed).into())
