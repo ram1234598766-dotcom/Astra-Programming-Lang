@@ -48,7 +48,7 @@ D005 was approved by the project owner on 2026-12-19: LLVM 23.1.8 with Inkwell 0
 - PR #7 added Float binary remainder to the VM using IEEE-754 remainder semantics, matching the LLVM backend's `frem` operation. VM regressions cover positive and negative dividends and a zero divisor producing NaN.
 - Added `examples/phase4-native-float-remainder-proof.astra`. It checks positive and negative Float remainder and NaN inequality, returning 42 on success.
 - Extended the LLVM 23 CI job to run the proof in the VM, emit a native object, link it with Clang 23.1.8, and compare the native process exit status with the VM result.
-- Extended Float compound assignment lowering to accept `%=` while continuing to reject Float `//=`. The VM and native proof now execute `var compound = 17.5; compound %= 5.0` and verify the result is 2.5. Hosted validation is pending; no Phase 4 acceptance or release is claimed.
+- PR #9 merged Float compound assignment lowering for `%=` while continuing to reject Float `//=`. The VM and LLVM 23 native proof execute `var compound = 17.5; compound %= 5.0` and verify the result is 2.5. PR #9 passed workspace validation and LLVM 23 native validation on its final head (CI run `50630980354`) and was merged to `main` as `bebc572228d4c0a381ae6ddb3277c3b68ad83239`. Phase 4 remains in progress; no Phase 4 acceptance or release is claimed.
 
 ## Current verified result
 
