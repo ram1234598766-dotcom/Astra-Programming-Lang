@@ -4,8 +4,8 @@
 
 **Repository:** `ram1234598766-dotcom/Astra-Programming-Lang`  
 **Toolchain:** Rust stable, Inkwell 0.11.0, LLVM 23.1.8 (`llvm23-1`)  
-**Latest verified main commit:** `ef39f48e45d8310b30704f6d79534d569253d9e4`  
-**Latest full main validation:** [run 50645892179](https://github.com/ram1234598766-dotcom/Astra-Programming-Lang/actions/runs/50645892179) — both jobs passed.
+**Latest verified main commit:** `14b8cbcc9466c6379d78312d5b56f38b2877b91b`  
+**Latest full main validation:** [run 50646315327](https://github.com/ram1234598766-dotcom/Astra-Programming-Lang/actions/runs/50646315327) — both jobs passed.
 
 ## 1. Verified native subset
 
@@ -60,7 +60,7 @@ The native and VM failure paths do **not** yet provide identical diagnostics:
 - The native backend currently terminates failed assertions and checked arithmetic through `llvm.trap`.
 - The current failure tests prove both execution paths reject invalid operations, but they do not establish matching stderr, source locations, call stacks, or exact error categories.
 
-This is a real gap against the architecture's generated-code comparison contract, which calls for matching observable behavior and source locations. A native runtime diagnostic ABI (or an owner-approved alternative) is still needed before claiming full Phase 4 acceptance.
+This is a real gap against the architecture's generated-code comparison contract, which calls for matching observable behavior and source locations. Tracking issue [#43](https://github.com/ram1234598766-dotcom/Astra-Programming-Lang/issues/43) defines the native runtime diagnostic ABI work and differential acceptance tests. It remains open; this gap blocks Phase 4 acceptance.
 
 Other deliberate scope limits: the LLVM backend is a scalar prototype, not full Astra execution; collections, records/enums, closures, generic runtime values, and native FFI are not covered by this backend milestone. Native CI currently verifies the Linux LLVM 23.1.8 toolchain; cross-platform native validation remains future work.
 
