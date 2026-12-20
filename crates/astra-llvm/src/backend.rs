@@ -898,7 +898,7 @@ fn guard_integer_overflow<'ctx>(
     trap: FunctionValue<'ctx>,
 ) -> Result<inkwell::values::IntValue<'ctx>, CodegenError> {
     let wide_type = context.i128_type();
-    let minimum = wide_type.const_int(i64::MIN as u64, true);
+    let minimum = wide_type.const_int(i64::MIN.cast_unsigned(), true);
     let maximum = wide_type.const_int(i64::MAX as u64, false);
     let below_minimum = builder
         .build_int_compare(IntPredicate::SLT, wide_result, minimum, "integer.below.min")
