@@ -6,6 +6,10 @@ The project is in pre-release development. Changes remain under **Unreleased** u
 
 ## [Unreleased]
 
+### Phase 4 native Float operator parity coverage - 2026-12-20
+
+- Added a second VM/native proof for Float unary negation and `!=`, `<`, `<=`, and `>=` comparisons, combined with short-circuit boolean evaluation. The LLVM CI job compares its VM result with the linked native executable.
+
 ### Phase 4 native Float lowering - 2026-12-20
 
 - Extended the opt-in LLVM backend with IEEE-754 double-precision (`f64`) Float constants, local storage, function parameters/returns, unary negation, arithmetic (`+`, `-`, `*`, `/`, `%`), and ordered comparisons; `!=` uses unordered-not-equal semantics to match IEEE comparisons.

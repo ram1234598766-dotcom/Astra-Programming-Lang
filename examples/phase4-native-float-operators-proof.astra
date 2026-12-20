@@ -1,0 +1,7 @@
+fn main() -> Int {
+    let first = 1.5
+    let second = 2.25
+    let negative = -first
+    let result = first + second
+    if negative <= -1.5 and result != 4.0 and result >= 3.75 and result < 4.0 { 42 } else { 0 }
+}
