@@ -1,6 +1,7 @@
 name: Astra workspace validation
 
 on:
+  # Documentation changes run the same full workspace and LLVM-native validation.
   push:
     branches: [main]
     paths:
