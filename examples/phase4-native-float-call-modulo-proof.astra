@@ -1,0 +1,14 @@
+fn halve(value: Float) -> Float {
+    value / 2.0
+}
+
+fn remainder(value: Float) -> Float {
+    value % 2.0
+}
+
+fn main() -> Int {
+    let quotient = halve(7.5)
+    let rest = remainder(7.5)
+    let result = quotient + rest
+    if result > 5.2 and result < 5.3 { 42 } else { 0 }
+}
