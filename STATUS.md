@@ -754,3 +754,4 @@ The opt-in LLVM backend now lowers Float literals to IEEE-754 `double`, supports
 ### Phase 4 Float function-call parity extension - 2026-12-20
 
 - Added an end-to-end VM/native proof that passes Float values through a typed function parameter and return value, then combines Float division. The LLVM 23 CI job checks both VM output and the linked native executable return code. This expands runtime ABI and operator coverage while keeping unsupported language constructs explicitly out of scope.
+\n\n### Phase 4 LLVM Float lowering regression tests - 2026-12-20\n\n- Added LLVM backend unit coverage that constructs typed Float IR directly and verifies arithmetic, unary negation, ordered comparison, Float phi nodes, and Float remainder instruction emission. The `frem` regression is deliberately backend-only because the VM currently rejects Float remainder at runtime; it does not claim VM/native parity for that operation.\n
