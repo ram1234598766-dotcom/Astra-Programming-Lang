@@ -9,7 +9,7 @@ The project is in pre-release development. Changes remain under **Unreleased** u
 ### Phase 4 LLVM statement-level conditional control flow - 2026-12-20
 
 - Added LLVM lowering for statement-level `if` and nested `if` branches, including one-sided and two-sided early returns and scoped branch bodies. Branch-local slots are discovered recursively before allocation.
-- Added backend IR regressions for nested conditional branches with early returns and for a branch that returns while the other path falls through. Hosted validation is pending; this checkpoint is not yet considered merged or accepted.
+- Added backend IR regressions for nested conditional branches with early returns and for a branch that returns while the other path falls through. PR #15 passed hosted workspace validation and LLVM 23 native validation on run `50634383605`, then merged to `main` as `08a6e5a6f37d76cf5320f279c9e59ec663866c94`. Phase 4 remains in progress; no phase acceptance or release is claimed.
 
 ### Phase 4 native integer division/remainder parity - 2026-12-20
 
