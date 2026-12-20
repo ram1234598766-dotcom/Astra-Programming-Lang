@@ -65,7 +65,7 @@ Astra is an evolving general-purpose language project. Its Rust workspace curren
 <details open>
 <summary><strong>Current milestone and verified snapshot</strong></summary>
 
-**Phase 4 is in progress. Phase 3 was accepted by the project owner on 2026-12-19.** Native Float lowering now has VM/native proofs for arithmetic, comparisons, unary negation, Float function arguments/returns, and Float remainder (including negative dividends and zero-divisor NaN comparison). Native integer division/remainder guards are covered by backend IR regressions; the source-level VM/native parity proof covers positive and negative integer quotients and remainders. The current implementation includes:
+**Phase 4 is in progress. Phase 3 was accepted by the project owner on 2026-12-19.** Native Float lowering now has VM/native proofs for arithmetic, comparisons, unary negation, Float function arguments/returns, and Float remainder (including negative dividends and zero-divisor NaN comparison). Native integer division/remainder guards are covered by backend IR regressions; the source-level VM/native parity proof covers positive and negative integer quotients and remainders. The LLVM backend also lowers nested statement-level `if` control flow, including branches with early returns. The current implementation includes:
 
 - Seven active workspace crates: diagnostics, syntax, semantic analysis, IR, VM, CLI, and the optional LLVM backend.
 - A typed IR and stack-bytecode interpreter for a growing language subset.
