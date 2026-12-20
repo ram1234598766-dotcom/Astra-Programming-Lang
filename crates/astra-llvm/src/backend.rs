@@ -574,7 +574,9 @@ fn guard_signed_division<'ctx>(
         .build_conditional_branch(is_invalid, fail, valid)
         .map_err(builder_error)?;
     builder.position_at_end(fail);
-    builder.build_call(trap, &[], "division.trap").map_err(builder_error)?;
+    builder
+        .build_call(trap, &[], "division.trap")
+        .map_err(builder_error)?;
     builder.build_unreachable().map_err(builder_error)?;
     builder.position_at_end(valid);
     Ok(())
