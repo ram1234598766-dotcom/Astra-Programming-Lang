@@ -1088,6 +1088,8 @@ fn guard_integer_overflow<'ctx>(
     builder: &Builder<'ctx>,
     wide_result: inkwell::values::IntValue<'ctx>,
     trap: FunctionValue<'ctx>,
+    runtime: Option<&RuntimeDiagnostics<'ctx>>,
+    span: astra_diagnostics::Span,
 ) -> Result<inkwell::values::IntValue<'ctx>, CodegenError> {
     let wide_type = context.i128_type();
     // Sign-extend bit 63 into i128 to represent i64::MIN, not positive 2^63.
@@ -1114,10 +1116,7 @@ fn guard_integer_overflow<'ctx>(
         .build_conditional_branch(overflow, fail, valid)
         .map_err(builder_error)?;
     builder.position_at_end(fail);
-    builder
-        .build_call(trap, &[], "integer.overflow.trap")
-        .map_err(builder_error)?;
-    builder.build_unreachable().map_err(builder_error)?;
+    emit_runtime_failure(context, builder, trap, runtime, span, "integer overflow", "integer.overflow.trap")?;
     builder.position_at_end(valid);
     Ok(wide_result)
 }
@@ -1127,6 +1126,8 @@ fn guard_integer_division_by_zero<'ctx>(
     builder: &Builder<'ctx>,
     divisor: inkwell::values::IntValue<'ctx>,
     trap: FunctionValue<'ctx>,
+    runtime: Option<&RuntimeDiagnostics<'ctx>>,
+    span: astra_diagnostics::Span,
 ) -> Result<(), CodegenError> {
     let zero = context.i64_type().const_zero();
     let is_zero = builder
@@ -1144,10 +1145,7 @@ fn guard_integer_division_by_zero<'ctx>(
         .build_conditional_branch(is_zero, fail, valid)
         .map_err(builder_error)?;
     builder.position_at_end(fail);
-    builder
-        .build_call(trap, &[], "integer.division.trap")
-        .map_err(builder_error)?;
-    builder.build_unreachable().map_err(builder_error)?;
+    emit_runtime_failure(context, builder, trap, runtime, span, "division by zero", "integer.division.trap")?;
     builder.position_at_end(valid);
     Ok(())
 }
@@ -1157,6 +1155,8 @@ fn guard_float_division_by_zero<'ctx>(
     builder: &Builder<'ctx>,
     divisor: inkwell::values::FloatValue<'ctx>,
     trap: FunctionValue<'ctx>,
+    runtime: Option<&RuntimeDiagnostics<'ctx>>,
+    span: astra_diagnostics::Span,
 ) -> Result<(), CodegenError> {
     let zero = context.f64_type().const_float(0.0);
     let is_zero = builder
@@ -1174,10 +1174,7 @@ fn guard_float_division_by_zero<'ctx>(
         .build_conditional_branch(is_zero, fail, valid)
         .map_err(builder_error)?;
     builder.position_at_end(fail);
-    builder
-        .build_call(trap, &[], "float.division.trap")
-        .map_err(builder_error)?;
-    builder.build_unreachable().map_err(builder_error)?;
+    emit_runtime_failure(context, builder, trap, runtime, span, "division by zero", "float.division.trap")?;
     builder.position_at_end(valid);
     Ok(())
 }
@@ -1188,6 +1185,8 @@ fn guard_signed_division<'ctx>(
     dividend: inkwell::values::IntValue<'ctx>,
     divisor: inkwell::values::IntValue<'ctx>,
     trap: FunctionValue<'ctx>,
+    runtime: Option<&RuntimeDiagnostics<'ctx>>,
+    span: astra_diagnostics::Span,
 ) -> Result<(), CodegenError> {
     let zero = context.i64_type().const_zero();
     let minus_one = context.i64_type().const_int(u64::MAX, true);
@@ -1221,10 +1220,7 @@ fn guard_signed_division<'ctx>(
         .build_conditional_branch(is_invalid, fail, valid)
         .map_err(builder_error)?;
     builder.position_at_end(fail);
-    builder
-        .build_call(trap, &[], "division.trap")
-        .map_err(builder_error)?;
-    builder.build_unreachable().map_err(builder_error)?;
+    emit_runtime_failure(context, builder, trap, runtime, span, "integer overflow or division by zero", "division.trap")?;
     builder.position_at_end(valid);
     Ok(())
 }
