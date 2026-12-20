@@ -780,4 +780,4 @@ The opt-in LLVM backend now lowers Float literals to IEEE-754 `double`, supports
 ### Phase 4 LLVM statement-level conditional control flow checkpoint - 2026-12-20
 
 - Added LLVM lowering for statement-level `if` nodes and nested conditional branches. Branch-local `let` slots are discovered recursively; `Scope` bodies are traversed; terminated branches do not incorrectly branch into merge blocks, and one-sided early returns preserve the live fallthrough path.
-- Added backend regressions for nested two-sided early returns and one-sided early return with a continuing path. Changes are on the review branch and require hosted workspace and LLVM 23 validation before merge. Phase 4 remains in progress; no release is claimed.
+- Added backend regressions for nested two-sided early returns and one-sided early return with a continuing path. PR #15 passed hosted workspace validation and LLVM 23 native validation on run `50634383605`, then merged to `main` as `08a6e5a6f37d76cf5320f279c9e59ec663866c94`. Phase 4 remains in progress; no release is claimed.
