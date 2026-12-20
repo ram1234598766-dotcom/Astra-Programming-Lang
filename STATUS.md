@@ -871,3 +871,14 @@ The opt-in LLVM backend now lowers Float literals to IEEE-754 `double`, supports
 
 - Added LLVM lowering for statement-level `if` nodes and nested conditional branches. Branch-local `let` slots are discovered recursively; `Scope` bodies are traversed; terminated branches do not incorrectly branch into merge blocks, and one-sided early returns preserve the live fallthrough path.
 - Added backend regressions for nested two-sided early returns and one-sided early return with a continuing path. PR #15 passed hosted workspace validation and LLVM 23 native validation on run `50634383605`, then merged to `main` as `08a6e5a6f37d76cf5320f279c9e59ec663866c94`. Phase 4 remains in progress; no release is claimed.
+
+
+## Phase 4 native runtime diagnostic parity — 2026-12-20
+
+- PR #49 (`feat(llvm): align native arithmetic failure diagnostics`) merged to `main` as `f9ae14977f502cb75975e9a5c941fc5a8b600076`.
+- Introduced versioned native failure-reporting contract `RuntimeFailureAbiV1` and stable categories: assertion failure (1), integer overflow (2), and division by zero (3).
+- Native assertion failures, signed add/subtract/multiply/negation overflow, signed integer division/remainder overflow, integer `//` and `%` by zero, and Int/Float `/` by zero now report VM-compatible error text/category, primary source location, and exit status 1 when source metadata is available.
+- VM integer division/remainder now distinguish division by zero from signed overflow. VM bytecode instruction spans retain expression-level source locations so differential diagnostics point to the failing expression rather than only the enclosing statement.
+- Hosted main validation: run [50653479439](https://github.com/ram1234598766-dotcom/Astra-Programming-Lang/actions/runs/50653479439) passed both `validate` and `llvm-native`; the run includes formatting, workspace checks/tests, Clippy, whitespace and credential-pattern scans, LLVM 23.1.8 validation, and native VM-parity proofs.
+- **Remaining limitation:** native diagnostics report the primary failing source location only. The scalar native backend does not maintain or report ordered Astra-to-Astra call frames. This limitation is documented in the Phase 4 readiness report and PR #49; it is not claimed as implemented.
+- Phase 4 remains in progress pending architecture-gate and owner review. No Phase 4 tag or release is created by this change.
