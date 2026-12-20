@@ -1485,7 +1485,7 @@ mod tests {
         assert!(ir.contains("add i128"));
         assert!(ir.contains("sub i128"));
         assert!(ir.contains("mul i128"));
-        assert!(ir.contains("neg i128"));
+        assert!(ir.contains("sub i128 0,"));
         assert!(ir.contains("icmp slt i128"));
         assert!(ir.contains("icmp sgt i128"));
         assert!(ir.contains("integer.overflow"));
