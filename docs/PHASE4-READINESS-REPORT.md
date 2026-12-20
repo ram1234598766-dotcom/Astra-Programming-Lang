@@ -4,8 +4,8 @@
 
 **Repository:** `ram1234598766-dotcom/Astra-Programming-Lang`  
 **Toolchain:** Rust stable, Inkwell 0.11.0, LLVM 23.1.8 (`llvm23-1`)  
-**Latest verified main commit:** `16c94ee3888b8265a7138df96f6412b0426be18a`  
-**Latest full main validation:** [run 50647050902](https://github.com/ram1234598766-dotcom/Astra-Programming-Lang/actions/runs/50647050902) — both jobs passed.
+**Latest verified main commit:** `23abeebd5c47d0462ef58717ea7d5d248c50a5bf`  
+**Latest full main validation:** [run 50650589649](https://github.com/ram1234598766-dotcom/Astra-Programming-Lang/actions/runs/50650589649) — both workspace and LLVM 23.1.8 native jobs passed.
 
 ## 1. Verified native subset
 
@@ -19,13 +19,14 @@ The optional LLVM backend currently lowers and executes the following subset:
 - Checked signed integer addition, subtraction, multiplication, and negation.
 - Integer `//` and `%` with zero-divisor and signed-overflow guards.
 - True division `/`: Int operands are converted to Float; Int and Float division reject positive and negative zero.
-- Failed assertions and invalid checked arithmetic reject execution through the native failure path.
+- Failed assertions now print a source-located runtime diagnostic to stderr and exit with status 1, matching the VM's message and primary source location.
+- Checked arithmetic failures still reject execution through `llvm.trap`; their message/category and source-location parity with the VM is not yet implemented.
 
 The native CLI emits LLVM IR or a native object. The CI proof harness links objects with Clang 23 and compares VM/native results.
 
 ## 2. Verification evidence
 
-The latest full main run, [50645892179](https://github.com/ram1234598766-dotcom/Astra-Programming-Lang/actions/runs/50645892179), passed:
+The post-merge main validation run, [50650589649](https://github.com/ram1234598766-dotcom/Astra-Programming-Lang/actions/runs/50650589649), passed both jobs. The PR #47 validation run, [50650413131](https://github.com/ram1234598766-dotcom/Astra-Programming-Lang/actions/runs/50650413131), also passed both jobs. The LLVM 23.1.8 job passed:
 
 | Validation | Result |
 |---|---|
@@ -50,7 +51,8 @@ The LLVM-native CI job sets `LLVM_SYS_231_PREFIX=/usr/lib/llvm-23` and `LLVM_SYS
 - Exclusive/inclusive integer ranges, `i64::MAX` boundary handling, descending/empty ranges, and equal-bound singleton behavior.
 - An LLVM IR regression verifies range start and end function calls are each emitted once, with start evaluated before end.
 - True division for positive/negative fractional results, `i64::MIN / -1`, and Float-returning function calls.
-- Runtime rejection proofs for signed overflow, division/remainder by zero, and failed assertions.
+- Runtime rejection proofs for signed overflow and division/remainder by zero.
+- A differential failed-assertion proof compares exact VM/native exit status, runtime error message/category, and primary file/line/column.
 
 ### Fresh Windows workspace validation — 2026-12-20
 
@@ -74,9 +76,10 @@ The four source proofs exercised true division, Float-returning function calls, 
 
 The native and VM failure paths do **not** yet provide identical diagnostics:
 
-- The VM returns a structured runtime error with a message, source location, and call-stack frames.
-- The native backend currently terminates failed assertions and checked arithmetic through `llvm.trap`.
-- The current failure tests prove both execution paths reject invalid operations, but they do not establish matching stderr, source locations, call stacks, or exact error categories.
+- The VM returns structured runtime errors with a message, source location, and ordered call-stack frames.
+- Failed assertions now have VM/native parity for the runtime error message, primary source location, and exit status 1. The native backend uses the C runtime `fprintf`/`exit` path rather than `llvm.trap` for this case.
+- Checked arithmetic failures (signed overflow, integer/Float division by zero, and signed division overflow) still terminate through `llvm.trap`; their diagnostics do not yet match the VM.
+- Native call-frame tracking is not implemented. The current native diagnostic reports the primary failure location only; this is a documented limitation for the current slice.
 
 This is a real gap against the architecture's generated-code comparison contract, which calls for matching observable behavior and source locations. Tracking issue [#43](https://github.com/ram1234598766-dotcom/Astra-Programming-Lang/issues/43) defines the native runtime diagnostic ABI work and differential acceptance tests. It remains open; this gap blocks Phase 4 acceptance.
 
@@ -118,4 +121,4 @@ The CI workflow also runs the full source-level proof suite and runtime rejectio
 - Phase 4 remains **in progress / awaiting owner review**.
 - No Phase 4 acceptance is claimed.
 - No Phase 4 version tag or release has been created.
-- Resolve or explicitly approve the native diagnostic mismatch before closing the phase.
+- Complete arithmetic diagnostic parity and decide/document the native call-frame limitation against the architecture gate before closing the phase.

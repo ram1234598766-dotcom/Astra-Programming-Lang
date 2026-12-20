@@ -6,6 +6,13 @@ The project is in pre-release development. Changes remain under **Unreleased** u
 
 ## [Unreleased]
 
+### Phase 4 source-located native assertion diagnostics — 2026-12-20
+
+- **PR #47:** added source-aware LLVM IR/object emission APIs and passed the source file name/text from the native CLI build. Failed native assertions now write the same runtime error message and primary file/line/column as the VM to stderr and exit with status 1 using the C runtime `fprintf`/`exit` path instead of a process trap.
+- Added backend IR regression coverage and a hosted LLVM 23.1.8 differential proof comparing VM/native assertion error text, source location, and exact exit status.
+- PR #47 merged to `main` as `23abeebd5c47d0462ef58717ea7d5d248c50a5bf`; PR validation run `50650413131` and post-merge `main` run `50650589649` both passed workspace and LLVM-native jobs.
+- Native checked-arithmetic failures still use `llvm.trap`, and native call-frame diagnostics remain unimplemented. Issue [#43](https://github.com/ram1234598766-dotcom/Astra-Programming-Lang/issues/43) remains open; Phase 4 is not accepted.
+
 ### Fresh Windows Phase 4 workspace validation — 2026-12-20
 
 - Fresh clone passed formatting, workspace check, all 586 tests, strict semantic and VM/CLI Clippy, targeted credential scan, whitespace validation, and four Phase 4 VM source proofs (each returned 42). Windows local LLVM 23.1.8 is unavailable; hosted LLVM 23.1.8 CI remains the native backend validation source.
