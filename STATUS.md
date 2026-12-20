@@ -128,6 +128,9 @@ Phase 4 remains in progress. No phase acceptance or release is claimed.
 - [x] Latest merged `main` commit `1874d9189b44e0423bfa93eac5fec4df1a46c21d` passed both workspace and LLVM 23.1.8 native validation in run `50646696760`.
 - [ ] Phase 4 diagnostic parity remains open under [issue #43](https://github.com/ram1234598766-dotcom/Astra-Programming-Lang/issues/43); no Phase 4 acceptance or release tag has been created.
 
+- [x] Fresh Windows clone validation: formatting, workspace check, all 586 workspace tests, strict semantic and VM/CLI Clippy, targeted credential scan, whitespace check, and four Phase 4 VM proof programs all passed. Rust/Cargo 1.99.1; local LLVM 23.1.8 is unavailable, so native proof remains covered by hosted CI.
+- [x] Latest merged `main` commit `16c94ee3888b8265a7138df96f6412b0426be18a` passed both workspace and LLVM 23.1.8 native validation in run `50647050902`.
+
 ## Current verified result
 - [x] Latest hosted main validation run `50645508182` passed workspace formatting/check/tests/strict Clippy/whitespace/credential scan and LLVM 23 native backend tests plus the full VM/native proof suite.
 
