@@ -656,7 +656,7 @@ mod tests {
         let function = IrFunction {
             name: "main".to_owned(),
             parameters: Vec::new(),
-            result: IrType::Float,
+            result: IrType::Str,
             local_count: 0,
             body: Vec::new(),
             span: Span::default(),
