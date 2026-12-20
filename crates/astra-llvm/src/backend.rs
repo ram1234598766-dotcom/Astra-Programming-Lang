@@ -1209,7 +1209,15 @@ fn guard_integer_division_by_zero<'ctx>(
         .build_conditional_branch(is_zero, fail, valid)
         .map_err(builder_error)?;
     builder.position_at_end(fail);
-    emit_runtime_failure(context, builder, trap, runtime, span, "division by zero", "integer.division.trap")?;
+    emit_runtime_failure(
+        context,
+        builder,
+        trap,
+        runtime,
+        span,
+        RuntimeFailureKind::DivisionByZero,
+        "integer.division.trap",
+    )?;
     builder.position_at_end(valid);
     Ok(())
 }
@@ -1238,7 +1246,15 @@ fn guard_float_division_by_zero<'ctx>(
         .build_conditional_branch(is_zero, fail, valid)
         .map_err(builder_error)?;
     builder.position_at_end(fail);
-    emit_runtime_failure(context, builder, trap, runtime, span, "division by zero", "float.division.trap")?;
+    emit_runtime_failure(
+        context,
+        builder,
+        trap,
+        runtime,
+        span,
+        RuntimeFailureKind::DivisionByZero,
+        "float.division.trap",
+    )?;
     builder.position_at_end(valid);
     Ok(())
 }
