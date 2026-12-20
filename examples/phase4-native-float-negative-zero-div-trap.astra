@@ -1,3 +1,4 @@
 fn main() -> Int {
-    1.0 / -0.0
+    let quotient = 1.0 / -0.0
+    if quotient > 0.0 { 42 } else { 0 }
 }
