@@ -6,6 +6,12 @@ The project is in pre-release development. Changes remain under **Unreleased** u
 
 ## [Unreleased]
 
+### Phase 4 native assertion failure safety and documentation alignment — 2026-12-20
+
+- PR #31 merged the complete checked-integer failure-path examples and refreshed the README gallery. PR validation run `50642509371` and post-merge `main` run `50642627955` passed both workspace and LLVM-native jobs.
+- Updated the architecture record to the approved D005 toolchain (Inkwell 0.11.0 with LLVM 23.1.8) and explicitly document the current native `llvm.trap` policy versus VM structured diagnostics.
+- PR #32 adds a defined native assertion failure path: the backend calls `llvm.trap` before `unreachable`, with backend IR and VM/native runtime proofs. Its validation is tracked separately.
+
 ### Phase 4 complete checked-integer failure-path coverage — 2026-12-20
 
 - Extended native runtime trap proofs to cover signed subtraction overflow, multiplication overflow, integer division by zero, and integer remainder by zero, alongside the existing addition, negation, `i64::MIN // -1`, and `i64::MIN % -1` cases.
