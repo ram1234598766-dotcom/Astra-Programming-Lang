@@ -3,6 +3,7 @@ use std::path::Path;
 
 use astra_ir::{IrBinaryOp, IrExprKind, IrFunction, IrStatement, IrType, Program, TypedExpr};
 use inkwell::{
+    basic_block::BasicBlock,
     FloatPredicate, IntPredicate, OptimizationLevel,
     builder::Builder,
     context::Context,
