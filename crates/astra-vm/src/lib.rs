@@ -2593,6 +2593,7 @@ fn apply(op: BinaryOp, left: Value, right: Value) -> Result<Value, VmError> {
                     Ok(Value::Float(a / b))
                 }
             }
+            BinaryOp::Rem => Ok(Value::Float(a % b)),
             BinaryOp::Lt => Ok(Value::Bool(a < b)),
             BinaryOp::Le => Ok(Value::Bool(a <= b)),
             BinaryOp::Gt => Ok(Value::Bool(a > b)),
@@ -4844,6 +4845,26 @@ fn calculate() -> Float {
             run(source, "calculate", vec![]).unwrap(),
             Value::Float(42.0)
         );
+    }
+
+    #[test]
+    fn executes_float_remainder_with_ieee_remainder_semantics() {
+        let source = "fn remainder(left: Float, right: Float) -> Float { left % right }";
+        assert_eq!(
+            run(source, "remainder", vec![Value::Float(7.5), Value::Float(2.0)]).unwrap(),
+            Value::Float(1.5)
+        );
+        assert_eq!(
+            run(source, "remainder", vec![Value::Float(-7.5), Value::Float(2.0)]).unwrap(),
+            Value::Float(-1.5)
+        );
+        let zero_divisor = run(
+            source,
+            "remainder",
+            vec![Value::Float(7.5), Value::Float(0.0)],
+        )
+        .unwrap();
+        assert!(matches!(zero_divisor, Value::Float(value) if value.is_nan()));
     }
 
     #[test]
