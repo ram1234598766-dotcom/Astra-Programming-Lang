@@ -558,12 +558,23 @@ fn guard_signed_division<'ctx>(
         .ok_or_else(|| {
             CodegenError::InvalidIr("integer division has no parent function".to_owned())
         })?;
+    let module = function.get_parent().ok_or_else(|| {
+        CodegenError::InvalidIr("integer division has no parent module".to_owned())
+    })?;
+    let trap = module.get_function("llvm.trap").unwrap_or_else(|| {
+        module.add_function(
+            "llvm.trap",
+            context.void_type().fn_type(&[], false),
+            Some(inkwell::module::Linkage::External),
+        )
+    });
     let fail = context.append_basic_block(function, "division.invalid");
     let valid = context.append_basic_block(function, "division.valid");
     builder
         .build_conditional_branch(is_invalid, fail, valid)
         .map_err(builder_error)?;
     builder.position_at_end(fail);
+    builder.build_call(trap, &[], "division.trap").map_err(builder_error)?;
     builder.build_unreachable().map_err(builder_error)?;
     builder.position_at_end(valid);
     Ok(())
@@ -695,6 +706,34 @@ mod tests {
                 > 0
         );
         std::fs::remove_file(object_path).expect("temporary object file should be removable");
+    }
+
+    #[test]
+    fn guards_integer_division_and_remainder_with_llvm_trap() {
+        for op in [IrBinaryOp::Div, IrBinaryOp::IntDiv, IrBinaryOp::Rem] {
+            let expression = binary(op, local(0), local(1), IrType::Int);
+            let function = IrFunction {
+                name: "main".to_owned(),
+                parameters: vec![IrType::Int, IrType::Int],
+                result: IrType::Int,
+                local_count: 2,
+                body: vec![IrStatement::Return {
+                    value: Some(expression),
+                    span: Span::default(),
+                }],
+                span: Span::default(),
+            };
+            let program = Program {
+                functions: BTreeMap::from([("main".to_owned(), function)]),
+                ..Program::default()
+            };
+            let ir = emit_ir(&program).expect("checked integer division should verify");
+            assert!(ir.contains("icmp eq i64 %1, 0"));
+            assert!(ir.contains("llvm.trap"));
+            assert!(ir.contains("unreachable"));
+            assert!(ir.contains("sdiv") || op == IrBinaryOp::Rem);
+            assert!(ir.contains("srem") || op != IrBinaryOp::Rem);
+        }
     }
 
     #[test]
