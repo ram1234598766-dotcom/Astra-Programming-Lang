@@ -667,7 +667,7 @@ Open a panel, inspect the matching source file, then run it with the CLI command
 
 ### Native backend preview
 
-The optional LLVM 23 backend currently has VM/native proof programs for scalar integer and boolean control flow, function calls and assignments, and Float arithmetic, comparisons, unary negation, function arguments/returns, and remainder. The Float remainder proof checks positive and negative dividends and verifies that a zero-divisor NaN compares unequal to itself in both the VM and native executable. Run `cargo run -p astra-cli -- run examples/phase4-native-float-remainder-proof.astra` to exercise the VM proof. Float remainder compound assignment (`%=`) is covered by the same VM/native proof. The native backend is an opt-in preview; check the [Phase 4 status report](STATUS.md) for the exact supported subset and current validation state.
+The optional LLVM 23 backend has VM/native proof programs for scalar integer and boolean control flow, statement-level `if`, `while` loops, integer-range `for` loops, nested `break`/`continue`, direct scalar function calls, and checked signed add/subtract/multiply/negation. Division and remainder guard zero divisors and signed overflow. Float proofs cover arithmetic, comparisons, unary negation, function arguments/returns, remainder, and `%=` compound assignment. The Float remainder proof checks positive and negative dividends and verifies zero-divisor NaN behavior in both the VM and native executable. Run `cargo run -p astra-cli -- run examples/phase4-native-float-remainder-proof.astra` to exercise that VM proof. Native integer overflow traps rather than returning the VM’s structured runtime diagnostic. The native backend is an opt-in preview; check the [Phase 4 status report](STATUS.md) for the exact supported subset and validation evidence.
 
 ### Validate the project locally
 
@@ -682,7 +682,7 @@ cargo clippy -p astra-vm --all-targets --no-deps -- -D warnings
 git diff --check
 ```
 
-These are the core checks used for the current Phase 3 workspace. Some phase-specific CI gates may be narrower or additional; consult the workflow files and `STATUS.md` when changing a particular crate.
+These are the core checks for the current workspace. Phase 4 also has an LLVM 23 native CI job that builds and tests the feature-gated backend and compares selected VM/native proof results. Some phase-specific CI gates may be narrower or additional; consult the workflow files and `STATUS.md` when changing a particular crate.
 
 </details>
 
