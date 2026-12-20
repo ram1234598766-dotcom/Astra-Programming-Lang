@@ -28,7 +28,7 @@ fn runtime_failure_reports_source_location_and_ordered_call_stack() {
     assert_eq!(output.status.code(), Some(1));
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(
-        stderr.contains("runtime error: integer overflow or division by zero"),
+        stderr.contains("runtime error: division by zero"),
         "{stderr}"
     );
     assert!(
