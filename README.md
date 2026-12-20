@@ -335,6 +335,7 @@ Open an example directly in GitHub to explore the source. Run it with `cargo run
 | [phase4-native-empty-range-proof.astra](examples/phase4-native-empty-range-proof.astra) | Descending and equal-bound exclusive/inclusive range semantics |
 | [phase4-native-integer-boundary-proof.astra](examples/phase4-native-integer-boundary-proof.astra) | Valid signed arithmetic at and around i64::MIN and i64::MAX |
 | [phase4-native-true-division-proof.astra](examples/phase4-native-true-division-proof.astra) | Int `/` converts operands to Float and preserves fractional and signed-boundary results |
+| [phase4-native-true-division-call-proof.astra](examples/phase4-native-true-division-call-proof.astra) | Float-returning helper performs Int `/` across a native function boundary |
 | [phase4-native-int-true-div-zero-trap.astra](examples/phase4-native-int-true-div-zero-trap.astra) | Runtime rejection of Int true division by zero |
 | [phase4-native-float-div-zero-trap.astra](examples/phase4-native-float-div-zero-trap.astra) | Runtime rejection of Float division by positive zero |
 | [phase4-native-float-negative-zero-div-trap.astra](examples/phase4-native-float-negative-zero-div-trap.astra) | Runtime rejection of Float division by negative zero |
