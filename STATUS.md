@@ -749,3 +749,8 @@ The opt-in LLVM backend now lowers Float literals to IEEE-754 `double`, supports
 ## Phase 4 Float operator parity extension - 2026-12-20
 
 - Added a separate source proof for Float unary negation and `!=`, `<`, `<=`, and `>=` comparisons. Hosted LLVM CI now runs the example in the VM, emits and links a native object with Clang 23, and requires both execution results to equal 42. This extends coverage without replacing the original arithmetic and `>` proof.
+
+
+### Phase 4 Float call and remainder parity extension - 2026-12-20
+
+- Added an end-to-end VM/native proof that passes Float values through a typed function parameter and return value, then combines Float division and remainder. The LLVM 23 CI job checks both VM output and the linked native executable return code. This expands runtime ABI and operator coverage while keeping unsupported language constructs explicitly out of scope.
