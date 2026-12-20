@@ -983,7 +983,7 @@ fn compile_expr_with_spans(
             code.push(Instruction::JumpIfFalse(usize::MAX));
             instruction_spans.resize(code.len(), expression.span);
             for statement in then_statements {
-                compile_statement(statement, code, &mut Vec::new(), 0);
+                compile_statement(statement, code, &mut Vec::new(), 0, instruction_spans);
                 instruction_spans.resize(code.len(), expression.span);
             }
             compile_expr_with_spans(then_value, code, instruction_spans);
@@ -993,7 +993,7 @@ fn compile_expr_with_spans(
             let else_start = code.len();
             code[branch_to_else] = Instruction::JumpIfFalse(else_start);
             for statement in else_statements {
-                compile_statement(statement, code, &mut Vec::new(), 0);
+                compile_statement(statement, code, &mut Vec::new(), 0, instruction_spans);
                 instruction_spans.resize(code.len(), expression.span);
             }
             compile_expr_with_spans(else_value, code, instruction_spans);
