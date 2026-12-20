@@ -174,3 +174,22 @@ jobs:
           set -e
           test "$list_index_status" -eq 42
           test "$vm_list_index_output" -eq "$list_index_status"
+          ulimit -c 0
+          for invalid_index in -1 2; do
+            invalid_source="/tmp/astra-phase4-list-index-oob-$invalid_index.astra"
+            printf 'fn main() -> Int {\n    let values = [10, 20]\n    values[%s]\n}\n' "$invalid_index" > "$invalid_source"
+            set +e
+            cargo run -p astra-cli -- run "$invalid_source" >/tmp/astra-list-index-vm-error.out 2>&1
+            invalid_vm_status=$?
+            set -e
+            test "$invalid_vm_status" -ne 0
+            invalid_object="/tmp/astra-phase4-list-index-oob-$invalid_index.o"
+            invalid_executable="/tmp/astra-phase4-list-index-oob-$invalid_index"
+            cargo run -p astra-cli --features astra-cli/native -- build "$invalid_source" "$invalid_object"
+            clang-23 "$invalid_object" -o "$invalid_executable"
+            set +e
+            "$invalid_executable" >/tmp/astra-list-index-native-trap.out 2>&1
+            invalid_native_status=$?
+            set -e
+            test "$invalid_native_status" -ne 0
+          done
