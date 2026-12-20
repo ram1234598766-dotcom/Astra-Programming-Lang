@@ -6,6 +6,12 @@ The project is in pre-release development. Changes remain under **Unreleased** u
 
 ## [Unreleased]
 
+### Phase 4 native statement-form if control flow - 2026-12-20
+
+- Added LLVM lowering for statement-form if with nested branch statements, mutable local assignments, lexical scopes, and early returns.
+- Added LLVM IR regressions for branch-local slot allocation, both-branch assignment, and branches that both return.
+- Added a source-level VM/native proof and extended LLVM 23 CI to compare their exit results.
+
 ### Phase 4 Float remainder compound assignment - 2026-12-20
 
 - Enabled `%=` for mutable Float locals in typed IR lowering. Added VM regression coverage and extended the LLVM 23 VM/native proof to verify compound Float remainder produces the same result in both execution modes.
@@ -13,7 +19,7 @@ The project is in pre-release development. Changes remain under **Unreleased** u
 ### Phase 4 native Float remainder parity - 2026-12-20
 
 - Added a VM/native proof for Float remainder covering positive and negative dividends and zero-divisor NaN behavior. LLVM CI now executes the proof in both the VM and a Clang-linked native binary and compares their exit results.
-- Added VM IEEE-754 Float remainder support in PR #7; Float remainder compound assignment remains unsupported.
+- Added VM IEEE-754 Float remainder support in PR #7. At this checkpoint, Float remainder compound assignment had not yet been implemented; the later Phase 4 compound-assignment extension adds %=.
 
 ### Phase 4 VM Float remainder parity - 2026-12-20
 
