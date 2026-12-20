@@ -1,0 +1,17 @@
+fn choose(value: Bool) -> Int {
+    if value {
+        return 40
+    } else {
+        return 0
+    }
+}
+
+fn main() -> Int {
+    var answer = choose(true)
+    if answer == 40 {
+        answer += 2
+    } else {
+        answer = 0
+    }
+    if answer == 42 { 42 } else { 0 }
+}
