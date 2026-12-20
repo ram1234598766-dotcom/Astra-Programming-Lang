@@ -6,6 +6,13 @@ The project is in pre-release development. Changes remain under **Unreleased** u
 
 ## [Unreleased]
 
+### Phase 4 scalar LLVM backend acceptance — 2026-12-20
+
+- The project owner approved decision [D034](DECISIONS.md), accepting Phase 4 for the documented opt-in LLVM scalar backend (`Int`, `Bool`, `Float`) and its control-flow, direct-call, checked-arithmetic, and VM/native differential proof coverage.
+- Acceptance includes VM/native parity for covered runtime-failure category/message, exit status, and primary source location. Native ordered call-frame reporting is explicitly out of scope; the native ABI reports the primary failure location only.
+- This acceptance does not claim full-language native execution, a production-ready native CLI linker, or cross-platform LLVM validation. See [the Phase 4 readiness report](docs/PHASE4-READINESS-REPORT.md).
+- Existing implementation validation passed both jobs in main run [50653479439](https://github.com/ram1234598766-dotcom/Astra-Programming-Lang/actions/runs/50653479439). A fresh post-documentation run is required before tagging/releasing.
+
 ### Phase 4 native arithmetic runtime diagnostics — 2026-12-20
 
 - **PR #49:** introduced the versioned `RuntimeFailureAbiV1` native reporting contract with stable assertion, integer-overflow, and division-by-zero categories.
