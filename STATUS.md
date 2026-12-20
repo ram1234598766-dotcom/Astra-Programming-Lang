@@ -91,7 +91,7 @@ The VM/native diagnostic difference remains: VM runtime errors are structured, w
 ## Phase 4 native assertion failure safety — 2026-12-20
 
 - **PR #31 — complete checked-integer trap examples:** README gallery now lists subtraction overflow, multiplication overflow, division by zero, and remainder by zero proofs in addition to the earlier cases. PR validation run `50642509371` and post-merge `main` run `50642627955` both passed workspace and LLVM-native validation.
-- **PR #32 — assertion failure safety:** replaces a bare LLVM `unreachable` on failed `assert` with an explicit `llvm.trap` call, adds an IR regression, and compares VM/native rejection of `assert false`. Merge commit `be54d47ea5d6645b3d2c60d13b2fcadc4e83a137`; pull-request run `50642731726` passed both jobs. Post-merge run `50642901410` is pending.
+- **PR #32 — assertion failure safety:** replaces a bare LLVM `unreachable` on failed `assert` with an explicit `llvm.trap` call, adds an IR regression, and compares VM/native rejection of `assert false`. Merge commit `be54d47ea5d6645b3d2c60d13b2fcadc4e83a137`; pull-request run `50642731726` passed both jobs. Post-merge run `50642901410` passed both workspace and LLVM-native validation jobs.
 - **Architecture clarification:** D005 approved Inkwell 0.11.0 with LLVM 23.1.8. Native failed assertions and checked arithmetic currently terminate through `llvm.trap`; VM runtime errors remain structured diagnostics. This is a known prototype limitation, not full diagnostic parity.
 
 Phase 4 remains in progress. No phase acceptance or release is claimed.
