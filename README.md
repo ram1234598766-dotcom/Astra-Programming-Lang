@@ -75,9 +75,9 @@ Astra is an evolving general-purpose language project. Its Rust workspace curren
 - Source-mapped runtime diagnostics and structured expected-error causes.
 - A bounded VM with instruction, stack, depth, collection-element, and estimated allocation-byte budgets.
 
-**Latest working-tree verification:** the default workspace suite passes 585 tests; the LLVM-enabled workspace suite passes 590 tests, including five backend tests. Strict Clippy passes for the LLVM backend, CLI, VM, and semantic-analysis crates. All 20 `.astra` examples pass CLI check/run, and all five LLVM proof programs match the VM result (`42`) in native executables using LLVM 23.1.8. The hosted workflow for this working branch is still pending. The badge above reflects the current `main` workflow state.
+**Latest working-tree verification:** the default workspace suite passes 585 tests; the LLVM-enabled workspace suite passes 591 tests, including six backend tests. Strict Clippy passes for the LLVM backend, CLI, VM, and semantic-analysis crates. All 21 `.astra` examples pass CLI check/run, and all six LLVM proof programs match the VM result (`42`) in native executables using LLVM 23.1.8. The hosted workflow for this working branch is still pending. The badge above reflects the current `main` workflow state.
 
-Phase 3 has been accepted. The optional LLVM 23.1.8 backend supports scalar functions, arithmetic/comparisons, short-circuit boolean operations, value-producing conditionals with branch statements, and statement-level `if`/`while`/`break`/`continue`/scope lowering. Native parity for the current control-flow subset has passed locally; broader language coverage remains Phase 4 work. See [STATUS.md](STATUS.md) for evidence and remaining scope.
+Phase 3 has been accepted. The optional LLVM 23.1.8 backend supports scalar functions, arithmetic/comparisons, short-circuit boolean operations, value-producing conditionals with branch statements, and statement-level `if`/`while`/integer `for` ranges/`break`/`continue`/scope lowering. Native parity for the current control-flow subset has passed locally; broader language coverage remains Phase 4 work. See [STATUS.md](STATUS.md) for evidence and remaining scope.
 
 </details>
 
@@ -328,6 +328,7 @@ Open an example directly in GitHub to explore the source. Run it with `cargo run
 | [phase4-native-short-circuit-proof.astra](examples/phase4-native-short-circuit-proof.astra) | Proves lazy `and`/`or` evaluation in both VM and native execution |
 | [phase4-native-control-flow-proof.astra](examples/phase4-native-control-flow-proof.astra) | Exercises `while`, nested `if`, `break`, and `continue` |
 | [phase4-native-if-expression-statements-proof.astra](examples/phase4-native-if-expression-statements-proof.astra) | Exercises value-producing `if` expressions with branch statements and nested locals |
+| [phase4-native-for-range-proof.astra](examples/phase4-native-for-range-proof.astra) | Exercises inclusive/exclusive integer ranges, `break`, and `continue` |
 | [phase3-closures.astra](examples/phase3-closures.astra) | Closure capture, function values, returned closures |
 | [phase3-string-interpolation.astra](examples/phase3-string-interpolation.astra) | Scalar interpolation and escaped braces |
 | [phase3-map.astra](examples/phase3-map.astra) | Map insertion and replacement |
@@ -389,7 +390,7 @@ clang-23 target/phase4-proof.o -o target/phase4-proof
 ./target/phase4-proof
 ```
 
-The CLI emits `.ll` when the output path ends in `.ll` (or uses the default) and a host-native object file for `.o` or `.obj`. Final executable linking remains the responsibility of the system linker/Clang. The LLVM backend supports the documented scalar subset plus statement-level `if`, `while`, `break`, `continue`, and nested scopes. This control-flow subset passes local LLVM 23.1.8 VM/native parity checks; hosted CI is pending.
+The CLI emits `.ll` when the output path ends in `.ll` (or uses the default) and a host-native object file for `.o` or `.obj`. Final executable linking remains the responsibility of the system linker/Clang. The LLVM backend supports the documented scalar subset plus statement-level `if`, `while`, inclusive/exclusive integer `for` ranges, `break`, `continue`, and nested scopes. This control-flow subset passes local LLVM 23.1.8 VM/native parity checks; hosted CI is pending.
 
 ### Recommended validation
 

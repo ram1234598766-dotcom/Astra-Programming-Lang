@@ -144,3 +144,13 @@ jobs:
           set -e
           test "$if_expression_status" -eq 42
           test "$vm_if_expression_output" -eq "$if_expression_status"
+          vm_for_range_output="$(cargo run -p astra-cli -- run examples/phase4-native-for-range-proof.astra)"
+          test "$vm_for_range_output" = "42"
+          cargo run -p astra-cli --features astra-cli/native -- build examples/phase4-native-for-range-proof.astra /tmp/astra-phase4-for-range-proof.o
+          clang-23 /tmp/astra-phase4-for-range-proof.o -o /tmp/astra-phase4-for-range-proof
+          set +e
+          /tmp/astra-phase4-for-range-proof
+          for_range_status=$?
+          set -e
+          test "$for_range_status" -eq 42
+          test "$vm_for_range_output" -eq "$for_range_status"

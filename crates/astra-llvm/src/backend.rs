@@ -277,8 +277,29 @@ fn collect_slot_types(
                 collect_slot_types(function_name, body, slot_types)?;
             }
             IrStatement::ForRange {
-                start, end, body, ..
+                binding_slot,
+                end_slot,
+                start,
+                end,
+                body,
+                ..
             } => {
+                for slot in [binding_slot, end_slot] {
+                    let Some(slot_type) = slot_types.get_mut(*slot) else {
+                        return Err(CodegenError::InvalidIr(format!(
+                            "for-range local slot {slot} is outside function '{function_name}'"
+                        )));
+                    };
+                    if slot_type
+                        .as_ref()
+                        .is_some_and(|existing| existing != &IrType::Int)
+                    {
+                        return Err(CodegenError::InvalidIr(format!(
+                            "for-range local slot {slot} is not Int in '{function_name}'"
+                        )));
+                    }
+                    *slot_type = Some(IrType::Int);
+                }
                 collect_expression_slot_types(function_name, start, slot_types)?;
                 collect_expression_slot_types(function_name, end, slot_types)?;
                 collect_slot_types(function_name, body, slot_types)?;
@@ -507,6 +528,136 @@ fn compile_statements<'ctx>(
                         .build_unconditional_branch(condition_block)
                         .map_err(builder_error)?;
                 }
+                builder.position_at_end(exit_block);
+            }
+            IrStatement::ForRange {
+                binding_slot,
+                end_slot,
+                start,
+                end,
+                inclusive,
+                body,
+                ..
+            } => {
+                let start_value =
+                    compile_expression(context, builder, start, slots, functions, loop_targets)?
+                        .into_int_value();
+                let end_value =
+                    compile_expression(context, builder, end, slots, functions, loop_targets)?
+                        .into_int_value();
+                let binding_pointer = slots
+                    .get(*binding_slot)
+                    .and_then(|slot| *slot)
+                    .ok_or_else(|| {
+                        CodegenError::InvalidIr(format!(
+                            "for-range binding slot {binding_slot} is not allocated in '{function_name}'"
+                        ))
+                    })?;
+                let end_pointer = slots.get(*end_slot).and_then(|slot| *slot).ok_or_else(|| {
+                    CodegenError::InvalidIr(format!(
+                        "for-range end slot {end_slot} is not allocated in '{function_name}'"
+                    ))
+                })?;
+                builder
+                    .build_store(binding_pointer, start_value)
+                    .map_err(builder_error)?;
+                builder
+                    .build_store(end_pointer, end_value)
+                    .map_err(builder_error)?;
+
+                let condition_block = context.append_basic_block(function_value, "for.range.cond");
+                let body_block = context.append_basic_block(function_value, "for.range.body");
+                let increment_block =
+                    context.append_basic_block(function_value, "for.range.increment");
+                let exit_block = context.append_basic_block(function_value, "for.range.exit");
+                builder
+                    .build_unconditional_branch(condition_block)
+                    .map_err(builder_error)?;
+
+                builder.position_at_end(condition_block);
+                let current = builder
+                    .build_load(context.i64_type(), binding_pointer, "for.range.current")
+                    .map_err(builder_error)?
+                    .into_int_value();
+                let end_value = builder
+                    .build_load(context.i64_type(), end_pointer, "for.range.end")
+                    .map_err(builder_error)?
+                    .into_int_value();
+                let condition = builder
+                    .build_int_compare(
+                        if *inclusive {
+                            IntPredicate::SLE
+                        } else {
+                            IntPredicate::SLT
+                        },
+                        current,
+                        end_value,
+                        "for.range.test",
+                    )
+                    .map_err(builder_error)?;
+                builder
+                    .build_conditional_branch(condition, body_block, exit_block)
+                    .map_err(builder_error)?;
+
+                builder.position_at_end(body_block);
+                loop_targets.push((exit_block, increment_block));
+                let body_result = compile_statements(
+                    context,
+                    builder,
+                    function_value,
+                    function_name,
+                    body,
+                    slots,
+                    functions,
+                    loop_targets,
+                );
+                loop_targets.pop();
+                body_result?;
+                let body_end = builder.get_insert_block().ok_or_else(|| {
+                    CodegenError::InvalidIr("for-range body has no insertion block".to_owned())
+                })?;
+                if body_end.get_terminator().is_none() {
+                    builder
+                        .build_unconditional_branch(increment_block)
+                        .map_err(builder_error)?;
+                }
+
+                builder.position_at_end(increment_block);
+                if *inclusive {
+                    let current = builder
+                        .build_load(context.i64_type(), binding_pointer, "for.range.current")
+                        .map_err(builder_error)?
+                        .into_int_value();
+                    let end_value = builder
+                        .build_load(context.i64_type(), end_pointer, "for.range.end")
+                        .map_err(builder_error)?
+                        .into_int_value();
+                    let is_final = builder
+                        .build_int_compare(IntPredicate::EQ, current, end_value, "for.range.final")
+                        .map_err(builder_error)?;
+                    let step_block = context.append_basic_block(function_value, "for.range.step");
+                    builder
+                        .build_conditional_branch(is_final, exit_block, step_block)
+                        .map_err(builder_error)?;
+                    builder.position_at_end(step_block);
+                }
+                let current = builder
+                    .build_load(context.i64_type(), binding_pointer, "for.range.current")
+                    .map_err(builder_error)?
+                    .into_int_value();
+                let next = builder
+                    .build_int_add(
+                        current,
+                        context.i64_type().const_int(1, false),
+                        "for.range.next",
+                    )
+                    .map_err(builder_error)?;
+                builder
+                    .build_store(binding_pointer, next)
+                    .map_err(builder_error)?;
+                builder
+                    .build_unconditional_branch(condition_block)
+                    .map_err(builder_error)?;
                 builder.position_at_end(exit_block);
             }
             IrStatement::Break { .. } => {
@@ -895,6 +1046,62 @@ mod tests {
                 > 0
         );
         std::fs::remove_file(object_path).expect("temporary object file should be removable");
+    }
+
+    #[test]
+    fn lowers_inclusive_and_exclusive_for_range_loops() {
+        let function = IrFunction {
+            name: "main".to_owned(),
+            parameters: Vec::new(),
+            result: IrType::Int,
+            local_count: 3,
+            body: vec![
+                IrStatement::Let {
+                    slot: 2,
+                    value: int(0),
+                    span: Span::default(),
+                },
+                IrStatement::ForRange {
+                    binding_slot: 0,
+                    end_slot: 1,
+                    start: int(1),
+                    end: int(3),
+                    inclusive: true,
+                    body: vec![IrStatement::Evaluate {
+                        value: local(0),
+                        span: Span::default(),
+                    }],
+                    span: Span::default(),
+                },
+                IrStatement::ForRange {
+                    binding_slot: 0,
+                    end_slot: 1,
+                    start: int(1),
+                    end: int(3),
+                    inclusive: false,
+                    body: vec![IrStatement::Evaluate {
+                        value: local(0),
+                        span: Span::default(),
+                    }],
+                    span: Span::default(),
+                },
+                IrStatement::Return {
+                    value: Some(local(2)),
+                    span: Span::default(),
+                },
+            ],
+            span: Span::default(),
+        };
+        let program = Program {
+            functions: BTreeMap::from([("main".to_owned(), function)]),
+            ..Program::default()
+        };
+
+        let ir = emit_ir(&program).expect("both for-range forms should lower and verify");
+        assert!(ir.contains("icmp sle"));
+        assert!(ir.contains("icmp slt"));
+        assert!(ir.contains("for.range.increment"));
+        assert!(ir.contains("for.range.final"));
     }
 
     #[test]
