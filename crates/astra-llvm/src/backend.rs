@@ -660,13 +660,23 @@ mod tests {
         };
         // Use function parameters rather than constants: LLVM may constant-fold
         // literal-only expressions and erase the instructions this test inspects.
-        let add = binary(IrBinaryOp::Add, float_local(0), float_local(1), IrType::Float);
+        let add = binary(
+            IrBinaryOp::Add,
+            float_local(0),
+            float_local(1),
+            IrType::Float,
+        );
         let negated = TypedExpr {
             kind: IrExprKind::Neg(Box::new(add)),
             ty: IrType::Float,
             span: Span::default(),
         };
-        let divided = binary(IrBinaryOp::Div, float_local(0), float_local(1), IrType::Float);
+        let divided = binary(
+            IrBinaryOp::Div,
+            float_local(0),
+            float_local(1),
+            IrType::Float,
+        );
         let expression = TypedExpr {
             kind: IrExprKind::If {
                 condition: Box::new(binary(
