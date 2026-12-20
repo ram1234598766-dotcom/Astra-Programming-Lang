@@ -10,7 +10,7 @@ The project is in pre-release development. Changes remain under **Unreleased** u
 
 - **PR #35 — integer true division:** corrected LLVM lowering so Int `/` sign-converts both operands to Float and uses floating-point division, matching VM semantics. Int `//` and `%` remain checked signed integer operations.
 - **Division-by-zero parity:** native Int and Float `/` now trap on positive or negative zero, matching the VM's runtime rejection. Int `i64::MIN / -1` remains valid because true division produces a Float rather than an overflowing Int.
-- Added VM/native source proofs for fractional positive/negative quotients, the signed minimum divided by -1, Int/Float division by zero, and Float division by negative zero. PR #35 merged as `d9d4f21cab689e8cbefd264e292c5126b8a089bb`; PR validation run `50643918414` passed both workspace and LLVM-native jobs. Post-merge run `50644132789` is pending.
+- Added VM/native source proofs for fractional positive/negative quotients, the signed minimum divided by -1, Int/Float division by zero, and Float division by negative zero. PR #35 merged as `d9d4f21cab689e8cbefd264e292c5126b8a089bb`; PR validation run `50643918414` passed both workspace and LLVM-native jobs. Post-merge `main` run `50644132789` passed both workspace and LLVM-native validation jobs.
 
 ### Phase 4 empty and singleton range parity — 2026-12-20
 
