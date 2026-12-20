@@ -67,7 +67,7 @@ Native integer overflow currently traps through `llvm.trap`; it does not yet ret
 
 - **PR #24 — inclusive integer ranges:** added `examples/phase4-native-inclusive-range-proof.astra`, which compares an inclusive range with a known sum and iterates the final two signed 64-bit values through `i64::MAX`. The proof verifies the VM and LLVM-native backend both terminate without increment overflow and return the same result.
 - **PR #24 — signed integer boundaries:** added `examples/phase4-native-integer-boundary-proof.astra`. It constructs `i64::MIN`, uses `i64::MAX`, and exercises valid add, subtract, multiply, and negation through scalar function calls in both execution modes.
-- Extended the LLVM 23 workflow to execute both examples in the VM and Clang-linked native binaries and compare exit results. PR validation run `50640714290` passed workspace validation and LLVM-native validation; merge commit `b7ff664152ee405ff33466dd1d855e472bb90951`. Post-merge run `50640853117` is pending final LLVM-native completion at this checkpoint.
+- Extended the LLVM 23 workflow to execute both examples in the VM and Clang-linked native binaries and compare exit results. PR validation run `50640714290` passed workspace validation and LLVM-native validation; merge commit `b7ff664152ee405ff33466dd1d855e472bb90951`. Post-merge run `50640853117` passed both workspace validation and LLVM-native validation.
 
 Phase 4 remains in progress. The native backend is still a limited scalar subset; native signed overflow traps instead of returning the VM's structured runtime diagnostic. No Phase 4 acceptance or release is claimed.
 
