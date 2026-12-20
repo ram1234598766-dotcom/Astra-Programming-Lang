@@ -1,0 +1,11 @@
+fn main() -> Int {
+    var total = 0
+    for value in 1..=5 {
+        total += value
+    }
+    var edge_count = 0
+    for value in 9223372036854775806..=9223372036854775807 {
+        edge_count += 1
+    }
+    if total == 15 and edge_count == 2 { 42 } else { 0 }
+}

@@ -1,0 +1,29 @@
+fn add_one(value: Int) -> Int {
+    value + 1
+}
+
+fn subtract_one(value: Int) -> Int {
+    value - 1
+}
+
+fn multiply_one(value: Int) -> Int {
+    value * 1
+}
+
+fn negate(value: Int) -> Int {
+    -value
+}
+
+fn main() -> Int {
+    let minimum = 0 - 9223372036854775807 - 1
+    let maximum = 9223372036854775807
+    let after_minimum = add_one(minimum)
+    let before_maximum = subtract_one(maximum)
+    let unchanged_minimum = multiply_one(minimum)
+    let positive_one = negate(subtract_one(0))
+    if minimum < 0 and maximum > 0 and after_minimum < 0 and before_maximum > 0 and unchanged_minimum == minimum and positive_one == 1 {
+        42
+    } else {
+        0
+    }
+}

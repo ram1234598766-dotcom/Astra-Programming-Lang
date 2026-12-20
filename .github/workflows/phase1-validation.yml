@@ -228,3 +228,23 @@ jobs:
           set -e
           test "$negative_status" -eq 42
           test "$vm_negative_output" -eq "$negative_status"
+          vm_inclusive_range_output="$(cargo run -p astra-cli -- run examples/phase4-native-inclusive-range-proof.astra)"
+          test "$vm_inclusive_range_output" = "42"
+          cargo run -p astra-cli --features astra-cli/native -- build examples/phase4-native-inclusive-range-proof.astra /tmp/astra-phase4-inclusive-range-proof.o
+          clang-23 /tmp/astra-phase4-inclusive-range-proof.o -o /tmp/astra-phase4-inclusive-range-proof
+          set +e
+          /tmp/astra-phase4-inclusive-range-proof
+          inclusive_range_status=$?
+          set -e
+          test "$inclusive_range_status" -eq 42
+          test "$vm_inclusive_range_output" -eq "$inclusive_range_status"
+          vm_integer_boundary_output="$(cargo run -p astra-cli -- run examples/phase4-native-integer-boundary-proof.astra)"
+          test "$vm_integer_boundary_output" = "42"
+          cargo run -p astra-cli --features astra-cli/native -- build examples/phase4-native-integer-boundary-proof.astra /tmp/astra-phase4-integer-boundary-proof.o
+          clang-23 /tmp/astra-phase4-integer-boundary-proof.o -o /tmp/astra-phase4-integer-boundary-proof
+          set +e
+          /tmp/astra-phase4-integer-boundary-proof
+          integer_boundary_status=$?
+          set -e
+          test "$integer_boundary_status" -eq 42
+          test "$vm_integer_boundary_output" -eq "$integer_boundary_status"
