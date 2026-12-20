@@ -1,0 +1,15 @@
+fn main() -> Int {
+    var value = 0
+    var total = 0
+    while value < 10 {
+        value += 1
+        if value == 3 {
+            continue
+        }
+        if value == 7 {
+            break
+        }
+        total += value
+    }
+    if total == 18 { 42 } else { 0 }
+}
