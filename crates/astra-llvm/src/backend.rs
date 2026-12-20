@@ -345,23 +345,76 @@ fn compile_expression<'ctx>(
                 let left_float = left_value.into_float_value();
                 let right_float = right_value.into_float_value();
                 let value = match op {
-                    IrBinaryOp::Add => builder.build_float_add(left_float, right_float, "fadd").map(Into::into),
-                    IrBinaryOp::Sub => builder.build_float_sub(left_float, right_float, "fsub").map(Into::into),
-                    IrBinaryOp::Mul => builder.build_float_mul(left_float, right_float, "fmul").map(Into::into),
-                    IrBinaryOp::Div => builder.build_float_div(left_float, right_float, "fdiv").map(Into::into),
-                    IrBinaryOp::Rem => builder.build_float_rem(left_float, right_float, "frem").map(Into::into),
-                    IrBinaryOp::Eq => builder.build_float_compare(FloatPredicate::OEQ, left_float, right_float, "fcmp.eq").map(Into::into),
-                    IrBinaryOp::Ne => builder.build_float_compare(FloatPredicate::UNE, left_float, right_float, "fcmp.ne").map(Into::into),
-                    IrBinaryOp::Lt => builder.build_float_compare(FloatPredicate::OLT, left_float, right_float, "fcmp.lt").map(Into::into),
-                    IrBinaryOp::Le => builder.build_float_compare(FloatPredicate::OLE, left_float, right_float, "fcmp.le").map(Into::into),
-                    IrBinaryOp::Gt => builder.build_float_compare(FloatPredicate::OGT, left_float, right_float, "fcmp.gt").map(Into::into),
-                    IrBinaryOp::Ge => builder.build_float_compare(FloatPredicate::OGE, left_float, right_float, "fcmp.ge").map(Into::into),
+                    IrBinaryOp::Add => builder
+                        .build_float_add(left_float, right_float, "fadd")
+                        .map(Into::into),
+                    IrBinaryOp::Sub => builder
+                        .build_float_sub(left_float, right_float, "fsub")
+                        .map(Into::into),
+                    IrBinaryOp::Mul => builder
+                        .build_float_mul(left_float, right_float, "fmul")
+                        .map(Into::into),
+                    IrBinaryOp::Div => builder
+                        .build_float_div(left_float, right_float, "fdiv")
+                        .map(Into::into),
+                    IrBinaryOp::Rem => builder
+                        .build_float_rem(left_float, right_float, "frem")
+                        .map(Into::into),
+                    IrBinaryOp::Eq => builder
+                        .build_float_compare(
+                            FloatPredicate::OEQ,
+                            left_float,
+                            right_float,
+                            "fcmp.eq",
+                        )
+                        .map(Into::into),
+                    IrBinaryOp::Ne => builder
+                        .build_float_compare(
+                            FloatPredicate::UNE,
+                            left_float,
+                            right_float,
+                            "fcmp.ne",
+                        )
+                        .map(Into::into),
+                    IrBinaryOp::Lt => builder
+                        .build_float_compare(
+                            FloatPredicate::OLT,
+                            left_float,
+                            right_float,
+                            "fcmp.lt",
+                        )
+                        .map(Into::into),
+                    IrBinaryOp::Le => builder
+                        .build_float_compare(
+                            FloatPredicate::OLE,
+                            left_float,
+                            right_float,
+                            "fcmp.le",
+                        )
+                        .map(Into::into),
+                    IrBinaryOp::Gt => builder
+                        .build_float_compare(
+                            FloatPredicate::OGT,
+                            left_float,
+                            right_float,
+                            "fcmp.gt",
+                        )
+                        .map(Into::into),
+                    IrBinaryOp::Ge => builder
+                        .build_float_compare(
+                            FloatPredicate::OGE,
+                            left_float,
+                            right_float,
+                            "fcmp.ge",
+                        )
+                        .map(Into::into),
                     IrBinaryOp::IntDiv | IrBinaryOp::And | IrBinaryOp::Or => {
                         return Err(CodegenError::InvalidIr(format!(
                             "operator {op:?} is invalid for Float operands"
                         )));
                     }
-                }.map_err(builder_error)?;
+                }
+                .map_err(builder_error)?;
                 return Ok(value);
             }
             let left = left_value.into_int_value();
@@ -370,7 +423,9 @@ fn compile_expression<'ctx>(
                 IrBinaryOp::Add => builder.build_int_add(left, right, "add"),
                 IrBinaryOp::Sub => builder.build_int_sub(left, right, "sub"),
                 IrBinaryOp::Mul => builder.build_int_mul(left, right, "mul"),
-                IrBinaryOp::Div | IrBinaryOp::IntDiv => builder.build_int_signed_div(left, right, "div"),
+                IrBinaryOp::Div | IrBinaryOp::IntDiv => {
+                    builder.build_int_signed_div(left, right, "div")
+                }
                 IrBinaryOp::Rem => builder.build_int_signed_rem(left, right, "rem"),
                 IrBinaryOp::Eq => builder.build_int_compare(IntPredicate::EQ, left, right, "eq"),
                 IrBinaryOp::Ne => builder.build_int_compare(IntPredicate::NE, left, right, "ne"),
@@ -378,8 +433,12 @@ fn compile_expression<'ctx>(
                 IrBinaryOp::Le => builder.build_int_compare(IntPredicate::SLE, left, right, "le"),
                 IrBinaryOp::Gt => builder.build_int_compare(IntPredicate::SGT, left, right, "gt"),
                 IrBinaryOp::Ge => builder.build_int_compare(IntPredicate::SGE, left, right, "ge"),
-                IrBinaryOp::And | IrBinaryOp::Or => unreachable!("short-circuit operators handled above"),
-            }.map(Into::into).map_err(builder_error)?;
+                IrBinaryOp::And | IrBinaryOp::Or => {
+                    unreachable!("short-circuit operators handled above")
+                }
+            }
+            .map(Into::into)
+            .map_err(builder_error)?;
             Ok(value)
         }
         IrExprKind::If {
