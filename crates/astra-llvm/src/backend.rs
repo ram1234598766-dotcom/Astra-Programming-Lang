@@ -198,7 +198,6 @@ fn compile_function<'ctx>(
         &function.name,
     )?;
 
-
     if builder
         .get_insert_block()
         .is_some_and(|block| block.get_terminator().is_none())
@@ -229,14 +228,21 @@ fn collect_slot_types(
                         "local slot {slot} is outside function '{function_name}'"
                     )));
                 };
-                if slot_type.as_ref().is_some_and(|existing| existing != &value.ty) {
+                if slot_type
+                    .as_ref()
+                    .is_some_and(|existing| existing != &value.ty)
+                {
                     return Err(CodegenError::InvalidIr(format!(
                         "local slot {slot} changes type in '{function_name}'"
                     )));
                 }
                 *slot_type = Some(value.ty.clone());
             }
-            IrStatement::If { then_body, else_body, .. } => {
+            IrStatement::If {
+                then_body,
+                else_body,
+                ..
+            } => {
                 collect_slot_types(then_body, slot_types, function_name)?;
                 collect_slot_types(else_body, slot_types, function_name)?;
             }
@@ -272,7 +278,9 @@ fn compile_statements<'ctx>(
                 let pointer = slots.get(*slot).and_then(|slot| *slot).ok_or_else(|| {
                     CodegenError::InvalidIr(format!("local slot {slot} is not allocated"))
                 })?;
-                builder.build_store(pointer, result).map_err(builder_error)?;
+                builder
+                    .build_store(pointer, result)
+                    .map_err(builder_error)?;
             }
             IrStatement::Return { value, .. } => {
                 let result = value
@@ -290,31 +298,59 @@ fn compile_statements<'ctx>(
                     .into_int_value();
                 let pass = context.append_basic_block(function_value, "assert.pass");
                 let fail = context.append_basic_block(function_value, "assert.fail");
-                builder.build_conditional_branch(value, pass, fail).map_err(builder_error)?;
+                builder
+                    .build_conditional_branch(value, pass, fail)
+                    .map_err(builder_error)?;
                 builder.position_at_end(fail);
                 builder.build_unreachable().map_err(builder_error)?;
                 builder.position_at_end(pass);
             }
-            IrStatement::If { condition, then_body, else_body, .. } => {
+            IrStatement::If {
+                condition,
+                then_body,
+                else_body,
+                ..
+            } => {
                 let condition = compile_expression(context, builder, condition, slots, functions)?
                     .into_int_value();
                 let then_block = context.append_basic_block(function_value, "if.then");
                 let else_block = context.append_basic_block(function_value, "if.else");
                 let merge_block = context.append_basic_block(function_value, "if.merge");
-                builder.build_conditional_branch(condition, then_block, else_block)
+                builder
+                    .build_conditional_branch(condition, then_block, else_block)
                     .map_err(builder_error)?;
 
                 builder.position_at_end(then_block);
-                compile_statements(context, builder, function_value, then_body, slots, functions, function_name)?;
-                let then_reaches_merge = builder.get_insert_block()
+                compile_statements(
+                    context,
+                    builder,
+                    function_value,
+                    then_body,
+                    slots,
+                    functions,
+                    function_name,
+                )?;
+                let then_reaches_merge = builder
+                    .get_insert_block()
                     .is_some_and(|block| block.get_terminator().is_none());
                 if then_reaches_merge {
-                    builder.build_unconditional_branch(merge_block).map_err(builder_error)?;
+                    builder
+                        .build_unconditional_branch(merge_block)
+                        .map_err(builder_error)?;
                 }
 
                 builder.position_at_end(else_block);
-                compile_statements(context, builder, function_value, else_body, slots, functions, function_name)?;
-                let else_reaches_merge = builder.get_insert_block()
+                compile_statements(
+                    context,
+                    builder,
+                    function_value,
+                    else_body,
+                    slots,
+                    functions,
+                    function_name,
+                )?;
+                let else_reaches_merge = builder
+                    .get_insert_block()
                     .is_some_and(|block| block.get_terminator().is_none());
                 if else_reaches_merge {
                     builder.build_unconditional_branch(merge_block).map_err(builder_error)?;
@@ -326,7 +362,15 @@ fn compile_statements<'ctx>(
                 }
             }
             IrStatement::Scope { body, .. } => {
-                compile_statements(context, builder, function_value, body, slots, functions, function_name)?;
+                compile_statements(
+                    context,
+                    builder,
+                    function_value,
+                    body,
+                    slots,
+                    functions,
+                    function_name,
+                )?;
             }
             other => {
                 return Err(CodegenError::Unsupported(format!(
