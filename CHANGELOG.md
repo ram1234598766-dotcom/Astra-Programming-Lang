@@ -6,6 +6,10 @@ The project is in pre-release development. Changes remain under **Unreleased** u
 
 ## [Unreleased]
 
+### Phase 4 diagnostic parity tracking docs — 2026-12-20
+
+- The diagnostic-parity tracking documentation merged as `1874d9189b44e0423bfa93eac5fec4df1a46c21d`; post-merge `main` run [50646696760](https://github.com/ram1234598766-dotcom/Astra-Programming-Lang/actions/runs/50646696760) passed workspace validation and LLVM 23.1.8 native validation.
+
 ### Phase 4 readiness report verification refresh — 2026-12-20
 
 - Merged readiness report in PR #42; its PR validation and post-merge `main` run `50646315327` passed both workspace and LLVM 23.1.8 native jobs. Report now points to commit `14b8cbcc9466c6379d78312d5b56f38b2877b91b`.
