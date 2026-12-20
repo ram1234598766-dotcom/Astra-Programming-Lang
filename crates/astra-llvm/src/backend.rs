@@ -256,6 +256,7 @@ fn collect_slot_types(
 }
 
 #[allow(clippy::too_many_arguments)]
+#[allow(clippy::too_many_lines)]
 fn compile_statements<'ctx>(
     context: &'ctx Context,
     builder: &Builder<'ctx>,
@@ -353,7 +354,9 @@ fn compile_statements<'ctx>(
                     .get_insert_block()
                     .is_some_and(|block| block.get_terminator().is_none());
                 if else_reaches_merge {
-                    builder.build_unconditional_branch(merge_block).map_err(builder_error)?;
+                    builder
+                        .build_unconditional_branch(merge_block)
+                        .map_err(builder_error)?;
                 }
 
                 builder.position_at_end(merge_block);
