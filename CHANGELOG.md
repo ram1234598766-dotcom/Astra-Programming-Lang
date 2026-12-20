@@ -9,7 +9,7 @@ The project is in pre-release development. Changes remain under **Unreleased** u
 ### Phase 4 nested-loop and overflow-trap runtime proofs — 2026-12-20
 
 - Added a source-level nested-loop parity proof combining an inclusive outer range, an inner `while`, `break`, `continue`, `assert`, and an early-returning scalar helper. PR #27 merged as `515e4829c49ca5f2f3fff8a4dc5477af028f2c41`; pull-request and post-merge runs `50641436087` and `50641543988` passed.
-- Added runtime overflow proofs for signed addition, unary negation, `i64::MIN // -1`, and `i64::MIN % -1`. The VM must return an error and the native executable must terminate non-zero through its overflow trap. PR #28 merged as `5f99a8284cb2dced3e17f492e68e12a9f6493778`; pull-request run `50641661875` passed. The post-merge run is pending at this checkpoint.
+- Added runtime overflow proofs for signed addition, unary negation, `i64::MIN // -1`, and `i64::MIN % -1`. The VM must return an error and the native executable must terminate non-zero through its overflow trap. PR #28 merged as `5f99a8284cb2dced3e17f492e68e12a9f6493778`; pull-request run `50641661875` and post-merge `main` run `50641801143` both passed workspace validation and LLVM-native validation.
 - The native overflow path intentionally remains a process trap rather than the VM's structured runtime diagnostic; the tests verify rejection, not identical diagnostics or exit codes.
 
 ### Phase 4 inclusive-range and signed-boundary differential proofs — 2026-12-20
