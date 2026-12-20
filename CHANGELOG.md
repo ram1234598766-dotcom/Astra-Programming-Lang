@@ -10,7 +10,7 @@ The project is in pre-release development. Changes remain under **Unreleased** u
 
 - PR #31 merged the complete checked-integer failure-path examples and refreshed the README gallery. PR validation run `50642509371` and post-merge `main` run `50642627955` passed both workspace and LLVM-native jobs.
 - Updated the architecture record to the approved D005 toolchain (Inkwell 0.11.0 with LLVM 23.1.8) and explicitly document the current native `llvm.trap` policy versus VM structured diagnostics.
-- PR #32 adds a defined native assertion failure path: the backend calls `llvm.trap` before `unreachable`, with backend IR and VM/native runtime proofs. Its validation is tracked separately.
+- PR #32 adds a defined native assertion failure path: the backend calls `llvm.trap` before `unreachable`, with backend IR and VM/native runtime proofs. PR #32 merged as `be54d47ea5d6645b3d2c60d13b2fcadc4e83a137`; pull-request run `50642731726` passed both workspace and LLVM-native validation. Post-merge `main` run `50642901410` is pending.
 
 ### Phase 4 complete checked-integer failure-path coverage — 2026-12-20
 
