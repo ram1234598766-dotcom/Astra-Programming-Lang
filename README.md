@@ -664,6 +664,10 @@ Open a panel, inspect the matching source file, then run it with the CLI command
 
 </details>
 
+### Native backend preview
+
+The optional LLVM 23 backend currently has VM/native proof programs for scalar integer and boolean control flow, function calls and assignments, and Float arithmetic, comparisons, and unary negation. Float function parameters and returns are covered by an additional proof. The native backend is an opt-in preview; check the [Phase 4 status report](STATUS.md) for the exact supported subset and current validation state.
+
 ### Validate the project locally
 
 <details>
