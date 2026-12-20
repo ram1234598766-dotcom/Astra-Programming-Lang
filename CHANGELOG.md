@@ -9,7 +9,7 @@ The project is in pre-release development. Changes remain under **Unreleased** u
 ### Phase 4 complete checked-integer failure-path coverage — 2026-12-20
 
 - Extended native runtime trap proofs to cover signed subtraction overflow, multiplication overflow, integer division by zero, and integer remainder by zero, alongside the existing addition, negation, `i64::MIN // -1`, and `i64::MIN % -1` cases.
-- The LLVM 23 workflow executes each case in the VM and native binary and requires both paths to reject the invalid operation. PR #30 merged as `52a3d033c8c845c5a5467328f28f20f20fe30d07`; pull-request validation run `50642098350` passed. The post-merge `main` run is pending at this checkpoint.
+- The LLVM 23 workflow executes each case in the VM and native binary and requires both paths to reject the invalid operation. PR #30 merged as `52a3d033c8c845c5a5467328f28f20f20fe30d07`; pull-request validation run `50642098350` passed. Post-merge `main` run `50642243805` passed both workspace validation and LLVM-native validation.
 - VM errors remain structured diagnostics while native failures terminate through `llvm.trap`; the tests do not claim identical exit codes or messages.
 
 ### Phase 4 nested-loop and overflow-trap runtime proofs — 2026-12-20
