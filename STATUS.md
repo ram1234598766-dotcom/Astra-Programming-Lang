@@ -114,6 +114,10 @@ Phase 4 remains in progress. No phase acceptance or release is claimed.
 - **PR #37 — Float-returning calls:** added `examples/phase4-native-true-division-call-proof.astra`. A helper accepts signed Int parameters, performs Int `/`, and returns Float; VM/native parity covers positive and negative fractional results and `i64::MIN / -1`.
 - PR #37 merged as `dc748ab9cee3a061387bc51ae39fc2a14829d7e9`; pull-request run `50644518768` passed both workspace and LLVM-native validation. Post-merge `main` run `50644653884` passed both workspace and LLVM-native validation jobs.
 
+## Phase 4 integer range bound evaluation regression — 2026-12-20
+
+- **PR #39 — range expression evaluation:** added an LLVM IR test with direct calls as the range start and end expressions. The regression asserts each bound is evaluated exactly once and that start evaluation precedes end evaluation. PR run `50644950647` passed workspace and LLVM-native validation; merge commit `ed220995fd53da62a92771e8ee2fda576b54255f`; post-merge run `50645094937` is pending.
+
 ## Current verified result
 
 - [x] Root Cargo workspace with astra-diagnostics, astra-syntax, astra-sema, astra-ir, astra-vm, astra-cli, and optional astra-llvm.
