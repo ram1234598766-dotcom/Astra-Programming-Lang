@@ -454,7 +454,7 @@ fn compile_statements<'ctx>(
         }
         match statement {
             IrStatement::Let { slot, value, .. } | IrStatement::Assign { slot, value, .. } => {
-                let result = compile_expression(context, builder, value, slots, functions)?;
+                let result = compile_expression(context, builder, value, slots, functions, runtime)?;
                 let pointer = slots.get(*slot).and_then(|slot| *slot).ok_or_else(|| {
                     CodegenError::InvalidIr(format!("local slot {slot} is not allocated"))
                 })?;
@@ -465,16 +465,16 @@ fn compile_statements<'ctx>(
             IrStatement::Return { value, .. } => {
                 let result = value
                     .as_ref()
-                    .map(|value| compile_expression(context, builder, value, slots, functions))
+                    .map(|value| compile_expression(context, builder, value, slots, functions, runtime))
                     .transpose()?;
                 let return_value = result.as_ref().map(|value| value as &dyn BasicValue);
                 builder.build_return(return_value).map_err(builder_error)?;
             }
             IrStatement::Evaluate { value, .. } => {
-                let _ = compile_expression(context, builder, value, slots, functions)?;
+                let _ = compile_expression(context, builder, value, slots, functions, runtime)?;
             }
             IrStatement::Assert { condition, span } => {
-                let value = compile_expression(context, builder, condition, slots, functions)?
+                let value = compile_expression(context, builder, condition, slots, functions, runtime)?
                     .into_int_value();
                 let pass = context.append_basic_block(function_value, "assert.pass");
                 let fail = context.append_basic_block(function_value, "assert.fail");
@@ -502,7 +502,7 @@ fn compile_statements<'ctx>(
                 else_body,
                 ..
             } => {
-                let condition = compile_expression(context, builder, condition, slots, functions)?
+                let condition = compile_expression(context, builder, condition, slots, functions, runtime)?
                     .into_int_value();
                 let then_block = context.append_basic_block(function_value, "if.then");
                 let else_block = context.append_basic_block(function_value, "if.else");
@@ -568,7 +568,7 @@ fn compile_statements<'ctx>(
                     .build_unconditional_branch(condition_block)
                     .map_err(builder_error)?;
                 builder.position_at_end(condition_block);
-                let condition = compile_expression(context, builder, condition, slots, functions)?
+                let condition = compile_expression(context, builder, condition, slots, functions, runtime)?
                     .into_int_value();
                 builder
                     .build_conditional_branch(condition, body_block, exit_block)
@@ -606,7 +606,7 @@ fn compile_statements<'ctx>(
                 body,
                 ..
             } => {
-                let start_value = compile_expression(context, builder, start, slots, functions)?;
+                let start_value = compile_expression(context, builder, start, slots, functions, runtime)?;
                 let binding_pointer =
                     slots
                         .get(*binding_slot)
@@ -620,7 +620,7 @@ fn compile_statements<'ctx>(
                     .build_store(binding_pointer, start_value)
                     .map_err(builder_error)?;
 
-                let end_value = compile_expression(context, builder, end, slots, functions)?;
+                let end_value = compile_expression(context, builder, end, slots, functions, runtime)?;
                 let end_pointer = slots.get(*end_slot).and_then(|slot| *slot).ok_or_else(|| {
                     CodegenError::InvalidIr(format!("range end slot {end_slot} is not allocated"))
                 })?;
@@ -771,6 +771,7 @@ fn compile_expression<'ctx>(
     expression: &TypedExpr,
     slots: &[Option<PointerValue<'ctx>>],
     functions: &BTreeMap<String, FunctionValue<'ctx>>,
+    runtime: Option<&RuntimeDiagnostics<'ctx>>,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     match &expression.kind {
         IrExprKind::Int(value) => Ok(context
@@ -802,7 +803,7 @@ fn compile_expression<'ctx>(
                 .map_err(builder_error)
         }
         IrExprKind::Neg(value) => {
-            let compiled = compile_expression(context, builder, value, slots, functions)?;
+            let compiled = compile_expression(context, builder, value, slots, functions, runtime)?;
             if value.ty == IrType::Float {
                 builder
                     .build_float_neg(compiled.into_float_value(), "fneg")
@@ -819,7 +820,7 @@ fn compile_expression<'ctx>(
                 let negated = builder
                     .build_int_neg(wide, "neg.wide.result")
                     .map_err(builder_error)?;
-                let negated = guard_integer_overflow(context, builder, negated, trap)?;
+                let negated = guard_integer_overflow(context, builder, negated, trap, runtime, expression.span)?;
                 builder
                     .build_int_truncate(negated, context.i64_type(), "neg")
                     .map(Into::into)
@@ -828,14 +829,14 @@ fn compile_expression<'ctx>(
         }
         IrExprKind::Not(value) => {
             let value =
-                compile_expression(context, builder, value, slots, functions)?.into_int_value();
+                compile_expression(context, builder, value, slots, functions, runtime)?.into_int_value();
             builder
                 .build_not(value, "not")
                 .map(Into::into)
                 .map_err(builder_error)
         }
         IrExprKind::Binary { op, left, right } => {
-            let left_value = compile_expression(context, builder, left, slots, functions)?;
+            let left_value = compile_expression(context, builder, left, slots, functions, runtime)?;
             if matches!(op, IrBinaryOp::And | IrBinaryOp::Or) {
                 return compile_short_circuit(
                     context,
@@ -845,9 +846,10 @@ fn compile_expression<'ctx>(
                     right,
                     slots,
                     functions,
+                    runtime,
                 );
             }
-            let right_value = compile_expression(context, builder, right, slots, functions)?;
+            let right_value = compile_expression(context, builder, right, slots, functions, runtime)?;
             if left.ty == IrType::Float {
                 let left_float = left_value.into_float_value();
                 let right_float = right_value.into_float_value();
@@ -855,7 +857,7 @@ fn compile_expression<'ctx>(
                     let trap = functions.get("llvm.trap").copied().ok_or_else(|| {
                         CodegenError::InvalidIr("missing LLVM trap declaration".to_owned())
                     })?;
-                    guard_float_division_by_zero(context, builder, right_float, trap)?;
+                    guard_float_division_by_zero(context, builder, right_float, trap, runtime, expression.span)?;
                 }
                 let value = match op {
                     IrBinaryOp::Add => builder
@@ -936,7 +938,7 @@ fn compile_expression<'ctx>(
                 let trap = functions.get("llvm.trap").copied().ok_or_else(|| {
                     CodegenError::InvalidIr("missing LLVM trap declaration".to_owned())
                 })?;
-                guard_integer_division_by_zero(context, builder, right, trap)?;
+                guard_integer_division_by_zero(context, builder, right, trap, runtime, expression.span)?;
                 let left_float = builder
                     .build_signed_int_to_float(left, context.f64_type(), "integer.dividend.float")
                     .map_err(builder_error)?;
@@ -952,7 +954,7 @@ fn compile_expression<'ctx>(
                 let trap = functions.get("llvm.trap").copied().ok_or_else(|| {
                     CodegenError::InvalidIr("missing LLVM trap declaration".to_owned())
                 })?;
-                guard_signed_division(context, builder, left, right, trap)?;
+                guard_signed_division(context, builder, left, right, trap, runtime, expression.span)?;
             }
             if matches!(op, IrBinaryOp::Add | IrBinaryOp::Sub | IrBinaryOp::Mul) {
                 let trap = functions.get("llvm.trap").copied().ok_or_else(|| {
@@ -972,7 +974,7 @@ fn compile_expression<'ctx>(
                     _ => unreachable!("checked arithmetic operators handled above"),
                 }
                 .map_err(builder_error)?;
-                let checked = guard_integer_overflow(context, builder, wide_result, trap)?;
+                let checked = guard_integer_overflow(context, builder, wide_result, trap, runtime, expression.span)?;
                 let value = builder
                     .build_int_truncate(checked, context.i64_type(), "integer.checked")
                     .map_err(builder_error)?;
@@ -1013,7 +1015,7 @@ fn compile_expression<'ctx>(
                 ));
             }
             let condition =
-                compile_expression(context, builder, condition, slots, functions)?.into_int_value();
+                compile_expression(context, builder, condition, slots, functions, runtime)?.into_int_value();
             let function = builder
                 .get_insert_block()
                 .and_then(inkwell::basic_block::BasicBlock::get_parent)
@@ -1028,7 +1030,7 @@ fn compile_expression<'ctx>(
                 .map_err(builder_error)?;
 
             builder.position_at_end(then_block);
-            let then_result = compile_expression(context, builder, then_value, slots, functions)?;
+            let then_result = compile_expression(context, builder, then_value, slots, functions, runtime)?;
             let then_end = builder
                 .get_insert_block()
                 .ok_or_else(|| CodegenError::InvalidIr("if then branch has no block".to_owned()))?;
@@ -1037,7 +1039,7 @@ fn compile_expression<'ctx>(
                 .map_err(builder_error)?;
 
             builder.position_at_end(else_block);
-            let else_result = compile_expression(context, builder, else_value, slots, functions)?;
+            let else_result = compile_expression(context, builder, else_value, slots, functions, runtime)?;
             let else_end = builder
                 .get_insert_block()
                 .ok_or_else(|| CodegenError::InvalidIr("if else branch has no block".to_owned()))?;
@@ -1062,7 +1064,7 @@ fn compile_expression<'ctx>(
             let arguments = arguments
                 .iter()
                 .map(|argument| {
-                    compile_expression(context, builder, argument, slots, functions)
+                    compile_expression(context, builder, argument, slots, functions, runtime)
                         .map(BasicMetadataValueEnum::from)
                 })
                 .collect::<Result<Vec<_>, _>>()?;
@@ -1235,6 +1237,7 @@ fn compile_short_circuit<'ctx>(
     right: &TypedExpr,
     slots: &[Option<PointerValue<'ctx>>],
     functions: &BTreeMap<String, FunctionValue<'ctx>>,
+    runtime: Option<&RuntimeDiagnostics<'ctx>>,
 ) -> Result<BasicValueEnum<'ctx>, CodegenError> {
     let left_end = builder.get_insert_block().ok_or_else(|| {
         CodegenError::InvalidIr("logical expression has no insertion block".to_owned())
@@ -1263,7 +1266,7 @@ fn compile_short_circuit<'ctx>(
 
     builder.position_at_end(right_block);
     let right_value =
-        compile_expression(context, builder, right, slots, functions)?.into_int_value();
+        compile_expression(context, builder, right, slots, functions, runtime)?.into_int_value();
     let right_end = builder
         .get_insert_block()
         .ok_or_else(|| CodegenError::InvalidIr("logical right operand has no block".to_owned()))?;
