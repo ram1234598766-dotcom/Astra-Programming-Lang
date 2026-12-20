@@ -164,4 +164,14 @@ jobs:
           set -e
           test "$float_call_status" -eq 42
           test "$vm_float_call_output" -eq "$float_call_status"
+          vm_float_remainder_output="$(cargo run -p astra-cli -- run examples/phase4-native-float-remainder-proof.astra)"
+          test "$vm_float_remainder_output" = "42"
+          cargo run -p astra-cli --features astra-cli/native -- build examples/phase4-native-float-remainder-proof.astra /tmp/astra-phase4-float-remainder-proof.o
+          clang-23 /tmp/astra-phase4-float-remainder-proof.o -o /tmp/astra-phase4-float-remainder-proof
+          set +e
+          /tmp/astra-phase4-float-remainder-proof
+          float_remainder_status=$?
+          set -e
+          test "$float_remainder_status" -eq 42
+          test "$vm_float_remainder_output" -eq "$float_remainder_status"
 
