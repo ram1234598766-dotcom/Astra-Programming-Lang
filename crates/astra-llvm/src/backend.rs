@@ -1652,11 +1652,16 @@ mod tests {
         };
 
         let ir = emit_ir(&program).expect("range-bound calls should lower to valid IR");
-        let start_call = ir.find("call i64 @start_bound()").expect("start bound call");
+        let start_call = ir
+            .find("call i64 @start_bound()")
+            .expect("start bound call");
         let end_call = ir.find("call i64 @end_bound()").expect("end bound call");
         assert_eq!(ir.matches("call i64 @start_bound()").count(), 1);
         assert_eq!(ir.matches("call i64 @end_bound()").count(), 1);
-        assert!(start_call < end_call, "range start must evaluate before range end");
+        assert!(
+            start_call < end_call,
+            "range start must evaluate before range end"
+        );
     }
 
     #[test]
