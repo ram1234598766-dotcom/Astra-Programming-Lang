@@ -652,6 +652,94 @@ mod tests {
     }
 
     #[test]
+    fn lowers_float_arithmetic_negation_comparison_and_phi_values() {
+        let float = |value: &str| TypedExpr {
+            kind: IrExprKind::Float(value.to_owned()),
+            ty: IrType::Float,
+            span: Span::default(),
+        };
+        let add = binary(IrBinaryOp::Add, float("1.5"), float("2.25"), IrType::Float);
+        let negated = TypedExpr {
+            kind: IrExprKind::Neg(Box::new(add)),
+            ty: IrType::Float,
+            span: Span::default(),
+        };
+        let divided = binary(IrBinaryOp::Div, float("7.5"), float("2.0"), IrType::Float);
+        let expression = TypedExpr {
+            kind: IrExprKind::If {
+                condition: Box::new(binary(
+                    IrBinaryOp::Lt,
+                    float("1.0"),
+                    float("2.0"),
+                    IrType::Bool,
+                )),
+                then_statements: Vec::new(),
+                then_value: Box::new(negated),
+                else_statements: Vec::new(),
+                else_value: Box::new(divided),
+            },
+            ty: IrType::Float,
+            span: Span::default(),
+        };
+        let function = IrFunction {
+            name: "main".to_owned(),
+            parameters: Vec::new(),
+            result: IrType::Float,
+            local_count: 0,
+            body: vec![IrStatement::Return {
+                value: Some(expression),
+                span: Span::default(),
+            }],
+            span: Span::default(),
+        };
+        let program = Program {
+            functions: BTreeMap::from([("main".to_owned(), function)]),
+            ..Program::default()
+        };
+
+        let ir = emit_ir(&program).expect("Float expressions should lower and verify");
+        assert!(ir.contains("fadd"));
+        assert!(ir.contains("fneg"));
+        assert!(ir.contains("fdiv"));
+        assert!(ir.contains("fcmp olt"));
+        assert!(ir.contains("phi double"));
+        assert!(ir.contains("ret double"));
+    }
+
+    #[test]
+    fn lowers_float_remainder_to_llvm_frem() {
+        let left = TypedExpr {
+            kind: IrExprKind::Float("7.5".to_owned()),
+            ty: IrType::Float,
+            span: Span::default(),
+        };
+        let right = TypedExpr {
+            kind: IrExprKind::Float("2.0".to_owned()),
+            ty: IrType::Float,
+            span: Span::default(),
+        };
+        let expression = binary(IrBinaryOp::Rem, left, right, IrType::Float);
+        let function = IrFunction {
+            name: "main".to_owned(),
+            parameters: Vec::new(),
+            result: IrType::Float,
+            local_count: 0,
+            body: vec![IrStatement::Return {
+                value: Some(expression),
+                span: Span::default(),
+            }],
+            span: Span::default(),
+        };
+        let program = Program {
+            functions: BTreeMap::from([("main".to_owned(), function)]),
+            ..Program::default()
+        };
+
+        let ir = emit_ir(&program).expect("Float remainder should lower and verify in LLVM");
+        assert!(ir.contains("frem"));
+    }
+
+    #[test]
     fn reports_unsupported_types_without_panicking() {
         let function = IrFunction {
             name: "main".to_owned(),
