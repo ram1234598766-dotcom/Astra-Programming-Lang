@@ -58,7 +58,7 @@ Astra is an evolving general-purpose language project. Its Rust workspace curren
 | **License** | MIT |
 | **Current milestone** | Phase 4: optional LLVM backend and VM/native parity work |
 | **Current executable path** | Source → parser → semantic checker → typed IR → bytecode → VM |
-| **Optional native path** | Typed IR -> `astra-llvm` -> verified LLVM IR text or host-native object file (scalar, control-flow, and read-only list iteration subset) |
+| **Optional native path** | Typed IR -> `astra-llvm` -> verified LLVM IR text or host-native object file (scalar, control-flow, list iteration, and bounds-checked list indexing) |
 
 ## Project status
 
@@ -69,15 +69,15 @@ Astra is an evolving general-purpose language project. Its Rust workspace curren
 
 - Seven active workspace crates: diagnostics, syntax, semantic analysis, IR, VM, CLI, and the optional LLVM backend.
 - A typed IR and stack-bytecode interpreter for a growing language subset.
-- `astra check`, `astra run`, `astra test`, and `astra repl` CLI workflows; optional `astra build` emits verified LLVM IR (`.ll`) or a host-native object file (`.o`) for the documented scalar, control-flow, and read-only list iteration subset.
+- `astra check`, `astra run`, `astra test`, and `astra repl` CLI workflows; optional `astra build` emits verified LLVM IR (`.ll`) or a host-native object file (`.o`) for the documented scalar, control-flow, list iteration, and bounds-checked homogeneous list indexing subset.
 - Compile-time evaluation for pure literal/operator expressions.
 - Runtime support for collections, tuples, closures, records, enums, optionals, fallible values, string interpolation, lexical `defer`, and deterministic sets within the documented subset.
 - Source-mapped runtime diagnostics and structured expected-error causes.
 - A bounded VM with instruction, stack, depth, collection-element, and estimated allocation-byte budgets.
 
-**Latest working-tree verification:** the default workspace suite passes 585 tests; the LLVM-enabled workspace suite passes 592 tests, including seven backend tests. Strict Clippy passes for the LLVM backend, CLI, VM, and semantic-analysis crates. All 22 `.astra` examples pass CLI check/run, and all seven LLVM proof programs match the VM result (`42`) in native executables using LLVM 23.1.8. The hosted workflow for this working branch is still pending. The badge above reflects the current `main` workflow state.
+**Latest working-tree verification:** the default workspace suite passes 585 tests; the LLVM-enabled workspace suite passes 594 tests, including nine backend tests. Strict Clippy passes for the LLVM backend, CLI, VM, and semantic-analysis crates. All 23 `.astra` examples pass CLI check/run, and all eight LLVM proof programs match the VM result (`42`) in native executables using LLVM 23.1.8. GitHub Actions run `50611976148` passed both jobs for the last pushed checkpoint; the new list-indexing extension is awaiting hosted validation. The badge above reflects the current `main` workflow state.
 
-Phase 3 has been accepted. The optional LLVM 23.1.8 backend supports scalar functions, arithmetic/comparisons, short-circuit boolean operations, value-producing conditionals with branch statements, and statement-level `if`/`while`/integer `for` ranges/`for-each` list iteration/`break`/`continue`/scope lowering, plus stack-backed homogeneous list literals used by iteration. List-returning functions and other collection operations remain explicitly unsupported in native code generation. Native parity for the current subset has passed locally; broader language coverage remains Phase 4 work. See [STATUS.md](STATUS.md) for evidence and remaining scope.
+Phase 3 has been accepted. The optional LLVM 23.1.8 backend supports scalar functions, arithmetic/comparisons, short-circuit boolean operations, value-producing conditionals with branch statements, statement-level `if`/`while`/integer `for` ranges/`for-each` list iteration/`break`/`continue`/scope lowering, stack-backed homogeneous list literals, and bounds-checked dynamic list indexing (including list parameters). List mutation, list-returning functions, maps, and tuples remain explicitly unsupported in native code generation. Native parity for the current subset has passed locally; broader language coverage remains Phase 4 work. See [STATUS.md](STATUS.md) for evidence and remaining scope.
 
 </details>
 
@@ -277,7 +277,7 @@ Set elements are unique and iteration is sorted. The current runtime supports `I
 
 ## Architecture
 
-Astra uses one semantic pipeline before executable lowering. The VM path is implemented. Phase 4 adds an opt-in LLVM IR backend for a scalar/control-flow/read-only list iteration subset, including statement-level conditionals, loops, and `for-each` over stack-backed lists. The CLI emits verified `.ll` text or host-native `.o` object files; Clang can link the object into an executable. Automated parity coverage includes scalar expressions, short-circuit logic, structured control flow, integer ranges, and read-only list iteration; all seven native proof programs pass locally against LLVM 23.1.8.
+Astra uses one semantic pipeline before executable lowering. The VM path is implemented. Phase 4 adds an opt-in LLVM IR backend for a scalar/control-flow/list subset, including statement-level conditionals, loops, `for-each` over stack-backed lists, and bounds-checked dynamic list indexing. The CLI emits verified `.ll` text or host-native `.o` object files; Clang can link the object into an executable. Automated parity coverage includes scalar expressions, short-circuit logic, structured control flow, integer ranges, nested list iteration, empty lists, and list indexing through function parameters; all eight native proof programs pass locally against LLVM 23.1.8.
 
 ```mermaid
 flowchart TD
@@ -312,7 +312,7 @@ flowchart TD
 | `crates/astra-ir` | Typed IR and lowering | Phase 3 subset |
 | `crates/astra-vm` | Bytecode and interpreter | Phase 3 subset |
 | `crates/astra-cli` | CLI orchestration and REPL | Initial commands implemented |
-| `crates/astra-llvm` | Optional Inkwell-based LLVM IR backend | Scalar expressions, structured control flow, and read-only list iteration; feature-gated, locally validated with LLVM 23.1.8 |
+| `crates/astra-llvm` | Optional Inkwell-based LLVM IR backend | Scalar expressions, structured control flow, list iteration, and bounds-checked list indexing; feature-gated, locally validated with LLVM 23.1.8 |
 
 The architecture document also describes future boundaries for the production runtime, package manager, LSP, standard library, and templates. The LLVM backend now exists as an opt-in workspace crate; its supported subset is deliberately limited while Phase 4 proceeds.
 
@@ -329,7 +329,8 @@ Open an example directly in GitHub to explore the source. Run it with `cargo run
 | [phase4-native-control-flow-proof.astra](examples/phase4-native-control-flow-proof.astra) | Exercises `while`, nested `if`, `break`, and `continue` |
 | [phase4-native-if-expression-statements-proof.astra](examples/phase4-native-if-expression-statements-proof.astra) | Exercises value-producing `if` expressions with branch statements and nested locals |
 | [phase4-native-for-range-proof.astra](examples/phase4-native-for-range-proof.astra) | Exercises inclusive/exclusive integer ranges, `break`, and `continue` |
-| [phase4-native-for-each-proof.astra](examples/phase4-native-for-each-proof.astra) | Iterates a list with `continue`/`break` and verifies empty-list iteration |
+| [phase4-native-for-each-proof.astra](examples/phase4-native-for-each-proof.astra) | Builds and iterates nested lists inside a loop, exercises `continue`/`break`, and checks an empty list |
+| [phase4-native-list-index-proof.astra](examples/phase4-native-list-index-proof.astra) | Reads list elements with bounds-checked indexing on local and function-parameter lists |
 | [phase3-closures.astra](examples/phase3-closures.astra) | Closure capture, function values, returned closures |
 | [phase3-string-interpolation.astra](examples/phase3-string-interpolation.astra) | Scalar interpolation and escaped braces |
 | [phase3-map.astra](examples/phase3-map.astra) | Map insertion and replacement |
@@ -356,7 +357,7 @@ Run commands from the repository root:
 | `cargo run -p astra-cli -- test <file.astra>` | Execute source-level test blocks |
 | `cargo run -p astra-cli -- test <file.astra> <filter>` | Run tests whose labels contain a substring |
 | `cargo run -p astra-cli -- repl` | Start the interactive interpreter |
-| `cargo run -p astra-cli --features astra-cli/native -- build <file.astra> [output.ll|output.o]` | Emit verified LLVM IR or a host-native object file for the supported scalar/control-flow/list iteration subset |
+| `cargo run -p astra-cli --features astra-cli/native -- build <file.astra> [output.ll|output.o]` | Emit verified LLVM IR or a host-native object file for the supported scalar/control-flow/list iteration/list indexing subset |
 
 For command-specific options, use the CLI help:
 
@@ -391,7 +392,7 @@ clang-23 target/phase4-proof.o -o target/phase4-proof
 ./target/phase4-proof
 ```
 
-The CLI emits `.ll` when the output path ends in `.ll` (or uses the default) and a host-native object file for `.o` or `.obj`. Final executable linking remains the responsibility of the system linker/Clang. The LLVM backend supports the documented scalar subset plus statement-level `if`, `while`, inclusive/exclusive integer `for` ranges, and `for-each` iteration over stack-backed lists. List indexing/mutation, list-returning functions, and list literals inside loop bodies remain unsupported. This subset passes local LLVM 23.1.8 VM/native parity checks; hosted CI is pending.
+The CLI emits `.ll` when the output path ends in `.ll` (or uses the default) and a host-native object file for `.o` or `.obj`. Final executable linking remains the responsibility of the system linker/Clang. The LLVM backend supports the documented scalar subset plus statement-level `if`, `while`, inclusive/exclusive integer `for` ranges, bounds-checked list indexing, and `for-each` iteration over stack-backed lists. List mutation and list-returning functions remain unsupported. Out-of-bounds indexing calls `llvm.trap`. List nodes are allocated in the function entry block and reused on repeated evaluation of the same literal expression, so nested lists should be consumed within the same loop iteration. The list-indexing extension passes local LLVM 23.1.8 VM/native parity checks; hosted validation is pending the next branch push.
 
 ### Recommended validation
 
@@ -423,7 +424,7 @@ Please include the behavior you expect, a minimal Astra example, actual output, 
 <summary><strong>Important limitations — expand before relying on Astra</strong></summary>
 
 - **Not every semantically valid construct executes.** The IR/VM supports a deliberate subset; semantic support is broader.
-- **Native backend is early.** The optional LLVM crate lowers a limited scalar/control-flow/read-only list iteration IR subset (including value-producing `if` expressions, integer ranges, and `for-each` over stack-backed lists) to verified LLVM IR text or host-native object files. The CLI does not yet link executables itself; Clang 23.1.8 links proof objects in local validation, with hosted CI pending for this branch. Broad language coverage and comprehensive VM/native differential tests remain in progress.
+- **Native backend is early.** The optional LLVM crate lowers a limited scalar/control-flow/list IR subset (including value-producing `if` expressions, integer ranges, nested `for-each` over stack-backed lists, and bounds-checked dynamic list indexing) to verified LLVM IR text or host-native object files. The CLI does not yet link executables itself; Clang 23.1.8 links proof objects in local validation. Eight VM/native differential proofs pass locally; the list-indexing extension is awaiting hosted validation. Broad language coverage and comprehensive parity remain in progress.
 - **No complete standard library or package manager.** Python imports are parsed but do not yet resolve to callable library signatures or a runtime bridge.
 - **No production concurrency runtime.** Scheduler, channels, task execution, and full ownership model remain future work.
 - **No LSP yet.** Editor protocol integration is planned, not an implemented workspace crate.

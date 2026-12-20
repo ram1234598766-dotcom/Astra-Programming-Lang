@@ -164,3 +164,13 @@ jobs:
           set -e
           test "$for_each_status" -eq 42
           test "$vm_for_each_output" -eq "$for_each_status"
+          vm_list_index_output="$(cargo run -p astra-cli -- run examples/phase4-native-list-index-proof.astra)"
+          test "$vm_list_index_output" = "42"
+          cargo run -p astra-cli --features astra-cli/native -- build examples/phase4-native-list-index-proof.astra /tmp/astra-phase4-list-index-proof.o
+          clang-23 /tmp/astra-phase4-list-index-proof.o -o /tmp/astra-phase4-list-index-proof
+          set +e
+          /tmp/astra-phase4-list-index-proof
+          list_index_status=$?
+          set -e
+          test "$list_index_status" -eq 42
+          test "$vm_list_index_output" -eq "$list_index_status"

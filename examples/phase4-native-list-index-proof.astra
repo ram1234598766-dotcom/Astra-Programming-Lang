@@ -1,0 +1,10 @@
+fn edge_sum(values: List<Int>) -> Int {
+    values[0] + values[2]
+}
+
+fn main() -> Int {
+    let values = [10, 20, 30]
+    let first = values[0]
+    let edges = edge_sum(values)
+    if first + edges == 50 { 42 } else { 0 }
+}

@@ -175,7 +175,7 @@ fn build_entry_alloca<'ctx>(
 #[allow(clippy::too_many_lines)]
 fn compile_function<'ctx>(
     context: &'ctx Context,
-    _module: &Module<'ctx>,
+    module: &Module<'ctx>,
     builder: &Builder<'ctx>,
     function_value: FunctionValue<'ctx>,
     function: &IrFunction,
@@ -224,6 +224,7 @@ fn compile_function<'ctx>(
 
     compile_statements(
         context,
+        module,
         builder,
         function_value,
         &function.name,
@@ -434,6 +435,7 @@ fn collect_expression_slot_types(
 #[allow(clippy::too_many_arguments, clippy::too_many_lines)]
 fn compile_statements<'ctx>(
     context: &'ctx Context,
+    module: &Module<'ctx>,
     builder: &Builder<'ctx>,
     function_value: FunctionValue<'ctx>,
     function_name: &str,
@@ -452,8 +454,15 @@ fn compile_statements<'ctx>(
 
         match statement {
             IrStatement::Let { slot, value, .. } | IrStatement::Assign { slot, value, .. } => {
-                let result =
-                    compile_expression(context, builder, value, slots, functions, loop_targets)?;
+                let result = compile_expression(
+                    context,
+                    module,
+                    builder,
+                    value,
+                    slots,
+                    functions,
+                    loop_targets,
+                )?;
                 let pointer = slots.get(*slot).and_then(|slot| *slot).ok_or_else(|| {
                     CodegenError::InvalidIr(format!(
                         "local slot {slot} is not allocated in '{function_name}'"
@@ -467,19 +476,35 @@ fn compile_statements<'ctx>(
                 let result = value
                     .as_ref()
                     .map(|value| {
-                        compile_expression(context, builder, value, slots, functions, loop_targets)
+                        compile_expression(
+                            context,
+                            module,
+                            builder,
+                            value,
+                            slots,
+                            functions,
+                            loop_targets,
+                        )
                     })
                     .transpose()?;
                 let return_value = result.as_ref().map(|value| value as &dyn BasicValue);
                 builder.build_return(return_value).map_err(builder_error)?;
             }
             IrStatement::Evaluate { value, .. } => {
-                let _ =
-                    compile_expression(context, builder, value, slots, functions, loop_targets)?;
+                let _ = compile_expression(
+                    context,
+                    module,
+                    builder,
+                    value,
+                    slots,
+                    functions,
+                    loop_targets,
+                )?;
             }
             IrStatement::Assert { condition, .. } => {
                 let value = compile_expression(
                     context,
+                    module,
                     builder,
                     condition,
                     slots,
@@ -504,6 +529,7 @@ fn compile_statements<'ctx>(
             } => {
                 let condition = compile_expression(
                     context,
+                    module,
                     builder,
                     condition,
                     slots,
@@ -521,6 +547,7 @@ fn compile_statements<'ctx>(
                 builder.position_at_end(then_block);
                 compile_statements(
                     context,
+                    module,
                     builder,
                     function_value,
                     function_name,
@@ -542,6 +569,7 @@ fn compile_statements<'ctx>(
                 builder.position_at_end(else_block);
                 compile_statements(
                     context,
+                    module,
                     builder,
                     function_value,
                     function_name,
@@ -578,6 +606,7 @@ fn compile_statements<'ctx>(
                 builder.position_at_end(condition_block);
                 let condition = compile_expression(
                     context,
+                    module,
                     builder,
                     condition,
                     slots,
@@ -593,6 +622,7 @@ fn compile_statements<'ctx>(
                 loop_targets.push((exit_block, condition_block));
                 let body_result = compile_statements(
                     context,
+                    module,
                     builder,
                     function_value,
                     function_name,
@@ -627,8 +657,15 @@ fn compile_statements<'ctx>(
                         iterable.ty
                     )));
                 };
-                let list_value =
-                    compile_expression(context, builder, iterable, slots, functions, loop_targets)?;
+                let list_value = compile_expression(
+                    context,
+                    module,
+                    builder,
+                    iterable,
+                    slots,
+                    functions,
+                    loop_targets,
+                )?;
                 let list_pointer = slots.get(*list_slot).and_then(|slot| *slot).ok_or_else(
                     || {
                         CodegenError::InvalidIr(format!(
@@ -733,6 +770,7 @@ fn compile_statements<'ctx>(
                 loop_targets.push((exit_block, increment_block));
                 let body_result = compile_statements(
                     context,
+                    module,
                     builder,
                     function_value,
                     function_name,
@@ -803,12 +841,26 @@ fn compile_statements<'ctx>(
                 body,
                 ..
             } => {
-                let start_value =
-                    compile_expression(context, builder, start, slots, functions, loop_targets)?
-                        .into_int_value();
-                let end_value =
-                    compile_expression(context, builder, end, slots, functions, loop_targets)?
-                        .into_int_value();
+                let start_value = compile_expression(
+                    context,
+                    module,
+                    builder,
+                    start,
+                    slots,
+                    functions,
+                    loop_targets,
+                )?
+                .into_int_value();
+                let end_value = compile_expression(
+                    context,
+                    module,
+                    builder,
+                    end,
+                    slots,
+                    functions,
+                    loop_targets,
+                )?
+                .into_int_value();
                 let binding_pointer = slots
                     .get(*binding_slot)
                     .and_then(|slot| *slot)
@@ -867,6 +919,7 @@ fn compile_statements<'ctx>(
                 loop_targets.push((exit_block, increment_block));
                 let body_result = compile_statements(
                     context,
+                    module,
                     builder,
                     function_value,
                     function_name,
@@ -946,6 +999,7 @@ fn compile_statements<'ctx>(
             }
             IrStatement::Scope { body, .. } => compile_statements(
                 context,
+                module,
                 builder,
                 function_value,
                 function_name,
@@ -967,6 +1021,7 @@ fn compile_statements<'ctx>(
 #[allow(clippy::too_many_lines)]
 fn compile_expression<'ctx>(
     context: &'ctx Context,
+    module: &Module<'ctx>,
     builder: &Builder<'ctx>,
     expression: &TypedExpr,
     slots: &[Option<PointerValue<'ctx>>],
@@ -990,6 +1045,7 @@ fn compile_expression<'ctx>(
             };
             compile_list_literal(
                 context,
+                module,
                 builder,
                 items,
                 element_type,
@@ -999,6 +1055,17 @@ fn compile_expression<'ctx>(
                 loop_targets,
             )
         }
+        IrExprKind::Index { base, index } => compile_list_index(
+            context,
+            module,
+            builder,
+            base,
+            index,
+            &expression.ty,
+            slots,
+            functions,
+            loop_targets,
+        ),
         IrExprKind::Local(slot) => {
             let pointer = slots.get(*slot).and_then(|slot| *slot).ok_or_else(|| {
                 CodegenError::InvalidIr(format!("local slot {slot} is not allocated"))
@@ -1008,29 +1075,52 @@ fn compile_expression<'ctx>(
                 .map_err(builder_error)
         }
         IrExprKind::Neg(value) => {
-            let value =
-                compile_expression(context, builder, value, slots, functions, loop_targets)?
-                    .into_int_value();
+            let value = compile_expression(
+                context,
+                module,
+                builder,
+                value,
+                slots,
+                functions,
+                loop_targets,
+            )?
+            .into_int_value();
             builder
                 .build_int_neg(value, "neg")
                 .map(Into::into)
                 .map_err(builder_error)
         }
         IrExprKind::Not(value) => {
-            let value =
-                compile_expression(context, builder, value, slots, functions, loop_targets)?
-                    .into_int_value();
+            let value = compile_expression(
+                context,
+                module,
+                builder,
+                value,
+                slots,
+                functions,
+                loop_targets,
+            )?
+            .into_int_value();
             builder
                 .build_not(value, "not")
                 .map(Into::into)
                 .map_err(builder_error)
         }
         IrExprKind::Binary { op, left, right } => {
-            let left = compile_expression(context, builder, left, slots, functions, loop_targets)?
-                .into_int_value();
+            let left = compile_expression(
+                context,
+                module,
+                builder,
+                left,
+                slots,
+                functions,
+                loop_targets,
+            )?
+            .into_int_value();
             if matches!(op, IrBinaryOp::And | IrBinaryOp::Or) {
                 return compile_short_circuit(
                     context,
+                    module,
                     builder,
                     *op,
                     left,
@@ -1040,9 +1130,16 @@ fn compile_expression<'ctx>(
                     loop_targets,
                 );
             }
-            let right =
-                compile_expression(context, builder, right, slots, functions, loop_targets)?
-                    .into_int_value();
+            let right = compile_expression(
+                context,
+                module,
+                builder,
+                right,
+                slots,
+                functions,
+                loop_targets,
+            )?
+            .into_int_value();
             let value = match op {
                 IrBinaryOp::Add => builder.build_int_add(left, right, "add"),
                 IrBinaryOp::Sub => builder.build_int_sub(left, right, "sub"),
@@ -1072,9 +1169,16 @@ fn compile_expression<'ctx>(
             else_statements,
             else_value,
         } => {
-            let condition =
-                compile_expression(context, builder, condition, slots, functions, loop_targets)?
-                    .into_int_value();
+            let condition = compile_expression(
+                context,
+                module,
+                builder,
+                condition,
+                slots,
+                functions,
+                loop_targets,
+            )?
+            .into_int_value();
             let function = builder
                 .get_insert_block()
                 .and_then(inkwell::basic_block::BasicBlock::get_parent)
@@ -1093,6 +1197,7 @@ fn compile_expression<'ctx>(
             let mut then_loop_targets = loop_targets.clone();
             compile_statements(
                 context,
+                module,
                 builder,
                 function,
                 &function_name,
@@ -1109,8 +1214,15 @@ fn compile_expression<'ctx>(
                     "if expression then branch terminates before producing a value".to_owned(),
                 ));
             }
-            let then_result =
-                compile_expression(context, builder, then_value, slots, functions, loop_targets)?;
+            let then_result = compile_expression(
+                context,
+                module,
+                builder,
+                then_value,
+                slots,
+                functions,
+                loop_targets,
+            )?;
             let then_end = builder
                 .get_insert_block()
                 .ok_or_else(|| CodegenError::InvalidIr("if then branch has no block".to_owned()))?;
@@ -1122,6 +1234,7 @@ fn compile_expression<'ctx>(
             let mut else_loop_targets = loop_targets.clone();
             compile_statements(
                 context,
+                module,
                 builder,
                 function,
                 &function_name,
@@ -1138,8 +1251,15 @@ fn compile_expression<'ctx>(
                     "if expression else branch terminates before producing a value".to_owned(),
                 ));
             }
-            let else_result =
-                compile_expression(context, builder, else_value, slots, functions, loop_targets)?;
+            let else_result = compile_expression(
+                context,
+                module,
+                builder,
+                else_value,
+                slots,
+                functions,
+                loop_targets,
+            )?;
             let else_end = builder
                 .get_insert_block()
                 .ok_or_else(|| CodegenError::InvalidIr("if else branch has no block".to_owned()))?;
@@ -1164,8 +1284,16 @@ fn compile_expression<'ctx>(
             let arguments = arguments
                 .iter()
                 .map(|argument| {
-                    compile_expression(context, builder, argument, slots, functions, loop_targets)
-                        .map(BasicMetadataValueEnum::from)
+                    compile_expression(
+                        context,
+                        module,
+                        builder,
+                        argument,
+                        slots,
+                        functions,
+                        loop_targets,
+                    )
+                    .map(BasicMetadataValueEnum::from)
                 })
                 .collect::<Result<Vec<_>, _>>()?;
             let call = builder
@@ -1185,6 +1313,7 @@ fn compile_expression<'ctx>(
 #[allow(clippy::too_many_arguments)]
 fn compile_list_literal<'ctx>(
     context: &'ctx Context,
+    module: &Module<'ctx>,
     builder: &Builder<'ctx>,
     items: &[TypedExpr],
     element_type: &IrType,
@@ -1216,7 +1345,15 @@ fn compile_list_literal<'ctx>(
                 "list literal contains an element with an inconsistent type".to_owned(),
             ));
         }
-        let value = compile_expression(context, builder, item, slots, functions, loop_targets)?;
+        let value = compile_expression(
+            context,
+            module,
+            builder,
+            item,
+            slots,
+            functions,
+            loop_targets,
+        )?;
         let node = nodes[index];
         let value_pointer = builder
             .build_struct_gep(node_type, node, 0, "list.node.value")
@@ -1261,8 +1398,211 @@ fn compile_list_literal<'ctx>(
 }
 
 #[allow(clippy::too_many_arguments, clippy::too_many_lines)]
+fn compile_list_index<'ctx>(
+    context: &'ctx Context,
+    module: &Module<'ctx>,
+    builder: &Builder<'ctx>,
+    base: &TypedExpr,
+    index: &TypedExpr,
+    result_type: &IrType,
+    slots: &[Option<PointerValue<'ctx>>],
+    functions: &BTreeMap<String, FunctionValue<'ctx>>,
+    loop_targets: &mut Vec<(BasicBlock<'ctx>, BasicBlock<'ctx>)>,
+) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+    let IrType::List(element_type) = &base.ty else {
+        return Err(CodegenError::Unsupported(format!(
+            "native indexing of type {:?}",
+            base.ty
+        )));
+    };
+    if result_type != element_type.as_ref() || index.ty != IrType::Int {
+        return Err(CodegenError::InvalidIr(
+            "list index expression has inconsistent element or index type".to_owned(),
+        ));
+    }
+
+    let list_value = compile_expression(
+        context,
+        module,
+        builder,
+        base,
+        slots,
+        functions,
+        loop_targets,
+    )?
+    .into_struct_value();
+    let index_value = compile_expression(
+        context,
+        module,
+        builder,
+        index,
+        slots,
+        functions,
+        loop_targets,
+    )?
+    .into_int_value();
+    let head = builder
+        .build_extract_value(list_value, 0, "list.index.head")
+        .map_err(builder_error)?
+        .into_pointer_value();
+    let length = builder
+        .build_extract_value(list_value, 1, "list.index.length")
+        .map_err(builder_error)?
+        .into_int_value();
+    let non_negative = builder
+        .build_int_compare(
+            IntPredicate::SGE,
+            index_value,
+            context.i64_type().const_zero(),
+            "list.index.nonnegative",
+        )
+        .map_err(builder_error)?;
+    let below_length = builder
+        .build_int_compare(
+            IntPredicate::SLT,
+            index_value,
+            length,
+            "list.index.below.length",
+        )
+        .map_err(builder_error)?;
+    let in_bounds = builder
+        .build_and(non_negative, below_length, "list.index.in.bounds")
+        .map_err(builder_error)?;
+
+    let current_block = builder
+        .get_insert_block()
+        .ok_or_else(|| CodegenError::InvalidIr("list index has no insertion block".to_owned()))?;
+    let function = current_block
+        .get_parent()
+        .ok_or_else(|| CodegenError::InvalidIr("list index has no parent function".to_owned()))?;
+    let trap_type = context.void_type().fn_type(&[], false);
+    let trap = module
+        .get_function("llvm.trap")
+        .unwrap_or_else(|| module.add_function("llvm.trap", trap_type, None));
+
+    let trap_block = context.append_basic_block(function, "list.index.trap");
+    let valid_block = context.append_basic_block(function, "list.index.valid");
+    builder
+        .build_conditional_branch(in_bounds, valid_block, trap_block)
+        .map_err(builder_error)?;
+
+    builder.position_at_end(trap_block);
+    builder
+        .build_call(trap, &[], "list.index.out.of.bounds")
+        .map_err(builder_error)?;
+    builder.build_unreachable().map_err(builder_error)?;
+
+    builder.position_at_end(valid_block);
+    let cursor_pointer = build_entry_alloca(
+        context,
+        function,
+        context.ptr_type(AddressSpace::default()).into(),
+        "list.index.cursor",
+    )?;
+    let counter_pointer = build_entry_alloca(
+        context,
+        function,
+        context.i64_type().into(),
+        "list.index.counter",
+    )?;
+    builder
+        .build_store(cursor_pointer, head)
+        .map_err(builder_error)?;
+    builder
+        .build_store(counter_pointer, context.i64_type().const_zero())
+        .map_err(builder_error)?;
+
+    let condition_block = context.append_basic_block(function, "list.index.cond");
+    let body_block = context.append_basic_block(function, "list.index.body");
+    let exit_block = context.append_basic_block(function, "list.index.exit");
+    builder
+        .build_unconditional_branch(condition_block)
+        .map_err(builder_error)?;
+
+    builder.position_at_end(condition_block);
+    let counter = builder
+        .build_load(
+            context.i64_type(),
+            counter_pointer,
+            "list.index.counter.value",
+        )
+        .map_err(builder_error)?
+        .into_int_value();
+    let keep_walking = builder
+        .build_int_compare(
+            IntPredicate::SLT,
+            counter,
+            index_value,
+            "list.index.more.nodes",
+        )
+        .map_err(builder_error)?;
+    builder
+        .build_conditional_branch(keep_walking, body_block, exit_block)
+        .map_err(builder_error)?;
+
+    builder.position_at_end(body_block);
+    let cursor = builder
+        .build_load(
+            context.ptr_type(AddressSpace::default()),
+            cursor_pointer,
+            "list.index.cursor.value",
+        )
+        .map_err(builder_error)?
+        .into_pointer_value();
+    let node_type = llvm_list_node_type(context, element_type)?;
+    let next_pointer = builder
+        .build_struct_gep(node_type, cursor, 1, "list.index.next.pointer")
+        .map_err(builder_error)?;
+    let next = builder
+        .build_load(
+            context.ptr_type(AddressSpace::default()),
+            next_pointer,
+            "list.index.next",
+        )
+        .map_err(builder_error)?
+        .into_pointer_value();
+    builder
+        .build_store(cursor_pointer, next)
+        .map_err(builder_error)?;
+    let next_counter = builder
+        .build_int_add(
+            counter,
+            context.i64_type().const_int(1, false),
+            "list.index.next.counter",
+        )
+        .map_err(builder_error)?;
+    builder
+        .build_store(counter_pointer, next_counter)
+        .map_err(builder_error)?;
+    builder
+        .build_unconditional_branch(condition_block)
+        .map_err(builder_error)?;
+
+    builder.position_at_end(exit_block);
+    let cursor = builder
+        .build_load(
+            context.ptr_type(AddressSpace::default()),
+            cursor_pointer,
+            "list.index.result.cursor",
+        )
+        .map_err(builder_error)?
+        .into_pointer_value();
+    let value_pointer = builder
+        .build_struct_gep(node_type, cursor, 0, "list.index.value.pointer")
+        .map_err(builder_error)?;
+    builder
+        .build_load(
+            llvm_type(context, result_type)?,
+            value_pointer,
+            "list.index.value",
+        )
+        .map_err(builder_error)
+}
+
+#[allow(clippy::too_many_arguments, clippy::too_many_lines)]
 fn compile_short_circuit<'ctx>(
     context: &'ctx Context,
+    module: &Module<'ctx>,
     builder: &Builder<'ctx>,
     op: IrBinaryOp,
     left: inkwell::values::IntValue<'ctx>,
@@ -1297,8 +1637,16 @@ fn compile_short_circuit<'ctx>(
     }
 
     builder.position_at_end(right_block);
-    let right_value = compile_expression(context, builder, right, slots, functions, loop_targets)?
-        .into_int_value();
+    let right_value = compile_expression(
+        context,
+        module,
+        builder,
+        right,
+        slots,
+        functions,
+        loop_targets,
+    )?
+    .into_int_value();
     let right_end = builder
         .get_insert_block()
         .ok_or_else(|| CodegenError::InvalidIr("logical right operand has no block".to_owned()))?;
@@ -1413,6 +1761,116 @@ mod tests {
                 > 0
         );
         std::fs::remove_file(object_path).expect("temporary object file should be removable");
+    }
+
+    #[test]
+    fn lowers_list_indexing_with_signed_bounds_checks() {
+        let list = TypedExpr {
+            kind: IrExprKind::List(vec![int(10), int(20), int(30)]),
+            ty: IrType::List(Box::new(IrType::Int)),
+            span: Span::default(),
+        };
+        let indexed = |index| TypedExpr {
+            kind: IrExprKind::Index {
+                base: Box::new(list_local(0)),
+                index: Box::new(int(index)),
+            },
+            ty: IrType::Int,
+            span: Span::default(),
+        };
+        let function = IrFunction {
+            name: "main".to_owned(),
+            parameters: Vec::new(),
+            result: IrType::Int,
+            local_count: 1,
+            body: vec![
+                IrStatement::Let {
+                    slot: 0,
+                    value: list,
+                    span: Span::default(),
+                },
+                IrStatement::Return {
+                    value: Some(binary(IrBinaryOp::Add, indexed(0), indexed(2), IrType::Int)),
+                    span: Span::default(),
+                },
+            ],
+            span: Span::default(),
+        };
+        let program = Program {
+            functions: BTreeMap::from([("main".to_owned(), function)]),
+            ..Program::default()
+        };
+
+        let ir = emit_ir(&program).expect("valid list indexing should lower and verify");
+        assert!(ir.contains("@llvm.trap"));
+        assert!(ir.contains("list.index.in.bounds"));
+        assert!(ir.contains("list.index.next"));
+        assert!(ir.contains("list.index.value"));
+    }
+
+    #[test]
+    fn lowers_bounds_checked_list_indexing_and_list_parameters() {
+        let list_type = IrType::List(Box::new(IrType::Int));
+        let index_function = IrFunction {
+            name: "at".to_owned(),
+            parameters: vec![list_type.clone(), IrType::Int],
+            result: IrType::Int,
+            local_count: 2,
+            body: vec![IrStatement::Return {
+                value: Some(TypedExpr {
+                    kind: IrExprKind::Index {
+                        base: Box::new(list_local(0)),
+                        index: Box::new(local(1)),
+                    },
+                    ty: IrType::Int,
+                    span: Span::default(),
+                }),
+                span: Span::default(),
+            }],
+            span: Span::default(),
+        };
+        let main_function = IrFunction {
+            name: "main".to_owned(),
+            parameters: Vec::new(),
+            result: IrType::Int,
+            local_count: 1,
+            body: vec![
+                IrStatement::Let {
+                    slot: 0,
+                    value: TypedExpr {
+                        kind: IrExprKind::List(vec![int(40), int(41), int(42)]),
+                        ty: list_type,
+                        span: Span::default(),
+                    },
+                    span: Span::default(),
+                },
+                IrStatement::Return {
+                    value: Some(TypedExpr {
+                        kind: IrExprKind::Call {
+                            function: "at".to_owned(),
+                            arguments: vec![list_local(0), int(2)],
+                        },
+                        ty: IrType::Int,
+                        span: Span::default(),
+                    }),
+                    span: Span::default(),
+                },
+            ],
+            span: Span::default(),
+        };
+        let program = Program {
+            functions: BTreeMap::from([
+                ("at".to_owned(), index_function),
+                ("main".to_owned(), main_function),
+            ]),
+            ..Program::default()
+        };
+
+        let ir = emit_ir(&program).expect("bounds-checked list indexing should lower");
+        assert!(ir.contains("llvm.trap"));
+        assert!(ir.contains("list.index.in.bounds"));
+        assert!(ir.contains("list.index.value"));
+        assert!(ir.contains("call i64 @at"));
     }
 
     #[test]
