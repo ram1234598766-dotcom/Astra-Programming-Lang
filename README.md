@@ -58,7 +58,7 @@ Astra is an evolving general-purpose language project. Its Rust workspace curren
 | **License** | MIT |
 | **Current milestone** | Phase 4: optional LLVM backend and VM/native parity work |
 | **Current executable path** | Source → parser → semantic checker → typed IR → bytecode → VM |
-| **Optional native path** | Typed IR ? `astra-llvm` ? verified LLVM IR text or host-native object file (initial scalar subset) |
+| **Optional native path** | Typed IR ? `astra-llvm` ? verified LLVM IR text or host-native object file (Int, Bool, and Float scalar subset) |
 
 ## Project status
 
@@ -69,7 +69,7 @@ Astra is an evolving general-purpose language project. Its Rust workspace curren
 
 - Seven active workspace crates: diagnostics, syntax, semantic analysis, IR, VM, CLI, and the optional LLVM backend.
 - A typed IR and stack-bytecode interpreter for a growing language subset.
-- `astra check`, `astra run`, `astra test`, and `astra repl` CLI workflows; optional `astra build` emits verified LLVM IR (`.ll`) or a host-native object file (`.o`) for the supported scalar subset.
+- `astra check`, `astra run`, `astra test`, and `astra repl` CLI workflows; optional `astra build` emits verified LLVM IR (`.ll`) or a host-native object file (`.o`) for the supported Int, Bool, and Float scalar subset.
 - Compile-time evaluation for pure literal/operator expressions.
 - Runtime support for collections, tuples, closures, records, enums, optionals, fallible values, string interpolation, lexical `defer`, and deterministic sets within the documented subset.
 - Source-mapped runtime diagnostics and structured expected-error causes.
@@ -277,7 +277,7 @@ Set elements are unique and iteration is sorted. The current runtime supports `I
 
 ## Architecture
 
-Astra uses one semantic pipeline before executable lowering. The VM path is implemented. Phase 4 has added an opt-in LLVM IR backend for an initial scalar subset. The CLI emits verified `.ll` text or host-native `.o` object files; Clang can link the object into an executable. Automated parity coverage currently targets a small scalar proof program.
+Astra uses one semantic pipeline before executable lowering. The VM path is implemented. Phase 4 has added an opt-in LLVM IR backend for an Int, Bool, and Float scalar subset. The CLI emits verified `.ll` text or host-native `.o` object files; Clang can link the object into an executable. Automated parity coverage currently targets a small scalar proof program.
 
 ```mermaid
 flowchart TD
@@ -391,7 +391,7 @@ clang-23 target/phase4-proof.o -o target/phase4-proof
 ./target/phase4-proof
 ```
 
-The CLI emits `.ll` when the output path ends in `.ll` (or uses the default) and a host-native object file for `.o` or `.obj`. Final executable linking remains the responsibility of the system linker/Clang. The LLVM backend currently supports only the documented scalar subset.
+The CLI emits `.ll` when the output path ends in `.ll` (or uses the default) and a host-native object file for `.o` or `.obj`. Final executable linking remains the responsibility of the system linker/Clang. The LLVM backend currently supports the documented Int, Bool, and Float scalar subset.
 
 ### Recommended validation
 
@@ -423,7 +423,7 @@ Please include the behavior you expect, a minimal Astra example, actual output, 
 <summary><strong>Important limitations — expand before relying on Astra</strong></summary>
 
 - **Not every semantically valid construct executes.** The IR/VM supports a deliberate subset; semantic support is broader.
-- **Native backend is early.** The optional LLVM crate lowers a limited scalar IR subset (including scalar value-producing `if` expressions) to verified LLVM IR text or host-native object files. The CLI does not yet link executables itself; Clang 23.1.8 links the proof object in CI. Broad language coverage and comprehensive VM/native differential tests remain in progress.
+- **Native backend is early.** The optional LLVM crate lowers a limited scalar IR subset (Int, Bool, and Float, including scalar value-producing `if` expressions) to verified LLVM IR text or host-native object files. The CLI does not yet link executables itself; Clang 23.1.8 links the proof object in CI. Broad language coverage and comprehensive VM/native differential tests remain in progress.
 - **No complete standard library or package manager.** Python imports are parsed but do not yet resolve to callable library signatures or a runtime bridge.
 - **No production concurrency runtime.** Scheduler, channels, task execution, and full ownership model remain future work.
 - **No LSP yet.** Editor protocol integration is planned, not an implemented workspace crate.

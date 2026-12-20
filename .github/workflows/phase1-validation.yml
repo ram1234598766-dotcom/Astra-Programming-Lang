@@ -134,3 +134,13 @@ jobs:
           set -e
           test "$call_status" -eq 42
           test "$vm_call_output" -eq "$call_status"
+          vm_float_output="$(cargo run -p astra-cli -- run examples/phase4-native-float-proof.astra)"
+          test "$vm_float_output" = "42"
+          cargo run -p astra-cli --features astra-cli/native -- build examples/phase4-native-float-proof.astra /tmp/astra-phase4-float-proof.o
+          clang-23 /tmp/astra-phase4-float-proof.o -o /tmp/astra-phase4-float-proof
+          set +e
+          /tmp/astra-phase4-float-proof
+          float_status=$?
+          set -e
+          test "$float_status" -eq 42
+          test "$vm_float_output" -eq "$float_status"
