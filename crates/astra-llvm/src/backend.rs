@@ -330,6 +330,12 @@ fn compile_statements<'ctx>(
                     .build_conditional_branch(value, pass, fail)
                     .map_err(builder_error)?;
                 builder.position_at_end(fail);
+                let trap = functions.get("llvm.trap").copied().ok_or_else(|| {
+                    CodegenError::InvalidIr("missing LLVM trap declaration".to_owned())
+                })?;
+                builder
+                    .build_call(trap, &[], "assert.trap")
+                    .map_err(builder_error)?;
                 builder.build_unreachable().map_err(builder_error)?;
                 builder.position_at_end(pass);
             }
@@ -1103,6 +1109,44 @@ mod tests {
                 > 0
         );
         std::fs::remove_file(object_path).expect("temporary object file should be removable");
+    }
+
+    #[test]
+    fn lowers_failed_assert_to_a_defined_trap() {
+        let function = IrFunction {
+            name: "main".to_owned(),
+            parameters: Vec::new(),
+            result: IrType::Int,
+            local_count: 0,
+            body: vec![
+                IrStatement::Assert {
+                    condition: TypedExpr {
+                        kind: IrExprKind::Bool(false),
+                        ty: IrType::Bool,
+                        span: Span::default(),
+                    },
+                    span: Span::default(),
+                },
+                IrStatement::Return {
+                    value: Some(TypedExpr {
+                        kind: IrExprKind::Int(42),
+                        ty: IrType::Int,
+                        span: Span::default(),
+                    }),
+                    span: Span::default(),
+                },
+            ],
+            span: Span::default(),
+        };
+        let program = Program {
+            functions: BTreeMap::from([("main".to_owned(), function)]),
+            ..Program::default()
+        };
+
+        let ir = emit_ir(&program).expect("failed assert must lower to a valid trap path");
+        assert!(ir.contains("assert.fail"));
+        assert!(ir.contains("call void @llvm.trap()"));
+        assert!(ir.contains("unreachable"));
     }
 
     #[test]
