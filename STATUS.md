@@ -43,6 +43,13 @@ D005 was approved by the project owner on 2026-12-19: LLVM 23.1.8 with Inkwell 0
 - Default-feature Windows validation passed `cargo check --workspace -j 1` and `cargo test --workspace -j 1` (585 tests, 0 failed). A fresh full workspace run in the isolated LLVM 23.1.8 container passed 587 tests (including the two new backend tests). `cargo fmt --all -- --check`, strict Clippy for `astra-llvm`, `astra-cli`, `astra-sema`, and `astra-vm`, and `git diff --check` passed.
 - The full isolated workspace gate also passed `cargo fmt --all -- --check`, `cargo check --workspace`, and strict Clippy for `astra-llvm`, `astra-cli`, `astra-sema`, and `astra-vm`; the scalar VM run printed `42`, matching the native executable exit code. The default interpreter remains LLVM-independent. The connected Windows machine has Clang/LLVM 22.1.8, not the approved 23.1.8 toolchain, and no `llvm-config`; therefore the LLVM-enabled feature could not yet be compiled or executed on this machine. Do not treat the default-feature tests as LLVM backend validation.
 
+### Phase 4 Float remainder VM/native parity - 2026-12-20
+
+- PR #7 added Float binary remainder to the VM using IEEE-754 remainder semantics, matching the LLVM backend's `frem` operation. VM regressions cover positive and negative dividends and a zero divisor producing NaN.
+- Added `examples/phase4-native-float-remainder-proof.astra`. It checks positive and negative Float remainder and NaN inequality, returning 42 on success.
+- Extended the LLVM 23 CI job to run the proof in the VM, emit a native object, link it with Clang 23.1.8, and compare the native process exit status with the VM result.
+- Float remainder compound assignment remains unsupported. Hosted validation for this differential proof is pending the PR checks; no Phase 4 acceptance or release is claimed.
+
 ## Current verified result
 
 - [x] Root Cargo workspace with astra-diagnostics, astra-syntax, astra-sema, astra-ir, astra-vm, astra-cli, and optional astra-llvm.
