@@ -1,0 +1,7 @@
+fn main() -> Int {
+    let positive_quotient = 84 // 2
+    let negative_quotient = -84 // 2
+    let positive_remainder = 17 % 5
+    let negative_remainder = -17 % 5
+    if positive_quotient == 42 and negative_quotient == -42 and positive_remainder == 2 and negative_remainder == -2 { 42 } else { 0 }
+}
