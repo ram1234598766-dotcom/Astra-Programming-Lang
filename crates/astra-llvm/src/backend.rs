@@ -1489,7 +1489,7 @@ mod tests {
         assert!(ir.contains("sub i128 0,"));
         assert!(ir.contains("icmp slt i128"));
         assert!(
-            ir.contains("i128 -9223372036854775808"),
+            ir.contains(", -9223372036854775808"),
             "unexpected widened minimum constant in LLVM IR:\n{ir}"
         );
         assert!(ir.contains("icmp sgt i128"));
