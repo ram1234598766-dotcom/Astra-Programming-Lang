@@ -1410,6 +1410,16 @@ mod tests {
         }
     }
     #[test]
+    fn native_runtime_failure_abi_v1_uses_stable_category_ids() {
+        assert_eq!(RuntimeFailureKind::Assertion as u32, 1);
+        assert_eq!(RuntimeFailureKind::IntegerOverflow as u32, 2);
+        assert_eq!(RuntimeFailureKind::DivisionByZero as u32, 3);
+        assert_eq!(RuntimeFailureKind::Assertion.message(), "assertion failed");
+        assert_eq!(RuntimeFailureKind::IntegerOverflow.message(), "integer overflow");
+        assert_eq!(RuntimeFailureKind::DivisionByZero.message(), "division by zero");
+    }
+
+    #[test]
     fn emits_and_verifies_integer_arithmetic_function() {
         let expression = TypedExpr {
             kind: IrExprKind::If {
