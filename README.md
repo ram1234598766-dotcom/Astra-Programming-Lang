@@ -63,7 +63,7 @@ Astra is an evolving general-purpose language project. Its Rust workspace curren
 ## Project status
 ## Phase 4 readiness
 
-See [the Phase 4 LLVM readiness report](docs/PHASE4-READINESS-REPORT.md) for verified features, CI evidence, reproduction commands, and the remaining native diagnostic-parity blocker. Phase 4 is still awaiting owner review.
+See [the Phase 4 LLVM readiness report](docs/PHASE4-READINESS-REPORT.md) for verified features, CI evidence, reproduction commands, and the remaining native diagnostic-parity blocker tracked in [issue #43](https://github.com/ram1234598766-dotcom/Astra-Programming-Lang/issues/43). Phase 4 remains in progress.
 
 
 <details open>
