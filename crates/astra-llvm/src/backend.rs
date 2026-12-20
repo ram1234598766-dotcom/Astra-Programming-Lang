@@ -3,7 +3,7 @@ use std::path::Path;
 
 use astra_ir::{IrBinaryOp, IrExprKind, IrFunction, IrStatement, IrType, Program, TypedExpr};
 use inkwell::{
-    IntPredicate, OptimizationLevel,
+    FloatPredicate, IntPredicate, OptimizationLevel,
     builder::Builder,
     context::Context,
     module::Module,
@@ -126,6 +126,7 @@ fn llvm_type<'ctx>(
 ) -> Result<BasicTypeEnum<'ctx>, CodegenError> {
     match ty {
         IrType::Int => Ok(context.i64_type().into()),
+        IrType::Float => Ok(context.f64_type().into()),
         IrType::Bool => Ok(context.bool_type().into()),
         other => Err(CodegenError::Unsupported(format!("type {other:?}"))),
     }
@@ -281,6 +282,17 @@ fn compile_expression<'ctx>(
             .i64_type()
             .const_int(u64::from_ne_bytes(value.to_ne_bytes()), true)
             .into()),
+        IrExprKind::Float(value) => {
+            let parsed = value.parse::<f64>().map_err(|error| {
+                CodegenError::InvalidIr(format!("invalid Float literal '{value}': {error}"))
+            })?;
+            if !parsed.is_finite() {
+                return Err(CodegenError::InvalidIr(
+                    "non-finite Float literals are not supported by native code generation".to_owned(),
+                ));
+            }
+            Ok(context.f64_type().const_float(parsed).into())
+        }
         IrExprKind::Bool(value) => Ok(context
             .bool_type()
             .const_int(u64::from(*value), false)
@@ -294,12 +306,18 @@ fn compile_expression<'ctx>(
                 .map_err(builder_error)
         }
         IrExprKind::Neg(value) => {
-            let value =
-                compile_expression(context, builder, value, slots, functions)?.into_int_value();
-            builder
-                .build_int_neg(value, "neg")
-                .map(Into::into)
-                .map_err(builder_error)
+            let compiled = compile_expression(context, builder, value, slots, functions)?;
+            if value.ty == IrType::Float {
+                builder
+                    .build_float_neg(compiled.into_float_value(), "fneg")
+                    .map(Into::into)
+                    .map_err(builder_error)
+            } else {
+                builder
+                    .build_int_neg(compiled.into_int_value(), "neg")
+                    .map(Into::into)
+                    .map_err(builder_error)
+            }
         }
         IrExprKind::Not(value) => {
             let value =
@@ -310,20 +328,49 @@ fn compile_expression<'ctx>(
                 .map_err(builder_error)
         }
         IrExprKind::Binary { op, left, right } => {
-            let left =
-                compile_expression(context, builder, left, slots, functions)?.into_int_value();
+            let left_value = compile_expression(context, builder, left, slots, functions)?;
             if matches!(op, IrBinaryOp::And | IrBinaryOp::Or) {
-                return compile_short_circuit(context, builder, *op, left, right, slots, functions);
+                return compile_short_circuit(
+                    context,
+                    builder,
+                    *op,
+                    left_value.into_int_value(),
+                    right,
+                    slots,
+                    functions,
+                );
             }
-            let right =
-                compile_expression(context, builder, right, slots, functions)?.into_int_value();
+            let right_value = compile_expression(context, builder, right, slots, functions)?;
+            if left.ty == IrType::Float {
+                let left_float = left_value.into_float_value();
+                let right_float = right_value.into_float_value();
+                let value = match op {
+                    IrBinaryOp::Add => builder.build_float_add(left_float, right_float, "fadd").map(Into::into),
+                    IrBinaryOp::Sub => builder.build_float_sub(left_float, right_float, "fsub").map(Into::into),
+                    IrBinaryOp::Mul => builder.build_float_mul(left_float, right_float, "fmul").map(Into::into),
+                    IrBinaryOp::Div => builder.build_float_div(left_float, right_float, "fdiv").map(Into::into),
+                    IrBinaryOp::Rem => builder.build_float_rem(left_float, right_float, "frem").map(Into::into),
+                    IrBinaryOp::Eq => builder.build_float_compare(FloatPredicate::OEQ, left_float, right_float, "fcmp.eq").map(Into::into),
+                    IrBinaryOp::Ne => builder.build_float_compare(FloatPredicate::UNE, left_float, right_float, "fcmp.ne").map(Into::into),
+                    IrBinaryOp::Lt => builder.build_float_compare(FloatPredicate::OLT, left_float, right_float, "fcmp.lt").map(Into::into),
+                    IrBinaryOp::Le => builder.build_float_compare(FloatPredicate::OLE, left_float, right_float, "fcmp.le").map(Into::into),
+                    IrBinaryOp::Gt => builder.build_float_compare(FloatPredicate::OGT, left_float, right_float, "fcmp.gt").map(Into::into),
+                    IrBinaryOp::Ge => builder.build_float_compare(FloatPredicate::OGE, left_float, right_float, "fcmp.ge").map(Into::into),
+                    IrBinaryOp::IntDiv | IrBinaryOp::And | IrBinaryOp::Or => {
+                        return Err(CodegenError::InvalidIr(format!(
+                            "operator {op:?} is invalid for Float operands"
+                        )));
+                    }
+                }.map_err(builder_error)?;
+                return Ok(value);
+            }
+            let left = left_value.into_int_value();
+            let right = right_value.into_int_value();
             let value = match op {
                 IrBinaryOp::Add => builder.build_int_add(left, right, "add"),
                 IrBinaryOp::Sub => builder.build_int_sub(left, right, "sub"),
                 IrBinaryOp::Mul => builder.build_int_mul(left, right, "mul"),
-                IrBinaryOp::Div | IrBinaryOp::IntDiv => {
-                    builder.build_int_signed_div(left, right, "div")
-                }
+                IrBinaryOp::Div | IrBinaryOp::IntDiv => builder.build_int_signed_div(left, right, "div"),
                 IrBinaryOp::Rem => builder.build_int_signed_rem(left, right, "rem"),
                 IrBinaryOp::Eq => builder.build_int_compare(IntPredicate::EQ, left, right, "eq"),
                 IrBinaryOp::Ne => builder.build_int_compare(IntPredicate::NE, left, right, "ne"),
@@ -331,12 +378,8 @@ fn compile_expression<'ctx>(
                 IrBinaryOp::Le => builder.build_int_compare(IntPredicate::SLE, left, right, "le"),
                 IrBinaryOp::Gt => builder.build_int_compare(IntPredicate::SGT, left, right, "gt"),
                 IrBinaryOp::Ge => builder.build_int_compare(IntPredicate::SGE, left, right, "ge"),
-                IrBinaryOp::And | IrBinaryOp::Or => {
-                    unreachable!("short-circuit operators handled above")
-                }
-            }
-            .map(Into::into)
-            .map_err(builder_error)?;
+                IrBinaryOp::And | IrBinaryOp::Or => unreachable!("short-circuit operators handled above"),
+            }.map(Into::into).map_err(builder_error)?;
             Ok(value)
         }
         IrExprKind::If {
