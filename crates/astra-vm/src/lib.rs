@@ -4842,10 +4842,7 @@ fn calculate() -> Float {
     total
 }
 ";
-        assert_eq!(
-            run(source, "calculate", vec![]).unwrap(),
-            Value::Float(2.0)
-        );
+        assert_eq!(run(source, "calculate", vec![]).unwrap(), Value::Float(2.0));
     }
 
     #[test]
