@@ -213,6 +213,16 @@ jobs:
           set -e
           test "$float_list_status" -eq 42
           test "$vm_float_list_output" -eq "$float_list_status"
+          vm_tuple_output="$(cargo run -p astra-cli -- run examples/phase4-native-tuple-proof.astra)"
+          test "$vm_tuple_output" = "42"
+          cargo run -p astra-cli --features astra-cli/native -- build examples/phase4-native-tuple-proof.astra /tmp/astra-phase4-tuple-proof.o
+          clang-23 /tmp/astra-phase4-tuple-proof.o -o /tmp/astra-phase4-tuple-proof
+          set +e
+          /tmp/astra-phase4-tuple-proof
+          tuple_status=$?
+          set -e
+          test "$tuple_status" -eq 42
+          test "$vm_tuple_output" -eq "$tuple_status"
           float_invalid_source="/tmp/astra-phase4-float-div-zero.astra"
           printf 'fn main() -> Int {\n    let value = 1.0 / 0.0\n    if value > 0.0 { 42 } else { 0 }\n}\n' > "$float_invalid_source"
           set +e

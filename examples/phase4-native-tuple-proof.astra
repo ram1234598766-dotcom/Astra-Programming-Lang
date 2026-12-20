@@ -1,0 +1,11 @@
+fn make(value: Int) -> (Int, Float, Bool) {
+    (value, 2.5, true)
+}
+
+fn main() -> Int {
+    let values = make(40)
+    let first = values[0]
+    let second = values[1]
+    let third = values[2]
+    if first == 40 and second == 2.5 and third { 42 } else { 0 }
+}

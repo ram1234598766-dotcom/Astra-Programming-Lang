@@ -10,7 +10,10 @@ use inkwell::{
     module::Module,
     targets::{CodeModel, FileType, InitializationConfig, RelocMode, Target, TargetMachine},
     types::{BasicMetadataTypeEnum, BasicType, BasicTypeEnum},
-    values::{BasicMetadataValueEnum, BasicValue, BasicValueEnum, FunctionValue, PointerValue},
+    values::{
+        AggregateValueEnum, BasicMetadataValueEnum, BasicValue, BasicValueEnum, FunctionValue,
+        PointerValue,
+    },
 };
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -87,6 +90,14 @@ pub fn emit_object(program: &Program, output: &Path) -> Result<(), CodegenError>
         .map_err(|error| CodegenError::Llvm(error.to_string()))
 }
 
+fn contains_stack_backed_list(ty: &IrType) -> bool {
+    match ty {
+        IrType::List(_) => true,
+        IrType::Tuple(elements) => elements.iter().any(contains_stack_backed_list),
+        _ => false,
+    }
+}
+
 fn compile_module<'ctx>(
     context: &'ctx Context,
     program: &Program,
@@ -96,9 +107,9 @@ fn compile_module<'ctx>(
     let mut functions = BTreeMap::new();
 
     for function in program.functions.values() {
-        if matches!(function.result, IrType::List(_)) {
+        if contains_stack_backed_list(&function.result) {
             return Err(CodegenError::Unsupported(format!(
-                "function '{}' returns a list value whose stack-backed storage cannot escape",
+                "function '{}' returns a value containing list storage that cannot escape its stack frame",
                 function.name
             )));
         }
@@ -141,6 +152,13 @@ fn llvm_type<'ctx>(
             Ok(context
                 .struct_type(&[node_pointer.into(), context.i64_type().into()], false)
                 .into())
+        }
+        IrType::Tuple(elements) => {
+            let fields = elements
+                .iter()
+                .map(|element| llvm_type(context, element))
+                .collect::<Result<Vec<_>, _>>()?;
+            Ok(context.struct_type(&fields, false).into())
         }
         other => Err(CodegenError::Unsupported(format!("type {other:?}"))),
     }
@@ -431,7 +449,7 @@ fn collect_expression_slot_types(
             collect_slot_types(function_name, else_statements, slot_types)?;
             collect_expression_slot_types(function_name, else_value, slot_types)?;
         }
-        IrExprKind::List(items) => {
+        IrExprKind::List(items) | IrExprKind::Tuple(items) => {
             for item in items {
                 collect_expression_slot_types(function_name, item, slot_types)?;
             }
@@ -439,6 +457,9 @@ fn collect_expression_slot_types(
         IrExprKind::Index { base, index } => {
             collect_expression_slot_types(function_name, base, slot_types)?;
             collect_expression_slot_types(function_name, index, slot_types)?;
+        }
+        IrExprKind::TupleIndex { tuple, .. } => {
+            collect_expression_slot_types(function_name, tuple, slot_types)?;
         }
         IrExprKind::Call { arguments, .. } => {
             for argument in arguments {
@@ -1231,6 +1252,51 @@ fn compile_statements<'ctx>(
     Ok(())
 }
 
+#[allow(clippy::too_many_arguments)]
+fn compile_tuple_index<'ctx>(
+    context: &'ctx Context,
+    module: &Module<'ctx>,
+    builder: &Builder<'ctx>,
+    tuple: &TypedExpr,
+    index: usize,
+    result_type: &IrType,
+    slots: &[Option<PointerValue<'ctx>>],
+    functions: &BTreeMap<String, FunctionValue<'ctx>>,
+    loop_targets: &mut Vec<(BasicBlock<'ctx>, BasicBlock<'ctx>)>,
+) -> Result<BasicValueEnum<'ctx>, CodegenError> {
+    let IrType::Tuple(element_types) = &tuple.ty else {
+        return Err(CodegenError::InvalidIr(
+            "tuple index base has a non-tuple type".to_owned(),
+        ));
+    };
+    let field_type = element_types.get(index).ok_or_else(|| {
+        CodegenError::InvalidIr(format!(
+            "tuple index {index} is outside tuple length {}",
+            element_types.len()
+        ))
+    })?;
+    if field_type != result_type {
+        return Err(CodegenError::InvalidIr(format!(
+            "tuple index {index} result type does not match its field type"
+        )));
+    }
+    let tuple_value = compile_expression(
+        context,
+        module,
+        builder,
+        tuple,
+        slots,
+        functions,
+        loop_targets,
+    )?
+    .into_struct_value();
+    let index = u32::try_from(index)
+        .map_err(|_| CodegenError::InvalidIr("tuple has too many elements".to_owned()))?;
+    builder
+        .build_extract_value(tuple_value, index, "tuple.index")
+        .map_err(builder_error)
+}
+
 #[allow(clippy::too_many_lines)]
 fn compile_expression<'ctx>(
     context: &'ctx Context,
@@ -1274,17 +1340,72 @@ fn compile_expression<'ctx>(
                 loop_targets,
             )
         }
-        IrExprKind::Index { base, index } => compile_list_index(
+        IrExprKind::Tuple(items) => {
+            let IrType::Tuple(element_types) = &expression.ty else {
+                return Err(CodegenError::InvalidIr(
+                    "tuple literal has a non-tuple expression type".to_owned(),
+                ));
+            };
+            if items.len() != element_types.len() {
+                return Err(CodegenError::InvalidIr(
+                    "tuple literal element count does not match its type".to_owned(),
+                ));
+            }
+            let mut tuple_value: AggregateValueEnum<'ctx> = llvm_type(context, &expression.ty)?
+                .into_struct_type()
+                .const_zero()
+                .into();
+            for (index, (item, expected_type)) in items.iter().zip(element_types).enumerate() {
+                if &item.ty != expected_type {
+                    return Err(CodegenError::InvalidIr(format!(
+                        "tuple element {index} has an incompatible type"
+                    )));
+                }
+                let value = compile_expression(
+                    context,
+                    module,
+                    builder,
+                    item,
+                    slots,
+                    functions,
+                    loop_targets,
+                )?;
+                let index = u32::try_from(index).map_err(|_| {
+                    CodegenError::InvalidIr("tuple has too many elements".to_owned())
+                })?;
+                tuple_value = builder
+                    .build_insert_value(tuple_value, value, index, "tuple.insert")
+                    .map_err(builder_error)?;
+            }
+            Ok(tuple_value.into_struct_value().into())
+        }
+        IrExprKind::TupleIndex { tuple, index } => compile_tuple_index(
             context,
             module,
             builder,
-            base,
-            index,
+            tuple,
+            *index,
             &expression.ty,
             slots,
             functions,
             loop_targets,
         ),
+        IrExprKind::Index { base, index } => match &base.ty {
+            IrType::List(_) => compile_list_index(
+                context,
+                module,
+                builder,
+                base,
+                index,
+                &expression.ty,
+                slots,
+                functions,
+                loop_targets,
+            ),
+            other => Err(CodegenError::Unsupported(format!(
+                "indexing into type {other:?}"
+            ))),
+        },
         IrExprKind::Local(slot) => {
             let pointer = slots.get(*slot).and_then(|slot| *slot).ok_or_else(|| {
                 CodegenError::InvalidIr(format!("local slot {slot} is not allocated"))
@@ -2368,6 +2489,105 @@ mod tests {
     }
 
     #[test]
+    fn lowers_heterogeneous_tuple_values_parameters_returns_and_indexes() {
+        let tuple_type = IrType::Tuple(vec![IrType::Int, IrType::Float, IrType::Bool]);
+        let tuple_local = TypedExpr {
+            kind: IrExprKind::Local(0),
+            ty: tuple_type.clone(),
+            span: Span::default(),
+        };
+        let make = IrFunction {
+            name: "make".to_owned(),
+            parameters: vec![IrType::Int],
+            result: tuple_type.clone(),
+            local_count: 1,
+            body: vec![IrStatement::Return {
+                value: Some(TypedExpr {
+                    kind: IrExprKind::Tuple(vec![local(0), float("2.5"), boolean(true)]),
+                    ty: tuple_type.clone(),
+                    span: Span::default(),
+                }),
+                span: Span::default(),
+            }],
+            span: Span::default(),
+        };
+        let second = IrFunction {
+            name: "second".to_owned(),
+            parameters: vec![tuple_type.clone()],
+            result: IrType::Float,
+            local_count: 1,
+            body: vec![IrStatement::Return {
+                value: Some(TypedExpr {
+                    kind: IrExprKind::TupleIndex {
+                        tuple: Box::new(tuple_local),
+                        index: 1,
+                    },
+                    ty: IrType::Float,
+                    span: Span::default(),
+                }),
+                span: Span::default(),
+            }],
+            span: Span::default(),
+        };
+        let returned_tuple = TypedExpr {
+            kind: IrExprKind::Call {
+                function: "make".to_owned(),
+                arguments: vec![int(40)],
+            },
+            ty: tuple_type,
+            span: Span::default(),
+        };
+        let selected = TypedExpr {
+            kind: IrExprKind::Call {
+                function: "second".to_owned(),
+                arguments: vec![returned_tuple],
+            },
+            ty: IrType::Float,
+            span: Span::default(),
+        };
+        let main = IrFunction {
+            name: "main".to_owned(),
+            parameters: Vec::new(),
+            result: IrType::Int,
+            local_count: 0,
+            body: vec![IrStatement::Return {
+                value: Some(TypedExpr {
+                    kind: IrExprKind::If {
+                        condition: Box::new(binary(
+                            IrBinaryOp::Eq,
+                            selected,
+                            float("2.5"),
+                            IrType::Bool,
+                        )),
+                        then_statements: Vec::new(),
+                        then_value: Box::new(int(42)),
+                        else_statements: Vec::new(),
+                        else_value: Box::new(int(0)),
+                    },
+                    ty: IrType::Int,
+                    span: Span::default(),
+                }),
+                span: Span::default(),
+            }],
+            span: Span::default(),
+        };
+        let program = Program {
+            functions: BTreeMap::from([
+                ("main".to_owned(), main),
+                ("make".to_owned(), make),
+                ("second".to_owned(), second),
+            ]),
+            ..Program::default()
+        };
+
+        let ir = emit_ir(&program).expect("heterogeneous tuple lowering should verify");
+        assert!(ir.contains("define { i64, double, i1 } @make"));
+        assert!(ir.contains("define double @second({ i64, double, i1 }"));
+        assert!(ir.contains("tuple.insert"));
+        assert!(ir.contains("tuple.index"));
+    }
+
+    #[test]
     fn lowers_bounds_checked_list_indexing_and_list_parameters() {
         let list_type = IrType::List(Box::new(IrType::Int));
         let index_function = IrFunction {
@@ -2712,6 +2932,27 @@ mod tests {
         };
 
         assert!(matches!(emit_ir(&program), Err(CodegenError::InvalidIr(_))));
+    }
+
+    #[test]
+    fn rejects_returning_tuples_that_contain_stack_backed_lists() {
+        let function = IrFunction {
+            name: "main".to_owned(),
+            parameters: Vec::new(),
+            result: IrType::Tuple(vec![IrType::Int, IrType::List(Box::new(IrType::Int))]),
+            local_count: 0,
+            body: Vec::new(),
+            span: Span::default(),
+        };
+        let program = Program {
+            functions: BTreeMap::from([("main".to_owned(), function)]),
+            ..Program::default()
+        };
+
+        assert!(matches!(
+            emit_ir(&program),
+            Err(CodegenError::Unsupported(_))
+        ));
     }
 
     #[test]

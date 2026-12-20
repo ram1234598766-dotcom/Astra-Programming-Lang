@@ -6,6 +6,12 @@ The project is in pre-release development. Changes remain under **Unreleased** u
 
 ## [Unreleased]
 
+### Phase 4 LLVM heterogeneous tuple lowering - 2026-12-20 (working branch)
+
+- Added LLVM struct representation and lowering for heterogeneous tuple literals, tuple function parameters/returns, and compile-time-indexed field access. Nested tuple field types are lowered recursively; dynamic heterogeneous tuple indexing remains explicitly unsupported.
+- Added `examples/phase4-native-tuple-proof.astra` and a backend regression covering tuple construction, function return, parameter passing, and indexed extraction. The VM and native executable both return `42`.
+- Added a safety check rejecting tuple return types that contain stack-backed list storage, preventing list-node pointers from escaping the creating function's frame. The LLVM-enabled workspace suite passes 598 tests (thirteen backend tests), strict targeted Clippy passes, all 26 examples and eleven VM/native proof programs pass; hosted tuple validation is pending.
+
 ### Phase 4 LLVM bounds-checked list element mutation - 2026-12-20 (working branch)
 
 - Implemented native `ListSet` lowering for mutable local homogeneous lists. The generated code evaluates the index/value, checks negative and upper-bound indexes before traversing nodes, and stores the replacement in the selected node. Invalid indexes call `llvm.trap` before any invalid node access.

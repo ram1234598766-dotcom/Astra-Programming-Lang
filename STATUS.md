@@ -85,6 +85,13 @@ D005 was approved by the project owner on 2026-12-19: LLVM 23.1.8 with Inkwell 0
 - Added backend regression coverage for Float list mutation and extended `examples/phase4-native-float-list-proof.astra` to mutate an element before iteration and function-parameter indexing. VM and native execution both return `42`; all ten native proof programs pass locally.
 - Added CI cases for negative and upper-bound list mutation. The LLVM-enabled workspace suite passes 596 tests (eleven backend tests), strict Clippy passes for the backend/CLI/VM/semantic crates, all 25 examples pass CLI check/run, and all ten VM/native proof executables match (`42`). Local negative-index and upper-bound mutation checks confirm VM errors and native `llvm.trap` paths (status 132). Hosted validation for this working-tree change is pending.
 
+## Phase 4 heterogeneous tuple native lowering - 2026-12-20 (working tree)
+
+- Added LLVM struct lowering for heterogeneous tuple literals, tuple parameters, tuple return values, and compile-time-indexed `TupleIndex` extraction. Nested tuple fields are represented recursively. Dynamic heterogeneous tuple indexing remains unsupported and returns an explicit diagnostic.
+- Added `examples/phase4-native-tuple-proof.astra` and backend regression coverage for a tuple returned from one function, passed to another, and read by field index. The VM and native LLVM/Clang 23.1.8 executable both return `42`.
+- Tuple return types containing stack-backed lists are rejected recursively so a tuple cannot accidentally let function-frame list nodes escape their lifetime. A dedicated regression covers this restriction.
+- The LLVM-enabled workspace suite passes 598 tests (thirteen backend tests), strict Clippy passes for the backend/CLI/VM/semantic crates, all 26 examples pass CLI check/run, and all eleven VM/native differential proofs match (`42`) on LLVM/Clang 23.1.8. Hosted tuple CI coverage is pending.
+
 ## Current verified result
 
 - [x] Root Cargo workspace with astra-diagnostics, astra-syntax, astra-sema, astra-ir, astra-vm, astra-cli, and optional astra-llvm.
