@@ -767,3 +767,11 @@ The opt-in LLVM backend now lowers Float literals to IEEE-754 `double`, supports
 
 - Implemented Float % in the VM using Rust's IEEE-754 floating remainder operation, aligning execution with the LLVM backend's frem instruction. Regression coverage checks positive and negative dividend signs and confirms a zero divisor yields NaN.
 - At this checkpoint, Float remainder compound assignment was not yet supported; the later Phase 4 compound-assignment extension adds `%=` with VM/native parity. This historical entry records the narrower binary-remainder milestone.
+
+
+### Phase 4 checked integer division/remainder - 2026-12-20
+
+- PR #12 merged as `7708aa83d9e4710a70483e72d3388672d3440e78` after hosted CI run `50633240755` passed both workspace validation and LLVM 23 native validation.
+- Native signed `/`, `//`, and `%` lowering checks for a zero divisor and the signed overflow pair `i64::MIN` with `-1` before emitting `sdiv`/`srem`; invalid operands branch to `llvm.trap` and `unreachable`.
+- The backend regression verifies all three integer operations contain the guard structure. This avoids LLVM undefined/poison arithmetic, but the native backend still traps instead of returning the VM's structured checked-arithmetic diagnostic because a shared runtime-error ABI is not implemented.
+- Added `examples/phase4-native-integer-div-rem-proof.astra` and LLVM CI VM/native execution parity coverage for positive and negative integer quotients and remainders. Phase 4 remains in progress; no phase acceptance or release is claimed.

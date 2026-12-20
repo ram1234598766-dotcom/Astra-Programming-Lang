@@ -6,6 +6,11 @@ The project is in pre-release development. Changes remain under **Unreleased** u
 
 ## [Unreleased]
 
+### Phase 4 native integer division/remainder parity - 2026-12-20
+
+- Added a source-level VM/native proof for positive and negative integer division and remainder. LLVM 23 CI builds and executes the native object and compares its result with the VM.
+- PR #12 added LLVM guards for zero divisors and signed overflow (`i64::MIN` divided or remaindered by `-1`), trapping invalid native operations rather than allowing LLVM undefined/poison arithmetic. The native backend still does not expose the VM's structured runtime-error diagnostic.
+
 ### Phase 4 Float remainder compound assignment - 2026-12-20
 
 - Enabled `%=` for mutable Float locals in typed IR lowering. Added VM regression coverage and extended the LLVM 23 VM/native proof to verify compound Float remainder produces the same result in both execution modes.
