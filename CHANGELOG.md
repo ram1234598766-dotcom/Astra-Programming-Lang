@@ -6,6 +6,11 @@ The project is in pre-release development. Changes remain under **Unreleased** u
 
 ## [Unreleased]
 
+### Phase 4 VM Float remainder parity - 2026-12-20
+
+- Implemented Float % in the VM using IEEE-754 floating remainder semantics, matching the LLVM backend's frem lowering. Added regressions for positive and negative dividends and a zero divisor (which produces NaN).
+- This closes the VM execution gap for Float remainder expressions; it does not extend Float remainder compound assignment support.
+
 ### Phase 4 native Float function-call parity - 2026-12-20
 
 - Added a VM/native proof covering Float function arguments and returns, and division. CI links and executes the native object and requires parity with the VM result.
