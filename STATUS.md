@@ -901,3 +901,12 @@ The opt-in LLVM backend now lowers Float literals to IEEE-754 `double`, supports
 The exact native toolchain validation is Linux-hosted with LLVM 23.1.8 and Clang 23.1.8. Native diagnostics report the primary failing source location only. The VM continues to provide ordered call frames; the native scalar backend does not. See [D034](DECISIONS.md) and the [Phase 4 readiness report](docs/PHASE4-READINESS-REPORT.md).
 
 **Release gate:** The accepted Phase 4 scope does not itself create a version tag or binary release. A final post-documentation main validation must pass both CI jobs, the repository must be checked for existing tags to choose the next version correctly, and the release must be published only after those checks. No release has been created by this status update.
+
+
+## Phase 4 preview distribution — 2026-12-20
+
+- Added tag-triggered Windows x64 preview release automation in `.github/workflows/release.yml`. It runs formatting and workspace tests, builds the default-feature `astra.exe`, packages the executable with README/LICENSE/CHANGELOG, generates `SHA256SUMS.txt`, and publishes a prerelease.
+- Published [Phase 3 preview v0.0.1](https://github.com/ram1234598766-dotcom/Astra-Programming-Lang/releases/tag/v0.0.1) and [Phase 4 preview v0.0.2](https://github.com/ram1234598766-dotcom/Astra-Programming-Lang/releases/tag/v0.0.2). Each release includes `astra-windows-x86_64.zip` and `SHA256SUMS.txt`.
+- The first v0.0.2 Windows run exposed a race in two tests sharing `PANIC_INSTRUCTION_COUNT`. PR #50 added a test-only mutex to serialize those tests; PR validation run [50656066775](https://github.com/ram1234598766-dotcom/Astra-Programming-Lang/actions/runs/50656066775) passed both jobs. PR #50 merged as `13e0632f93443cfccd5897cf1a5cd4254e40df87`; post-merge main validation run [50656201187](https://github.com/ram1234598766-dotcom/Astra-Programming-Lang/actions/runs/50656201187) passed both jobs.
+- Repointed the unpublished v0.0.2 tag to the validated merge commit and reran the Windows release workflow. Run [50656353022](https://github.com/ram1234598766-dotcom/Astra-Programming-Lang/actions/runs/50656353022) passed tagged workspace tests, Windows x64 build, packaging, checksum generation, and release publishing.
+- Release binaries use default CLI features and do not include the optional LLVM backend. No macOS/Linux archive or signed installer is published yet. Phase 4 remains accepted only for its D034 scalar backend scope.
