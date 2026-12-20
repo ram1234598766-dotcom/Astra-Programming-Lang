@@ -332,6 +332,7 @@ Open an example directly in GitHub to explore the source. Run it with `cargo run
 | [phase4-native-while-break-continue-proof.astra](examples/phase4-native-while-break-continue-proof.astra) | While loop with nested break and continue parity |
 | [phase4-native-negative-integer-proof.astra](examples/phase4-native-negative-integer-proof.astra) | Valid negative signed arithmetic and native/VM result parity |
 | [phase4-native-inclusive-range-proof.astra](examples/phase4-native-inclusive-range-proof.astra) | Inclusive integer-range parity, including termination at i64::MAX |
+| [phase4-native-empty-range-proof.astra](examples/phase4-native-empty-range-proof.astra) | Descending and equal-bound exclusive/inclusive range semantics |
 | [phase4-native-integer-boundary-proof.astra](examples/phase4-native-integer-boundary-proof.astra) | Valid signed arithmetic at and around i64::MIN and i64::MAX |
 | [phase4-native-nested-loop-control-proof.astra](examples/phase4-native-nested-loop-control-proof.astra) | Nested range/while loops, inner break/continue, assert, and early return parity |
 | [phase4-native-add-overflow-trap.astra](examples/phase4-native-add-overflow-trap.astra) | Runtime rejection of signed addition overflow in VM and native code |
