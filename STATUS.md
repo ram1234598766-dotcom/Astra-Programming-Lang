@@ -116,7 +116,7 @@ Phase 4 remains in progress. No phase acceptance or release is claimed.
 
 ## Phase 4 integer range bound evaluation regression — 2026-12-20
 
-- **PR #39 — range expression evaluation:** added an LLVM IR test with direct calls as the range start and end expressions. The regression asserts each bound is evaluated exactly once and that start evaluation precedes end evaluation. PR run `50644950647` passed workspace and LLVM-native validation; merge commit `ed220995fd53da62a92771e8ee2fda576b54255f`; post-merge run `50645094937` is pending.
+- **PR #39 — range expression evaluation:** added an LLVM IR test with direct calls as the range start and end expressions. The regression asserts each bound is evaluated exactly once and that start evaluation precedes end evaluation. PR run `50644950647` passed workspace and LLVM-native validation; merge commit `ed220995fd53da62a92771e8ee2fda576b54255f`; post-merge `main` run `50645094937` passed both workspace and LLVM-native validation jobs.
 
 ## Current verified result
 
