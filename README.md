@@ -65,7 +65,7 @@ Astra is an evolving general-purpose language project. Its Rust workspace curren
 <details open>
 <summary><strong>Current milestone and verified snapshot</strong></summary>
 
-**Phase 4 is in progress. Phase 3 was accepted by the project owner on 2026-12-19.** The LLVM backend now lowers statement-level `if`, `while`, and integer-range `for` loops, including nested `break` and `continue`; signed integer addition, subtraction, multiplication, and negation are checked using widened arithmetic. Division and remainder guard zero divisors and signed overflow. Native Float lowering has VM/native proofs for arithmetic, comparisons, unary negation, Float function arguments/returns, and Float remainder. Source-level parity proofs now cover conditional branches, short-circuiting, range loops, while-loop control flow, and valid negative integer arithmetic. Native overflow still traps rather than returning the VM’s structured runtime diagnostic. The current implementation includes:
+**Phase 4 is in progress. Phase 3 was accepted by the project owner on 2026-12-19.** The LLVM backend now lowers statement-level `if`, `while`, and integer-range `for` loops, including nested `break` and `continue`; signed integer addition, subtraction, multiplication, and negation are checked using widened arithmetic. Division and remainder guard zero divisors and signed overflow. Native Float lowering has VM/native proofs for arithmetic, comparisons, unary negation, Float function arguments/returns, and Float remainder. Source-level parity proofs now cover conditional branches, short-circuiting, range loops, while-loop control flow, and valid negative integer arithmetic. Native overflow and failed assertions terminate through `llvm.trap` rather than returning the VM’s structured runtime diagnostic. The current implementation includes:
 
 - Seven active workspace crates: diagnostics, syntax, semantic analysis, IR, VM, CLI, and the optional LLVM backend.
 - A typed IR and stack-bytecode interpreter for a growing language subset.
@@ -75,7 +75,7 @@ Astra is an evolving general-purpose language project. Its Rust workspace curren
 - Source-mapped runtime diagnostics and structured expected-error causes.
 - A bounded VM with instruction, stack, depth, collection-element, and estimated allocation-byte budgets.
 
-**Latest hosted verification:** GitHub Actions run `50642243805` on merged `main` passed both jobs: workspace formatting, compilation, tests, strict semantic Clippy, whitespace validation, credential-pattern scanning, LLVM 23 backend tests, source-level VM/native comparisons, nested-loop control flow, and all checked-integer runtime trap proofs. The badge above reflects the current `main` workflow state.
+**Latest hosted verification:** GitHub Actions run `50643167633` on merged `main` passed both jobs: workspace formatting, compilation, tests, strict semantic Clippy, whitespace validation, credential-pattern scanning, LLVM 23 backend tests, source-level VM/native comparisons, nested-loop control flow, empty and singleton ranges, checked-integer runtime traps, and deterministic failed-assertion traps. The badge above reflects the current `main` workflow state.
 
 Phase 3 has been accepted. The LLVM 23.1.8 feature now compiles and passes backend tests and strict Clippy. A scalar proof program has been emitted as a host-native object, linked with Clang 23.1.8, and executed with the expected result `42`; CI checks the VM/native result match. See [STATUS.md](STATUS.md) for evidence and remaining scope.
 
@@ -332,6 +332,7 @@ Open an example directly in GitHub to explore the source. Run it with `cargo run
 | [phase4-native-while-break-continue-proof.astra](examples/phase4-native-while-break-continue-proof.astra) | While loop with nested break and continue parity |
 | [phase4-native-negative-integer-proof.astra](examples/phase4-native-negative-integer-proof.astra) | Valid negative signed arithmetic and native/VM result parity |
 | [phase4-native-inclusive-range-proof.astra](examples/phase4-native-inclusive-range-proof.astra) | Inclusive integer-range parity, including termination at i64::MAX |
+| [phase4-native-empty-range-proof.astra](examples/phase4-native-empty-range-proof.astra) | Descending and equal-bound exclusive/inclusive range semantics |
 | [phase4-native-integer-boundary-proof.astra](examples/phase4-native-integer-boundary-proof.astra) | Valid signed arithmetic at and around i64::MIN and i64::MAX |
 | [phase4-native-nested-loop-control-proof.astra](examples/phase4-native-nested-loop-control-proof.astra) | Nested range/while loops, inner break/continue, assert, and early return parity |
 | [phase4-native-add-overflow-trap.astra](examples/phase4-native-add-overflow-trap.astra) | Runtime rejection of signed addition overflow in VM and native code |
@@ -342,6 +343,7 @@ Open an example directly in GitHub to explore the source. Run it with `cargo run
 | [phase4-native-mul-overflow-trap.astra](examples/phase4-native-mul-overflow-trap.astra) | Runtime rejection of signed multiplication overflow |
 | [phase4-native-div-zero-trap.astra](examples/phase4-native-div-zero-trap.astra) | Runtime rejection of integer division by zero |
 | [phase4-native-rem-zero-trap.astra](examples/phase4-native-rem-zero-trap.astra) | Runtime rejection of integer remainder by zero |
+| [phase4-native-assert-fail-trap.astra](examples/phase4-native-assert-fail-trap.astra) | Runtime rejection of a failed assertion in VM and native code |
 | [phase3-closures.astra](examples/phase3-closures.astra) | Closure capture, function values, and returned closures |
 | [phase3-string-interpolation.astra](examples/phase3-string-interpolation.astra) | Scalar interpolation and escaped braces |
 | [phase3-map.astra](examples/phase3-map.astra) | Map insertion and replacement |

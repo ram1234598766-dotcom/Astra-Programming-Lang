@@ -157,7 +157,7 @@ Optimisations must be deterministic and individually testable. The first impleme
 - Verify LLVM modules before emission and report codegen failures as compiler diagnostics.
 - Do not duplicate type checking, capability checking, or language semantics.
 
-**Version proposal:** Inkwell 0.11.0, LLVM 23.1.7, feature flag `llvm23-1`; the exact patch and binary hashes should be frozen in CI and release metadata. Inkwell and LLVM must be upgraded together under a deliberate decision, not opportunistically.
+**Approved toolchain (D005):** Inkwell 0.11.0, LLVM 23.1.8, feature flag `llvm23-1`. The exact Inkwell crate version is pinned in `crates/astra-llvm/Cargo.toml`, Cargo.lock pins its Rust dependency graph, and LLVM 23.1.8 is asserted in hosted CI. Inkwell and LLVM must be upgraded together under a deliberate decision, not opportunistically.
 
 LLVM is a build-time dependency for the compiler backend. The first release should keep it out of the interpreter-only installation path. A user-facing installer may download the approved matching backend/toolchain after explicit selection.
 
@@ -218,7 +218,7 @@ The IR distinguishes:
 - **Optionals:** explicit presence/absence branches.
 - **Panics:** exceptional runtime failure for programmer errors and invariant violations; include stack/source metadata.
 
-The VM and native backend share the same semantic rules. The implementation must decide whether native panics use a controlled runtime unwind or process termination. Whichever policy is selected must not allow an unwinding panic to cross a C ABI boundary. No arbitrary exception mechanism is exposed in Astra 0.1.
+The VM and native backend must share the same language-level failure meaning. In the current Phase 4 scalar prototype, failed assertions and checked integer arithmetic terminate through the LLVM `llvm.trap` intrinsic; the VM reports structured runtime diagnostics. This is an explicit prototype boundary, not yet full diagnostic parity. A future native runtime ABI must preserve error categories and source meaning without allowing an unwinding panic to cross a C ABI boundary. No arbitrary exception mechanism is exposed in Astra 0.1.
 
 ## 7. Concurrency runtime
 
