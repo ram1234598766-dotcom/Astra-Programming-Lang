@@ -79,7 +79,7 @@ See [the Phase 4 LLVM readiness report](docs/PHASE4-READINESS-REPORT.md) for acc
 - Source-mapped runtime diagnostics and structured expected-error causes.
 - A bounded VM with instruction, stack, depth, collection-element, and estimated allocation-byte budgets.
 
-**Latest hosted verification:** Documentation commit `dbd30e2f52865cf462f6e9e49bebe30a391dd89f` passed both jobs in GitHub Actions run [50655059174](https://github.com/ram1234598766-dotcom/Astra-Programming-Lang/actions/runs/50655059174). Both jobs passed: workspace formatting, compilation, tests, strict Clippy, whitespace validation, credential-pattern scanning, LLVM 23.1.8 backend checks, native object linking, the VM/native proof suite, and exact runtime-failure parity for error category/message, primary source location, and exit status.
+**Latest hosted code verification:** Merged main commit `13e0632f93443cfccd5897cf1a5cd4254e40df87` passed both workspace and LLVM-native jobs in run [50656201187](https://github.com/ram1234598766-dotcom/Astra-Programming-Lang/actions/runs/50656201187). The Windows x64 release workflow also passed tagged workspace tests, CLI build, ZIP packaging, SHA-256 generation, and publishing in run [50656353022](https://github.com/ram1234598766-dotcom/Astra-Programming-Lang/actions/runs/50656353022).
 
 Phase 3 has been accepted. The LLVM 23.1.8 feature now compiles and passes backend tests and strict Clippy. A scalar proof program has been emitted as a host-native object, linked with Clang 23.1.8, and executed with the expected result `42`; CI checks the VM/native result match. See [STATUS.md](STATUS.md) for evidence and remaining scope.
 
@@ -118,6 +118,13 @@ The table distinguishes implemented foundations from the narrower executable VM 
 </details>
 
 ## Try Astra
+
+### Download preview binaries
+
+- **Windows x64 — Phase 4:** [Download v0.0.2 preview](https://github.com/ram1234598766-dotcom/Astra-Programming-Lang/releases/download/v0.0.2/astra-windows-x86_64.zip) · [SHA256SUMS.txt](https://github.com/ram1234598766-dotcom/Astra-Programming-Lang/releases/download/v0.0.2/SHA256SUMS.txt)
+- **Windows x64 — Phase 3:** [Download v0.0.1 preview](https://github.com/ram1234598766-dotcom/Astra-Programming-Lang/releases/download/v0.0.1/astra-windows-x86_64.zip) · [SHA256SUMS.txt](https://github.com/ram1234598766-dotcom/Astra-Programming-Lang/releases/download/v0.0.1/SHA256SUMS.txt)
+
+Each ZIP contains `astra.exe` plus the README, MIT license, and changelog. Verify the archive against its SHA-256 entry before using it. These are preview CLI builds using the default features; they do not bundle the optional LLVM native backend. There are not yet macOS/Linux binaries or a signed installer.
 
 ### 1. Install Rust
 
@@ -162,7 +169,7 @@ cargo run -p astra-cli -- repl
 The current REPL supports multiline input, function declarations retained between prompts, `:type`, `:help`, `:reset` / `:r`, and `:quit`. Local variables do not persist between prompts.
 
 > [!NOTE]
-> No tested binary release is published yet. The repository's installer scripts intentionally report that no release is available until platform archives and a `SHA256SUMS` manifest exist. Build from source for now.
+> **Preview binaries are available for Windows x64.** See the [Phase 4 preview release](https://github.com/ram1234598766-dotcom/Astra-Programming-Lang/releases/tag/v0.0.2) and verify its `SHA256SUMS.txt` file. The installer scripts are not yet published; macOS/Linux archives and a signed installer are not available.
 
 ## Astra language tour
 
@@ -457,7 +464,7 @@ Please include the behavior you expect, a minimal Astra example, actual output, 
 - **String interpolation is scalar-only.** Complex values are not implicitly stringified; raw and triple-quoted strings remain non-interpolating.
 - **Compile-time execution is restricted.** `comptime` accepts pure literal/operator expressions, not arbitrary names, calls, or statements.
 - **Resource accounting is bounded but estimated.** Allocation-byte accounting is not allocator-exact and does not fully account for host-created values or every clone/mutation path.
-- **Installers do not install a release yet.** No signed or checksummed platform binary archives have been published.
+- **Distribution is preview-only.** Windows x64 CLI ZIPs are published for v0.0.1 and v0.0.2 with SHA-256 manifests. No signed installer, macOS/Linux archive, or LLVM-enabled binary is published yet.
 
 </details>
 
@@ -523,7 +530,7 @@ No for `check`, `run`, `test`, and `repl`. The optional `build` command requires
 <details>
 <summary><strong>Can I install Astra with the provided scripts?</strong></summary>
 
-Not as a released binary yet. The scripts deliberately stop until tested platform archives and a SHA256SUMS manifest are published. Clone and build the source instead.
+The installer scripts are not ready yet. A tested Windows x64 preview ZIP is available from the [Phase 4 v0.0.2 release](https://github.com/ram1234598766-dotcom/Astra-Programming-Lang/releases/tag/v0.0.2), with a SHA-256 manifest. macOS/Linux binaries and signed installers are not available.
 
 </details>
 
@@ -580,7 +587,7 @@ cargo run -p astra-cli -- check hello.astra
 cargo run -p astra-cli -- run hello.astra
 ```
 
-Run these from the repository root. The commands build the CLI from source; there is not yet a published installer or release binary.
+Run these from the repository root. They build the CLI from source; alternatively, use the Windows x64 preview ZIP linked above. The ZIP is a CLI preview, not an LLVM-enabled native compiler bundle.
 
 </details>
 
