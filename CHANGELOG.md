@@ -6,6 +6,11 @@ The project is in pre-release development. Changes remain under **Unreleased** u
 
 ## [Unreleased]
 
+### Phase 4 true-division function-call parity — 2026-12-20
+
+- PR #37 added `examples/phase4-native-true-division-call-proof.astra`, which calls a Float-returning helper that performs Int `/` on signed Int parameters. The proof covers positive/negative fractional quotients and `i64::MIN / -1` through a function boundary.
+- LLVM 23 CI compares the VM result with the Clang-linked native executable. PR validation run `50644518768` passed both workspace and LLVM-native jobs; post-merge `main` run `50644653884` passed both workspace and LLVM-native validation jobs.
+
 ### Phase 4 true-division semantic parity — 2026-12-20
 
 - **PR #35 — integer true division:** corrected LLVM lowering so Int `/` sign-converts both operands to Float and uses floating-point division, matching VM semantics. Int `//` and `%` remain checked signed integer operations.

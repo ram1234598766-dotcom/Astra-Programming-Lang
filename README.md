@@ -75,7 +75,7 @@ Astra is an evolving general-purpose language project. Its Rust workspace curren
 - Source-mapped runtime diagnostics and structured expected-error causes.
 - A bounded VM with instruction, stack, depth, collection-element, and estimated allocation-byte budgets.
 
-**Latest hosted verification:** GitHub Actions run `50644132789` on merged `main` passed both jobs: workspace formatting, compilation, tests, strict semantic Clippy, whitespace validation, credential-pattern scanning, LLVM 23 backend tests, source-level VM/native comparisons, nested-loop control flow, empty and singleton ranges, checked-integer runtime traps, deterministic failed-assertion traps, and true-division parity. The badge above reflects the current `main` workflow state.
+**Latest hosted verification:** GitHub Actions run `50644653884` on merged `main` passed both jobs: workspace formatting, compilation, tests, strict semantic Clippy, whitespace validation, credential-pattern scanning, LLVM 23 backend tests, source-level VM/native comparisons, nested-loop control flow, empty and singleton ranges, checked-integer runtime traps, deterministic failed-assertion traps, and true-division parity including Float-returning calls. The badge above reflects the current `main` workflow state.
 
 Phase 3 has been accepted. The LLVM 23.1.8 feature now compiles and passes backend tests and strict Clippy. A scalar proof program has been emitted as a host-native object, linked with Clang 23.1.8, and executed with the expected result `42`; CI checks the VM/native result match. See [STATUS.md](STATUS.md) for evidence and remaining scope.
 
@@ -335,6 +335,7 @@ Open an example directly in GitHub to explore the source. Run it with `cargo run
 | [phase4-native-empty-range-proof.astra](examples/phase4-native-empty-range-proof.astra) | Descending and equal-bound exclusive/inclusive range semantics |
 | [phase4-native-integer-boundary-proof.astra](examples/phase4-native-integer-boundary-proof.astra) | Valid signed arithmetic at and around i64::MIN and i64::MAX |
 | [phase4-native-true-division-proof.astra](examples/phase4-native-true-division-proof.astra) | Int `/` converts operands to Float and preserves fractional and signed-boundary results |
+| [phase4-native-true-division-call-proof.astra](examples/phase4-native-true-division-call-proof.astra) | Float-returning helper performs Int `/` across a native function boundary |
 | [phase4-native-int-true-div-zero-trap.astra](examples/phase4-native-int-true-div-zero-trap.astra) | Runtime rejection of Int true division by zero |
 | [phase4-native-float-div-zero-trap.astra](examples/phase4-native-float-div-zero-trap.astra) | Runtime rejection of Float division by positive zero |
 | [phase4-native-float-negative-zero-div-trap.astra](examples/phase4-native-float-negative-zero-div-trap.astra) | Runtime rejection of Float division by negative zero |
