@@ -534,10 +534,9 @@ fn guard_signed_division<'ctx>(
 ) -> Result<(), CodegenError> {
     let zero = context.i64_type().const_zero();
     let minus_one = context.i64_type().const_int(u64::MAX, true);
-    let min_value = context.i64_type().const_int(
-        u64::from_ne_bytes(i64::MIN.to_ne_bytes()),
-        true,
-    );
+    let min_value = context
+        .i64_type()
+        .const_int(u64::from_ne_bytes(i64::MIN.to_ne_bytes()), true);
     let divisor_is_zero = builder
         .build_int_compare(IntPredicate::EQ, divisor, zero, "divisor.is.zero")
         .map_err(builder_error)?;
@@ -556,7 +555,9 @@ fn guard_signed_division<'ctx>(
     let function = builder
         .get_insert_block()
         .and_then(inkwell::basic_block::BasicBlock::get_parent)
-        .ok_or_else(|| CodegenError::InvalidIr("integer division has no parent function".to_owned()))?;
+        .ok_or_else(|| {
+            CodegenError::InvalidIr("integer division has no parent function".to_owned())
+        })?;
     let fail = context.append_basic_block(function, "division.invalid");
     let valid = context.append_basic_block(function, "division.valid");
     builder
