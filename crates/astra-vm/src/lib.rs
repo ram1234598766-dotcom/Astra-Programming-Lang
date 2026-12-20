@@ -215,6 +215,9 @@ pub enum BinaryOp {
 static PANIC_INSTRUCTION_COUNT: std::sync::atomic::AtomicUsize =
     std::sync::atomic::AtomicUsize::new(0);
 
+#[cfg(test)]
+static PANIC_TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 #[derive(Clone, Debug, PartialEq)]
 pub enum Instruction {
     Push(Value),
@@ -2641,6 +2644,7 @@ mod tests {
 
     #[test]
     fn panic_unwinding_drains_nested_scopes_and_preserves_original_panic() {
+        let _guard = PANIC_TEST_LOCK.lock().expect("panic test lock poisoned");
         PANIC_INSTRUCTION_COUNT.store(0, Ordering::SeqCst);
         let deferred = |message| DeferredCode {
             instructions: vec![Instruction::PanicForTest(message)],
@@ -2675,6 +2679,7 @@ mod tests {
 
     #[test]
     fn cleanup_panics_after_runtime_error_drain_all_scopes_and_remain_panics() {
+        let _guard = PANIC_TEST_LOCK.lock().expect("panic test lock poisoned");
         PANIC_INSTRUCTION_COUNT.store(0, Ordering::SeqCst);
         let deferred = |message| DeferredCode {
             instructions: vec![Instruction::PanicForTest(message)],
