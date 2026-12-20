@@ -100,7 +100,7 @@ Phase 4 remains in progress. No phase acceptance or release is claimed.
 
 - **PR #47 — source-aware assertion failure reporting:** added `emit_ir_with_source` and `emit_object_with_source`, and wired the native CLI build to pass the original source name and text. A failed native assertion writes the same runtime error message and primary file/line/column as the VM to stderr, then exits with status 1; it does not rely on a process trap or core dump.
 - Added LLVM IR coverage and a CI differential proof that compares VM/native assertion stderr category/message, source location, and exact exit status. The LLVM 23.1.8 validation also runs backend tests, native linking, strict LLVM/CLI/VM Clippy, workspace tests, and existing VM/native proof programs.
-- PR #47 merged to `main` as `23abeebd5c47d0462ef58717ea7d5d248c50a5bf`; both PR validation jobs passed in run `50650413131`. Post-merge `main` validation is tracked in run `50650589649`.
+- PR #47 merged to `main` as `23abeebd5c47d0462ef58717ea7d5d248c50a5bf`; both PR validation jobs passed in run `50650413131`, and post-merge `main` run `50650589649` passed both workspace and LLVM-native jobs.
 - **Remaining scope:** native checked-arithmetic failures (overflow and division/remainder by zero) still use `llvm.trap`; native call-frame tracking is not implemented. These remain open under [issue #43](https://github.com/ram1234598766-dotcom/Astra-Programming-Lang/issues/43).
 
 Phase 4 remains in progress. No phase acceptance or release is claimed.
