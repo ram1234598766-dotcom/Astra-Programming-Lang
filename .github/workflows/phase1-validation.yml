@@ -280,3 +280,7 @@ jobs:
           check_overflow_trap examples/phase4-native-negate-overflow-trap.astra astra-negate-overflow
           check_overflow_trap examples/phase4-native-div-overflow-trap.astra astra-div-overflow
           check_overflow_trap examples/phase4-native-rem-overflow-trap.astra astra-rem-overflow
+          check_overflow_trap examples/phase4-native-sub-overflow-trap.astra astra-sub-overflow
+          check_overflow_trap examples/phase4-native-mul-overflow-trap.astra astra-mul-overflow
+          check_overflow_trap examples/phase4-native-div-zero-trap.astra astra-div-zero
+          check_overflow_trap examples/phase4-native-rem-zero-trap.astra astra-rem-zero
