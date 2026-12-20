@@ -112,7 +112,7 @@ Phase 4 remains in progress. No phase acceptance or release is claimed.
 ## Phase 4 true-division function-call parity — 2026-12-20
 
 - **PR #37 — Float-returning calls:** added `examples/phase4-native-true-division-call-proof.astra`. A helper accepts signed Int parameters, performs Int `/`, and returns Float; VM/native parity covers positive and negative fractional results and `i64::MIN / -1`.
-- PR #37 merged as `dc748ab9cee3a061387bc51ae39fc2a14829d7e9`; pull-request run `50644518768` passed both workspace and LLVM-native validation. Post-merge run `50644653884` is pending.
+- PR #37 merged as `dc748ab9cee3a061387bc51ae39fc2a14829d7e9`; pull-request run `50644518768` passed both workspace and LLVM-native validation. Post-merge `main` run `50644653884` passed both workspace and LLVM-native validation jobs.
 
 ## Current verified result
 
