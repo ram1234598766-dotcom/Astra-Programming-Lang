@@ -898,6 +898,7 @@ fn guard_integer_overflow<'ctx>(
     trap: FunctionValue<'ctx>,
 ) -> Result<inkwell::values::IntValue<'ctx>, CodegenError> {
     let wide_type = context.i128_type();
+    // Sign-extend bit 63 into i128 to represent i64::MIN, not positive 2^63.
     let minimum = wide_type.const_int(1_u64 << 63, true);
     let maximum = wide_type.const_int(i64::MAX as u64, false);
     let below_minimum = builder
