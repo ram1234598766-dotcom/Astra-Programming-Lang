@@ -1344,8 +1344,8 @@ mod tests {
                     span: Span::default(),
                 },
                 IrStatement::ForRange {
-                    binding_slot: 0,
-                    end_slot: 1,
+                    binding_slot: 1,
+                    end_slot: 2,
                     start: int(1),
                     end: int(3),
                     inclusive: true,
