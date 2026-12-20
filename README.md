@@ -79,7 +79,7 @@ See [the Phase 4 LLVM readiness report](docs/PHASE4-READINESS-REPORT.md) for ver
 - Source-mapped runtime diagnostics and structured expected-error causes.
 - A bounded VM with instruction, stack, depth, collection-element, and estimated allocation-byte budgets.
 
-**Latest diagnostic implementation verification:** PR #47 passed both jobs in GitHub Actions run `50650413131`, including the LLVM 23.1.8 backend, native linking, VM/native assertion message and source-location comparison, workspace tests, strict Clippy, whitespace validation, and credential-pattern scanning. The post-merge `main` validation is running; the badge above reflects the repository workflow state.
+**Latest hosted verification:** merged `main` commit `23abeebd5c47d0462ef58717ea7d5d248c50a5bf` passed both jobs in GitHub Actions run `50650589649`. This includes workspace formatting, compilation, tests, strict semantic Clippy, whitespace validation, credential-pattern scanning, LLVM 23.1.8 backend tests and strict LLVM/CLI/VM Clippy, native object linking, the full VM/native proof suite, and exact failed-assertion diagnostic parity for stderr message, source location, and exit status. The badge above reflects the current `main` workflow state.
 
 Phase 3 has been accepted. The LLVM 23.1.8 feature now compiles and passes backend tests and strict Clippy. A scalar proof program has been emitted as a host-native object, linked with Clang 23.1.8, and executed with the expected result `42`; CI checks the VM/native result match. See [STATUS.md](STATUS.md) for evidence and remaining scope.
 
