@@ -912,14 +912,18 @@ fn guard_integer_overflow<'ctx>(
     let function = builder
         .get_insert_block()
         .and_then(inkwell::basic_block::BasicBlock::get_parent)
-        .ok_or_else(|| CodegenError::InvalidIr("integer arithmetic has no parent function".to_owned()))?;
+        .ok_or_else(|| {
+            CodegenError::InvalidIr("integer arithmetic has no parent function".to_owned())
+        })?;
     let fail = context.append_basic_block(function, "integer.overflow.fail");
     let valid = context.append_basic_block(function, "integer.overflow.valid");
     builder
         .build_conditional_branch(overflow, fail, valid)
         .map_err(builder_error)?;
     builder.position_at_end(fail);
-    builder.build_call(trap, &[], "integer.overflow.trap").map_err(builder_error)?;
+    builder
+        .build_call(trap, &[], "integer.overflow.trap")
+        .map_err(builder_error)?;
     builder.build_unreachable().map_err(builder_error)?;
     builder.position_at_end(valid);
     Ok(wide_result)
