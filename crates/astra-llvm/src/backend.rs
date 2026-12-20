@@ -4,6 +4,7 @@ use std::path::Path;
 use astra_ir::{IrBinaryOp, IrExprKind, IrFunction, IrStatement, IrType, Program, TypedExpr};
 use inkwell::{
     FloatPredicate, IntPredicate, OptimizationLevel,
+    basic_block::BasicBlock,
     builder::Builder,
     context::Context,
     module::Module,
@@ -188,6 +189,7 @@ fn compile_function<'ctx>(
             .map_err(builder_error)?;
     }
 
+    let mut loop_targets = Vec::new();
     compile_statements(
         context,
         builder,
@@ -196,6 +198,7 @@ fn compile_function<'ctx>(
         &slots,
         functions,
         &function.name,
+        &mut loop_targets,
     )?;
 
     if builder
@@ -246,7 +249,7 @@ fn collect_slot_types(
                 collect_slot_types(then_body, slot_types, function_name)?;
                 collect_slot_types(else_body, slot_types, function_name)?;
             }
-            IrStatement::Scope { body, .. } => {
+            IrStatement::While { body, .. } | IrStatement::Scope { body, .. } => {
                 collect_slot_types(body, slot_types, function_name)?;
             }
             _ => {}
@@ -265,6 +268,7 @@ fn compile_statements<'ctx>(
     slots: &[Option<PointerValue<'ctx>>],
     functions: &BTreeMap<String, FunctionValue<'ctx>>,
     function_name: &str,
+    loop_targets: &mut Vec<(BasicBlock<'ctx>, BasicBlock<'ctx>)>,
 ) -> Result<(), CodegenError> {
     for statement in statements {
         if builder
@@ -330,6 +334,7 @@ fn compile_statements<'ctx>(
                     slots,
                     functions,
                     function_name,
+                    loop_targets,
                 )?;
                 let then_reaches_merge = builder
                     .get_insert_block()
@@ -349,6 +354,7 @@ fn compile_statements<'ctx>(
                     slots,
                     functions,
                     function_name,
+                    loop_targets,
                 )?;
                 let else_reaches_merge = builder
                     .get_insert_block()
@@ -364,6 +370,60 @@ fn compile_statements<'ctx>(
                     builder.build_unreachable().map_err(builder_error)?;
                 }
             }
+            IrStatement::While {
+                condition, body, ..
+            } => {
+                let condition_block = context.append_basic_block(function_value, "while.condition");
+                let body_block = context.append_basic_block(function_value, "while.body");
+                let exit_block = context.append_basic_block(function_value, "while.exit");
+                builder
+                    .build_unconditional_branch(condition_block)
+                    .map_err(builder_error)?;
+                builder.position_at_end(condition_block);
+                let condition = compile_expression(context, builder, condition, slots, functions)?
+                    .into_int_value();
+                builder
+                    .build_conditional_branch(condition, body_block, exit_block)
+                    .map_err(builder_error)?;
+                loop_targets.push((condition_block, exit_block));
+                builder.position_at_end(body_block);
+                compile_statements(
+                    context,
+                    builder,
+                    function_value,
+                    body,
+                    slots,
+                    functions,
+                    function_name,
+                    loop_targets,
+                )?;
+                loop_targets.pop();
+                if builder
+                    .get_insert_block()
+                    .is_some_and(|block| block.get_terminator().is_none())
+                {
+                    builder
+                        .build_unconditional_branch(condition_block)
+                        .map_err(builder_error)?;
+                }
+                builder.position_at_end(exit_block);
+            }
+            IrStatement::Break { .. } => {
+                let Some((_, exit_block)) = loop_targets.last() else {
+                    return Err(CodegenError::InvalidIr("break outside loop".to_owned()));
+                };
+                builder
+                    .build_unconditional_branch(*exit_block)
+                    .map_err(builder_error)?;
+            }
+            IrStatement::Continue { .. } => {
+                let Some((condition_block, _)) = loop_targets.last() else {
+                    return Err(CodegenError::InvalidIr("continue outside loop".to_owned()));
+                };
+                builder
+                    .build_unconditional_branch(*condition_block)
+                    .map_err(builder_error)?;
+            }
             IrStatement::Scope { body, .. } => {
                 compile_statements(
                     context,
@@ -373,6 +433,7 @@ fn compile_statements<'ctx>(
                     slots,
                     functions,
                     function_name,
+                    loop_targets,
                 )?;
             }
             other => {
@@ -913,6 +974,61 @@ mod tests {
         let ir = emit_ir(&program).expect("early-return if should preserve fallthrough");
         assert!(ir.contains("ret i64 7"));
         assert!(ir.contains("ret i64 9"));
+    }
+
+    #[test]
+    fn lowers_while_with_nested_break_and_continue() {
+        let condition = TypedExpr {
+            kind: IrExprKind::Local(0),
+            ty: IrType::Bool,
+            span: Span::default(),
+        };
+        let branch_condition = TypedExpr {
+            kind: IrExprKind::Local(1),
+            ty: IrType::Bool,
+            span: Span::default(),
+        };
+        let function = IrFunction {
+            name: "main".to_owned(),
+            parameters: vec![IrType::Bool, IrType::Bool],
+            result: IrType::Int,
+            local_count: 2,
+            body: vec![
+                IrStatement::While {
+                    condition,
+                    body: vec![IrStatement::If {
+                        condition: branch_condition,
+                        then_body: vec![IrStatement::Break {
+                            span: Span::default(),
+                        }],
+                        else_body: vec![IrStatement::Continue {
+                            span: Span::default(),
+                        }],
+                        span: Span::default(),
+                    }],
+                    span: Span::default(),
+                },
+                IrStatement::Return {
+                    value: Some(TypedExpr {
+                        kind: IrExprKind::Int(42),
+                        ty: IrType::Int,
+                        span: Span::default(),
+                    }),
+                    span: Span::default(),
+                },
+            ],
+            span: Span::default(),
+        };
+        let program = Program {
+            functions: BTreeMap::from([("main".to_owned(), function)]),
+            ..Program::default()
+        };
+
+        let ir = emit_ir(&program).expect("while with nested loop control should verify");
+        assert!(ir.contains("while.condition"));
+        assert!(ir.contains("while.body"));
+        assert!(ir.contains("while.exit"));
+        assert!(ir.contains("ret i64 42"));
     }
 
     #[test]
