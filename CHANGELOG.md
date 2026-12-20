@@ -6,6 +6,11 @@ The project is in pre-release development. Changes remain under **Unreleased** u
 
 ## [Unreleased]
 
+### Phase 4 LLVM statement-level conditional control flow - 2026-12-20
+
+- Added LLVM lowering for statement-level `if` and nested `if` branches, including one-sided and two-sided early returns and scoped branch bodies. Branch-local slots are discovered recursively before allocation.
+- Added backend IR regressions for nested conditional branches with early returns and for a branch that returns while the other path falls through. Hosted validation is pending; this checkpoint is not yet considered merged or accepted.
+
 ### Phase 4 native integer division/remainder parity - 2026-12-20
 
 - Added a source-level VM/native proof for positive and negative integer division and remainder. LLVM 23 CI builds and executes the native object and compares its result with the VM.
