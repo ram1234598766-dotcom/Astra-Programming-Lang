@@ -496,8 +496,10 @@ Astra is developed in explicit phases and recorded decisions rather than silentl
 | Phase 2 | Static semantic analysis for the documented subset | Accepted |
 | Phase 3 | Typed IR, bytecode VM, compile-time evaluation, CLI | Accepted by owner 2026-12-19 |
 | Phase 4 | LLVM native scalar backend with VM/native differential tests | Accepted for documented scope |
-| Phase 5 | Runtime ownership, cycle collection, measured optimisation | Architecture approved; implementation in progress |
-| Later phases | Extended standard library, packages, concurrency, WebAssembly, AI/Python/LSP | Planned |
+| Phase 5 | Runtime ownership, cycle collection, measured optimisation | Accepted; v0.0.3 preview |
+| Phase 6 | Standard library and scalar FFI | Accepted; v0.0.4 preview |
+| Phase 7 | Secure, reproducible Git package manager | Proposal only; owner approval required |
+| Later phases | Extended standard library, concurrency, WebAssembly, AI/Python/LSP | Planned |
 
 Approved compiler/backend decision D005 pins LLVM 23.1.8 with Inkwell 0.11.0 (`llvm23-1`). The approved runtime decisions include D002 and D015–D035 (D035 approves the collector architecture direction; implementation mechanics remain subject to validation). Highlights:
 
@@ -519,6 +521,7 @@ See [DECISIONS.md](DECISIONS.md) for the exact contracts and approval history. T
 | [Project status](STATUS.md) | Implemented features, validation snapshots, limitations, active work |
 | [Decision log](DECISIONS.md) | Approved and proposed language/runtime decisions with rationale |
 | [Phase 5 plan](docs/PHASE5-PLAN.md) | Approved ownership architecture, staged implementation, and acceptance criteria |
+| [Phase 7 package-manager proposal](docs/PHASE7-PLAN.md) | Proposed package identity, resolver, lockfile, cache, security, and capability approval contracts; no implementation authorized |
 | [Phase 5 baseline](docs/PHASE5-BASELINE.md) | Pre/post-COW clone measurements and benchmark environment |
 | [Shared/Weak design](docs/PHASE5-SHARED-DESIGN.md) | Approved D036 node, weak-handle, graph-edge, and safe-point collector contract plus implementation status |
 | [Changelog](CHANGELOG.md) | Chronological implementation changes |
