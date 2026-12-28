@@ -23,6 +23,8 @@ astra-ir = { path = "../astra-ir" }
 astra-sema = { path = "../astra-sema" }
 astra-syntax = { path = "../astra-syntax" }
 astra-vm = { path = "../astra-vm" }
+semver = "1"
+toml_edit = "0.22.27"
 
 [lints]
 workspace = true
