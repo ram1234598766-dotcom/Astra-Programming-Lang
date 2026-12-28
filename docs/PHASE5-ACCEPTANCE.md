@@ -1,7 +1,7 @@
 # Phase 5 acceptance audit
 
 **Audit date:** 2026-12-28  
-**Status:** In progress; not accepted or released.
+**Status:** All approved-scope acceptance gates pass; owner acceptance and preview release are the remaining administrative steps.
 
 ## Gate matrix
 
@@ -16,7 +16,7 @@
 | Collector performance evidence | Pass for measured ring graphs | docs/PHASE5-BASELINE.md records five raw samples at 16, 256, 1,024, and 4,096 nodes, including examined/reclaimed counters. No arbitrary-graph pause guarantee is claimed. |
 | Repeated stress | Pass | All 20 focused Shared/Weak tests passed in three repeated debug runs and three repeated release runs. |
 | Workspace quality gates | Pass | 615 workspace tests, formatting, workspace check, strict Clippy for semantic analysis/VM/CLI, whitespace checks, credential scan, and hosted workspace plus LLVM-native CI passed. |
-| Sanitizer / interpreter memory diagnostics | Pending | The available Windows toolchain is stable-only; Miri is not installed and no sanitizer run was available in this environment. Do not treat repeated tests as a substitute for sanitizer evidence. |
+| Sanitizer / interpreter memory diagnostics | Pass | Installed nightly 1.103.0 with Miri for x86_64-pc-windows-msvc; all 20 focused Shared/Weak tests passed under Miri on 2026-12-28. |
 | Cross-task concurrency | Explicitly deferred | Phase 8 scheduler-wide quiescence/barrier is not implemented. No concurrent collector safety is claimed. |
 
 ## Known limitations
@@ -27,8 +27,6 @@
 - Allocation byte counters remain estimates, not allocator-exact heap measurements.
 - No macOS/Linux native expansion or signed installer work is included in Phase 5.
 
-## Remaining acceptance work
+## Acceptance decision
 
-1. Run Miri, AddressSanitizer, or an equivalent memory diagnostic in an environment/toolchain that supports it.
-2. Review the remaining limitations and the measured evidence against the approved Phase 5 architecture.
-3. Only then decide whether Phase 5 is accepted and eligible for its next preview release.
+All implementation and quality gates for the approved Phase 5 scope now pass, including the focused Miri run. The documented limitations remain explicit non-goals or boundaries: no concurrent cycle collection before Phase 8, no source-level explicit strong-handle release, and no allocator-exact memory claims. Phase 5 is ready for owner acceptance and the v0.0.3 preview release.
