@@ -339,6 +339,23 @@ pub fn lower_with_canonical_nominal_types(
     bindings: &[(String, String)],
 ) -> LowerResult {
     let mut output = lower(module);
+    attach_canonical_nominal_types(&mut output, bindings);
+    output
+}
+
+/// Lower a module and attach canonical identities to imported functions and nominal types.
+#[must_use]
+pub fn lower_with_canonical_symbols(
+    module: &Module,
+    function_bindings: &[(String, String)],
+    nominal_type_bindings: &[(String, String)],
+) -> LowerResult {
+    let mut output = lower_with_canonical_functions(module, function_bindings);
+    attach_canonical_nominal_types(&mut output, nominal_type_bindings);
+    output
+}
+
+fn attach_canonical_nominal_types(output: &mut LowerResult, bindings: &[(String, String)]) {
     let mut canonical_ids = BTreeSet::new();
     for (local_name, canonical_id) in bindings {
         if !canonical_ids.insert(canonical_id.clone()) {
@@ -364,7 +381,6 @@ pub fn lower_with_canonical_nominal_types(
             .canonical_nominal_types
             .insert(local_name.clone(), canonical_id.clone());
     }
-    output
 }
 #[must_use]
 pub fn lower_with_canonical_functions(
