@@ -268,6 +268,7 @@ pub enum Instruction {
     SetValues,
     SetFromList,
     MakeShared,
+    SharedGet,
     MakeSome,
     MakeFallibleOk,
     MakeFallibleErr,
@@ -900,6 +901,10 @@ fn compile_expr_with_spans(
         IrExprKind::SetFromList(list) => {
             compile_expr_with_spans(list, code, instruction_spans);
             code.push(Instruction::SetFromList);
+        }
+        IrExprKind::SharedGet(value) => {
+            compile_expr_with_spans(value, code, instruction_spans);
+            code.push(Instruction::SharedGet);
         }
         IrExprKind::SharedNew(value) => {
             compile_expr_with_spans(value, code, instruction_spans);
@@ -1754,6 +1759,19 @@ impl Vm {
                             .ok_or_else(|| VmError::new("VM allocation size overflow".into()))?;
                         consume_allocation_bytes(remaining_allocation_bytes, bytes)?;
                         stack.push(Value::Set(Tracked::with_tracker(values, tracker)));
+                    }
+                    Instruction::SharedGet => {
+                        let value = pop(&mut stack)?;
+                        let Value::Shared(handle) = value else {
+                            return Err(VmError::new(
+                                "Shared.get receiver is not a Shared value".to_string(),
+                            ));
+                        };
+                        stack.push(
+                            handle
+                                .get()
+                                .map_err(|error| VmError::new(error.to_string()))?,
+                        );
                     }
                     Instruction::MakeShared => {
                         let value = pop(&mut stack)?;

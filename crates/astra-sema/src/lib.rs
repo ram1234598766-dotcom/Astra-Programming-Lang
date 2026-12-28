@@ -3066,6 +3066,18 @@ impl<'a> Checker<'a> {
                     (Type::Error, None)
                 }
             }
+            Type::Shared(inner) if name == "get" => (
+                Type::Function {
+                    parameters: Vec::new(),
+                    inout_parameters: Vec::new(),
+                    result: inner.clone(),
+                    uses: BTreeSet::new(),
+                    unsafe_call: false,
+                    generic_parameters: Vec::new(),
+                    generic_bounds: BTreeMap::new(),
+                },
+                Some(Vec::new()),
+            ),
             Type::DynamicTrait(ref trait_name) => {
                 let signature = self
                     .trait_methods
