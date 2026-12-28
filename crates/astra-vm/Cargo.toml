@@ -20,3 +20,7 @@ harness = false
 [[bench]]
 name = "shared_collection"
 harness = false
+
+[[bench]]
+name = "vm_workloads"
+harness = false
