@@ -25,6 +25,8 @@ pub enum Type {
     List(Box<Type>),
     Map(Box<Type>, Box<Type>),
     Set(Box<Type>),
+    Shared(Box<Type>),
+    Weak(Box<Type>),
     Tuple(Vec<Type>),
     Named(String, Vec<Type>),
     Optional(Box<Type>),
@@ -60,6 +62,8 @@ impl Type {
             Self::List(t) => format!("List<{}>", t.display_name()),
             Self::Map(k, v) => format!("Map<{}, {}>", k.display_name(), v.display_name()),
             Self::Set(t) => format!("Set<{}>", t.display_name()),
+            Self::Shared(t) => format!("Shared<{}>", t.display_name()),
+            Self::Weak(t) => format!("Weak<{}>", t.display_name()),
             Self::Tuple(v) => format!(
                 "({})",
                 v.iter()
@@ -3328,6 +3332,18 @@ impl<'a> Checker<'a> {
                         return Type::Error;
                     }
                 }
+                if matches!(callee.as_ref(), Expr::Name { value, .. } if value == "Shared") {
+                    if arguments.len() != 1 || arguments[0].name.is_some() {
+                        self.err(
+                            "E2090",
+                            "Shared expects exactly one positional payload",
+                            *span,
+                        );
+                        return Type::Error;
+                    }
+                    let payload = self.expr(&arguments[0].value);
+                    return Type::Shared(Box::new(payload));
+                }
                 if matches!(callee.as_ref(), Expr::Name { value, .. } if value == "Some") {
                     if arguments.len() != 1 || arguments[0].name.is_some() {
                         self.err(
@@ -4262,6 +4278,8 @@ impl<'a> Checker<'a> {
                     "Map" if args.len() == 2 => {
                         Type::Map(Box::new(args[0].clone()), Box::new(args[1].clone()))
                     }
+                    "Shared" if args.len() == 1 => Type::Shared(Box::new(args[0].clone())),
+                    "Weak" if args.len() == 1 => Type::Weak(Box::new(args[0].clone())),
                     "Set" if args.len() == 1 => {
                         if !matches!(args[0], Type::Int | Type::Bool | Type::Str | Type::Error)
                             && !matches!(&args[0], Type::Named(generic, _) if self.generic_types.contains(generic))

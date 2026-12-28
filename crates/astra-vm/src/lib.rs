@@ -267,6 +267,7 @@ pub enum Instruction {
     SetRemove(usize),
     SetValues,
     SetFromList,
+    MakeShared,
     MakeSome,
     MakeFallibleOk,
     MakeFallibleErr,
@@ -899,6 +900,10 @@ fn compile_expr_with_spans(
         IrExprKind::SetFromList(list) => {
             compile_expr_with_spans(list, code, instruction_spans);
             code.push(Instruction::SetFromList);
+        }
+        IrExprKind::SharedNew(value) => {
+            compile_expr_with_spans(value, code, instruction_spans);
+            code.push(Instruction::MakeShared);
         }
         IrExprKind::SetInsert { slot, value } => {
             compile_expr_with_spans(value, code, instruction_spans);
@@ -1750,6 +1755,14 @@ impl Vm {
                         consume_allocation_bytes(remaining_allocation_bytes, bytes)?;
                         stack.push(Value::Set(Tracked::with_tracker(values, tracker)));
                     }
+                    Instruction::MakeShared => {
+                        let value = pop(&mut stack)?;
+                        let arena = SharedArena::new(10_000);
+                        let handle = arena
+                            .share(value)
+                            .map_err(|error| VmError::new(error.to_string()))?;
+                        stack.push(Value::Shared(handle));
+                    }
                     Instruction::SetContains => {
                         let value = map_key(pop(&mut stack)?)?;
                         let set = pop(&mut stack)?;
@@ -2450,6 +2463,12 @@ fn validate_value_with_records(
                         .zip(types)
                         .map(|(item, ty)| (item, ty, depth + 1)),
                 );
+            }
+            (Value::Shared(handle), astra_ir::IrType::Shared(inner_type)) => {
+                let payload = handle
+                    .get()
+                    .map_err(|error| VmError::new(error.to_string()))?;
+                validate_value_with_records(&payload, inner_type, enums, records)?;
             }
             (Value::Set(values), astra_ir::IrType::Set(element_type)) => {
                 ensure_validation_capacity(visited, pending.len(), values.len(), MAX_VALUE_NODES)?;
