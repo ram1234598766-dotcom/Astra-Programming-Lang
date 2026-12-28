@@ -1471,6 +1471,20 @@ pub fn install_locked_packages(
     }
     Ok(report)
 }
+/// Verify that an installed package directory is a safe regular-file tree with the locked hash.
+///
+/// # Errors
+/// Returns an error if the directory is missing, contains unsafe entries, or differs from the lock.
+pub fn verify_installed_package(root: &Path, expected_hash: &str) -> Result<(), PackageError> {
+    let entries = read_directory_tree(root)?;
+    let actual_hash = canonical_tree_sha256(&entries)?;
+    if actual_hash != expected_hash {
+        return Err(PackageError::UnsafeTree(format!(
+            "installed package hash mismatch: expected {expected_hash}, found {actual_hash}"
+        )));
+    }
+    Ok(())
+}
 fn read_directory_tree(root: &Path) -> Result<Vec<TreeEntry>, PackageError> {
     let root_metadata =
         std::fs::symlink_metadata(root).map_err(|error| PackageError::Io(error.to_string()))?;

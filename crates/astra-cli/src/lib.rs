@@ -5,6 +5,7 @@ use astra_syntax::ast::{Item, Module};
 use astra_syntax::parse;
 use astra_vm::{Vm, compile};
 use std::collections::{BTreeMap, BTreeSet};
+use std::path::Path;
 
 pub struct PreparedProgram {
     pub vm: Vm,
@@ -28,7 +29,7 @@ pub fn prepare_tests(source_name: &str, source: &str) -> Result<PreparedTests, V
     if !parsed.diagnostics.is_empty() {
         return Err(parsed.diagnostics);
     }
-    let mut test_module = load_module(&parsed.module)?;
+    let mut test_module = load_module(source_name, &parsed.module)?;
     let mut tests = Vec::new();
     for item in &mut test_module.items {
         if let astra_syntax::ast::Item::Test(test) = item {
@@ -69,7 +70,7 @@ pub fn prepare(source_name: &str, source: &str) -> Result<PreparedProgram, Vec<D
     if !diagnostics.is_empty() {
         return Err(diagnostics);
     }
-    let module = load_module(&parsed.module)?;
+    let module = load_module(source_name, &parsed.module)?;
     let lowered = astra_ir::lower(&module);
     diagnostics.extend(lowered.diagnostics);
     if !diagnostics.is_empty() {
@@ -101,7 +102,15 @@ fn standard_module_source(name: &str) -> Option<&'static str> {
     }
 }
 
-fn load_module(root: &Module) -> Result<Module, Vec<Diagnostic>> {
+fn read_regular_project_file(path: &Path) -> Result<String, String> {
+    let metadata = std::fs::symlink_metadata(path).map_err(|error| error.to_string())?;
+    if metadata.file_type().is_symlink() || !metadata.is_file() {
+        return Err("path is not a regular file".to_owned());
+    }
+    std::fs::read_to_string(path).map_err(|error| error.to_string())
+}
+#[allow(clippy::too_many_lines)] // Keep package-lock validation and the standard-module merge ordering visible.
+fn load_module(source_name: &str, root: &Module) -> Result<Module, Vec<Diagnostic>> {
     let mut modules = BTreeMap::from([("main".to_owned(), root.clone())]);
     let mut imported = Vec::new();
     let mut seen = BTreeSet::new();
@@ -115,6 +124,244 @@ fn load_module(root: &Module) -> Result<Module, Vec<Diagnostic>> {
         }
         let module_name = declaration.module_path.join(".");
         if !module_name.starts_with("std.") {
+            let Some(project_root) = Path::new(source_name).parent() else {
+                continue;
+            };
+            if source_name.starts_with('<') {
+                return Err(vec![Diagnostic::error(
+                    "E4012",
+                    "package imports require a file-backed project with astra.toml and astra.lock",
+                    declaration.span,
+                )]);
+            }
+            let manifest_source = read_regular_project_file(&project_root.join("astra.toml"))
+                .map_err(|error| {
+                    vec![Diagnostic::error(
+                        "E4012",
+                        format!("cannot read astra.toml for package import: {error}"),
+                        declaration.span,
+                    )]
+                })?;
+            let lock_source =
+                read_regular_project_file(&project_root.join("astra.lock")).map_err(|error| {
+                    vec![Diagnostic::error(
+                        "E4012",
+                        format!("cannot read astra.lock for package import: {error}"),
+                        declaration.span,
+                    )]
+                })?;
+            let manifest = astra_pkg::Manifest::parse(&manifest_source).map_err(|error| {
+                vec![Diagnostic::error(
+                    "E4012",
+                    error.to_string(),
+                    declaration.span,
+                )]
+            })?;
+            let lock = astra_pkg::Lockfile::parse(&lock_source).map_err(|error| {
+                vec![Diagnostic::error(
+                    "E4012",
+                    error.to_string(),
+                    declaration.span,
+                )]
+            })?;
+            let package_alias = declaration.module_path.first().cloned().unwrap_or_default();
+            let Some(dependency) = manifest.dependencies.get(&package_alias) else {
+                return Err(vec![Diagnostic::error(
+                    "E4013",
+                    format!("'{package_alias}' is not a direct dependency in astra.toml"),
+                    declaration.span,
+                )]);
+            };
+            let Some(package) = lock
+                .packages
+                .iter()
+                .find(|package| package.alias == package_alias)
+            else {
+                return Err(vec![Diagnostic::error(
+                    "E4014",
+                    format!(
+                        "dependency '{package_alias}' is missing from astra.lock; run astra package update"
+                    ),
+                    declaration.span,
+                )]);
+            };
+            let requirement = semver::VersionReq::parse(&dependency.version).map_err(|error| {
+                vec![Diagnostic::error(
+                    "E4014",
+                    format!("invalid version requirement for '{package_alias}': {error}"),
+                    declaration.span,
+                )]
+            })?;
+            let locked_version = semver::Version::parse(&package.version).map_err(|error| {
+                vec![Diagnostic::error(
+                    "E4014",
+                    format!("invalid locked version for '{package_alias}': {error}"),
+                    declaration.span,
+                )]
+            })?;
+            let canonical_source =
+                astra_pkg::validate_git_source(&dependency.git).map_err(|error| {
+                    vec![Diagnostic::error(
+                        "E4014",
+                        error.to_string(),
+                        declaration.span,
+                    )]
+                })?;
+            if dependency
+                .package
+                .as_deref()
+                .is_some_and(|name| name != package.name)
+                || package.source != canonical_source
+                || !requirement.matches(&locked_version)
+            {
+                return Err(vec![Diagnostic::error(
+                    "E4014",
+                    format!(
+                        "locked package '{}' does not satisfy dependency '{package_alias}'",
+                        package.name
+                    ),
+                    declaration.span,
+                )]);
+            }
+            if !package
+                .required_capabilities
+                .is_subset(&package.approved_capabilities)
+            {
+                return Err(vec![Diagnostic::error(
+                    "E4015",
+                    format!(
+                        "package '{package_alias}' has unapproved capabilities; run astra package audit"
+                    ),
+                    declaration.span,
+                )]);
+            }
+            if !package.dependencies.is_empty() {
+                return Err(vec![Diagnostic::error(
+                    "E4016",
+                    format!(
+                        "package '{package_alias}' has transitive dependencies; package-local dependency linking is not yet supported"
+                    ),
+                    declaration.span,
+                )]);
+            }
+            let install_root = project_root
+                .join(".astra")
+                .join("packages")
+                .join(&package_alias);
+            for directory in [
+                project_root.join(".astra"),
+                project_root.join(".astra/packages"),
+                install_root.clone(),
+            ] {
+                let metadata = std::fs::symlink_metadata(&directory).map_err(|error| {
+                    vec![Diagnostic::error(
+                        "E4017",
+                        format!(
+                            "package install directory '{}' is unavailable: {error}",
+                            directory.display()
+                        ),
+                        declaration.span,
+                    )]
+                })?;
+                if metadata.file_type().is_symlink() || !metadata.is_dir() {
+                    return Err(vec![Diagnostic::error(
+                        "E4017",
+                        format!(
+                            "package install directory '{}' is not a real directory",
+                            directory.display()
+                        ),
+                        declaration.span,
+                    )]);
+                }
+            }
+            astra_pkg::verify_installed_package(&install_root, &package.tree_sha256)
+                .map_err(|error| vec![Diagnostic::error("E4017", format!("package '{package_alias}' is not installed or its contents changed: {error}"), declaration.span)])?;
+            if declaration.module_path.len() != 1 {
+                return Err(vec![Diagnostic::error(
+                    "E4018",
+                    "the initial package linker supports the package root module only",
+                    declaration.span,
+                )]);
+            }
+            let package_manifest_path = install_root.join("astra.toml");
+            let package_manifest_source =
+                std::fs::read_to_string(&package_manifest_path).map_err(|error| {
+                    vec![Diagnostic::error(
+                        "E4019",
+                        format!(
+                            "cannot read installed package manifest '{}': {error}",
+                            package_manifest_path.display()
+                        ),
+                        declaration.span,
+                    )]
+                })?;
+            let package_manifest =
+                astra_pkg::Manifest::parse(&package_manifest_source).map_err(|error| {
+                    vec![Diagnostic::error(
+                        "E4019",
+                        error.to_string(),
+                        declaration.span,
+                    )]
+                })?;
+            let declared_capabilities = package_manifest
+                .package
+                .capabilities
+                .required
+                .iter()
+                .cloned()
+                .collect::<BTreeSet<_>>();
+            if package_manifest.package.name != package.name
+                || package_manifest.package.version != package.version
+                || declared_capabilities != package.required_capabilities
+                || !package_manifest.dependencies.is_empty()
+            {
+                return Err(vec![Diagnostic::error(
+                    "E4019",
+                    format!(
+                        "installed package '{package_alias}' metadata does not match its lock entry or uses unsupported transitive dependencies"
+                    ),
+                    declaration.span,
+                )]);
+            }
+            let source_path = install_root.join("src").join("lib.astra");
+            let package_source = std::fs::read_to_string(&source_path).map_err(|error| {
+                vec![Diagnostic::error(
+                    "E4019",
+                    format!(
+                        "cannot read package module '{}': {error}",
+                        source_path.display()
+                    ),
+                    declaration.span,
+                )]
+            })?;
+            let parsed = parse(&package_source);
+            if !parsed.diagnostics.is_empty() {
+                return Err(parsed.diagnostics);
+            }
+            if parsed.module.items.len() != 1
+                || !matches!(parsed.module.items.first(), Some(Item::Function(function)) if function.is_public)
+            {
+                return Err(vec![Diagnostic::error(
+                    "E4020",
+                    format!(
+                        "package '{package_alias}' must currently expose exactly one public function in src/lib.astra; package types, helpers, and nested imports are not yet supported"
+                    ),
+                    declaration.span,
+                )]);
+            }
+            let default_alias = declaration.module_path.last().cloned().unwrap_or_default();
+            let alias = declaration.alias.clone().unwrap_or(default_alias);
+            if !seen.insert(module_name.clone()) {
+                return Err(vec![Diagnostic::error(
+                    "E4021",
+                    format!(
+                        "package module {module_name} is imported more than once; use one source alias per package module"
+                    ),
+                    declaration.span,
+                )]);
+            }
+            modules.insert(package_alias, parsed.module.clone());
+            imported.push((alias, parsed.module));
             continue;
         }
         let Some(source) = standard_module_source(&module_name) else {
@@ -170,6 +417,9 @@ fn load_module(root: &Module) -> Result<Module, Vec<Diagnostic>> {
     combined.items.retain(|item| !matches!(item, Item::Use(_)));
     for (alias, mut module) in imported {
         for mut item in module.items.drain(..) {
+            if let Item::Function(function) = &mut item {
+                function.name = format!("{alias}_{}", function.name);
+            }
             if let Item::Extern(declaration) = &mut item {
                 declaration.span = root.span;
                 for function in &mut declaration.functions {
@@ -213,7 +463,10 @@ mod tests {
     fn test_block_compilation_preserves_assertion_failures() {
         let source = "test \"failing assertion\" { assert false }";
         let prepared = prepare_tests("tests.astra", source).unwrap();
-        let error = prepared.vm.run(&prepared.tests[0].1, vec![]).unwrap_err();
+        let error = prepared
+            .vm
+            .run(&prepared.tests[0].1, vec![])
+            .expect_err("test block should fail");
         assert_eq!(error.0, "assertion failed");
     }
 
@@ -354,5 +607,96 @@ fn main() -> Str { json.parse("not-json") }"#;
         let source = "use std.prelude\nfn main() -> Int uses io.write { prelude.print(\"Astra output\")\n 0 }";
         let prepared = prepare("prelude.astra", source).unwrap();
         assert_eq!(prepared.vm.run("main", vec![]).unwrap(), Value::Int(0));
+    }
+    #[test]
+    fn locked_package_root_function_is_verified_and_linked() {
+        use astra_pkg::TreeEntry;
+        use std::time::{SystemTime, UNIX_EPOCH};
+
+        let nonce = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let root =
+            std::env::temp_dir().join(format!("astra-package-link-{}-{nonce}", std::process::id()));
+        let install = root.join(".astra/packages/calc");
+        std::fs::create_dir_all(install.join("src")).unwrap();
+        let package_source = b"pub fn answer() -> Int { 42 }";
+        let package_manifest = b"[package]\nname = \"calc\"\nversion = \"1.0.0\"\n";
+        std::fs::write(install.join("src/lib.astra"), package_source).unwrap();
+        std::fs::write(install.join("astra.toml"), package_manifest).unwrap();
+        let hash = astra_pkg::canonical_tree_sha256(&[
+            TreeEntry {
+                path: "astra.toml".to_owned(),
+                mode: 0o100_644,
+                bytes: package_manifest.to_vec(),
+            },
+            TreeEntry {
+                path: "src/lib.astra".to_owned(),
+                mode: 0o100_644,
+                bytes: package_source.to_vec(),
+            },
+        ])
+        .unwrap();
+        std::fs::write(root.join("astra.toml"), "[package]\nname = \"sample-app\"\nversion = \"0.1.0\"\n\n[dependencies.calc]\ngit = \"https://github.com/example/calc.git\"\nversion = \"^1.0\"\n").unwrap();
+        std::fs::write(root.join("astra.lock"), format!("lock_version = 1\n\n[[packages]]\nname = \"calc\"\nalias = \"calc\"\nversion = \"1.0.0\"\nsource = \"https://github.com/example/calc.git\"\ntag = \"v1.0.0\"\ncommit = \"{}\"\ntree_sha256 = \"{}\"\n", "a".repeat(40), hash)).unwrap();
+        let source_path = root.join("main.astra");
+        let source = "use calc as arithmetic\nfn main() -> Int { arithmetic.answer() }";
+        let prepared = prepare(source_path.to_str().unwrap(), source).unwrap();
+        assert_eq!(prepared.vm.run("main", vec![]).unwrap(), Value::Int(42));
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn locked_package_linker_rejects_tampered_installs() {
+        use astra_pkg::TreeEntry;
+        use std::time::{SystemTime, UNIX_EPOCH};
+
+        let nonce = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let root = std::env::temp_dir().join(format!(
+            "astra-package-tamper-{}-{nonce}",
+            std::process::id()
+        ));
+        let install = root.join(".astra/packages/calc");
+        std::fs::create_dir_all(install.join("src")).unwrap();
+        let package_source = b"pub fn answer() -> Int { 42 }";
+        let package_manifest = b"[package]\nname = \"calc\"\nversion = \"1.0.0\"\n";
+        let hash = astra_pkg::canonical_tree_sha256(&[
+            TreeEntry {
+                path: "astra.toml".to_owned(),
+                mode: 0o100_644,
+                bytes: package_manifest.to_vec(),
+            },
+            TreeEntry {
+                path: "src/lib.astra".to_owned(),
+                mode: 0o100_644,
+                bytes: package_source.to_vec(),
+            },
+        ])
+        .unwrap();
+        std::fs::write(install.join("astra.toml"), package_manifest).unwrap();
+        std::fs::write(
+            install.join("src/lib.astra"),
+            b"pub fn answer() -> Int { 99 }",
+        )
+        .unwrap();
+        std::fs::write(root.join("astra.toml"), "[package]\nname = \"sample-app\"\nversion = \"0.1.0\"\n\n[dependencies.calc]\ngit = \"https://github.com/example/calc.git\"\nversion = \"^1.0\"\n").unwrap();
+        std::fs::write(root.join("astra.lock"), format!("lock_version = 1\n\n[[packages]]\nname = \"calc\"\nalias = \"calc\"\nversion = \"1.0.0\"\nsource = \"https://github.com/example/calc.git\"\ntag = \"v1.0.0\"\ncommit = \"{}\"\ntree_sha256 = \"{}\"\n", "a".repeat(40), hash)).unwrap();
+        let source_path = root.join("main.astra");
+        let Err(error) = prepare(
+            source_path.to_str().unwrap(),
+            "use calc\nfn main() -> Int { calc.answer() }",
+        ) else {
+            panic!("tampered package must be rejected");
+        };
+        assert!(
+            error
+                .iter()
+                .any(|diagnostic| diagnostic.message.contains("contents changed"))
+        );
+        std::fs::remove_dir_all(root).unwrap();
     }
 }
