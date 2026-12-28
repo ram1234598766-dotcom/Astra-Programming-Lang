@@ -262,6 +262,23 @@ fn compile_module<'ctx>(
     let mut functions = BTreeMap::new();
     functions.insert("llvm.trap".to_owned(), trap);
 
+    for (name, external) in &program.external_functions {
+        let parameters = external
+            .parameters
+            .iter()
+            .map(|ty| ffi_llvm_type(context, ty).map(BasicTypeEnum::into))
+            .collect::<Result<Vec<BasicMetadataTypeEnum>, _>>()?;
+        let function_type = match &external.result {
+            IrType::Unit => context.void_type().fn_type(&parameters, false),
+            result => ffi_llvm_type(context, result)?.fn_type(&parameters, false),
+        };
+        let value = module.add_function(
+            &external.symbol,
+            function_type,
+            Some(inkwell::module::Linkage::External),
+        );
+        functions.insert(name.clone(), value);
+    }
     for function in program.functions.values() {
         let parameters = function
             .parameters
@@ -305,6 +322,16 @@ fn llvm_type<'ctx>(
         IrType::Float => Ok(context.f64_type().into()),
         IrType::Bool => Ok(context.bool_type().into()),
         other => Err(CodegenError::Unsupported(format!("type {other:?}"))),
+    }
+}
+
+fn ffi_llvm_type<'ctx>(
+    context: &'ctx Context,
+    ty: &IrType,
+) -> Result<BasicTypeEnum<'ctx>, CodegenError> {
+    match ty {
+        IrType::Bool => Ok(context.i8_type().into()),
+        other => llvm_type(context, other),
     }
 }
 
@@ -1129,20 +1156,49 @@ fn compile_expression<'ctx>(
             let callee = functions.get(function).ok_or_else(|| {
                 CodegenError::InvalidIr(format!("call to unknown function '{function}'"))
             })?;
-            let arguments = arguments
-                .iter()
-                .map(|argument| {
-                    compile_expression(context, builder, argument, slots, functions, runtime)
-                        .map(BasicMetadataValueEnum::from)
-                })
-                .collect::<Result<Vec<_>, _>>()?;
+            let parameter_types = callee.get_type().get_param_types();
+            if parameter_types.len() != arguments.len() {
+                return Err(CodegenError::InvalidIr(format!(
+                    "call to '{function}' has {} arguments but its declaration expects {}",
+                    arguments.len(),
+                    parameter_types.len()
+                )));
+            }
+            let mut compiled_arguments = Vec::with_capacity(arguments.len());
+            for (argument, expected_type) in arguments.iter().zip(parameter_types) {
+                let value =
+                    compile_expression(context, builder, argument, slots, functions, runtime)?;
+                let value = match (value, expected_type) {
+                    (
+                        BasicValueEnum::IntValue(actual),
+                        BasicMetadataTypeEnum::IntType(expected),
+                    ) if actual.get_type().get_bit_width() < expected.get_bit_width() => builder
+                        .build_int_z_extend(actual, expected, "ffi.bool.argument")
+                        .map_err(builder_error)?
+                        .into(),
+                    (value, _) => value,
+                };
+                compiled_arguments.push(BasicMetadataValueEnum::from(value));
+            }
+            let arguments = compiled_arguments;
             let call = builder
                 .build_call(*callee, &arguments, "call")
                 .map_err(builder_error)?;
             match call.try_as_basic_value() {
+                inkwell::values::ValueKind::Basic(BasicValueEnum::IntValue(value))
+                    if expression.ty == IrType::Bool && value.get_type().get_bit_width() == 8 =>
+                {
+                    builder
+                        .build_int_truncate(value, context.bool_type(), "ffi.bool.result")
+                        .map(Into::into)
+                        .map_err(builder_error)
+                }
                 inkwell::values::ValueKind::Basic(value) => Ok(value),
+                inkwell::values::ValueKind::Instruction(_) if expression.ty == IrType::Unit => {
+                    Ok(context.bool_type().const_zero().into())
+                }
                 inkwell::values::ValueKind::Instruction(_) => Err(CodegenError::Unsupported(
-                    format!("unit-valued call to '{function}' used as an expression"),
+                    format!("unit-valued call to '{function}' used as a non-unit expression"),
                 )),
             }
         }
@@ -1398,7 +1454,10 @@ fn builder_error(error: impl std::fmt::Display) -> CodegenError {
 #[cfg(test)]
 mod tests {
     use astra_diagnostics::Span;
-    use astra_ir::{IrBinaryOp, IrExprKind, IrFunction, IrStatement, IrType, Program, TypedExpr};
+    use astra_ir::{
+        ExternalFunction, IrBinaryOp, IrExprKind, IrFunction, IrStatement, IrType, Program,
+        TypedExpr,
+    };
     use std::collections::BTreeMap;
 
     use super::{CodegenError, RuntimeFailureKind, emit_ir, emit_object};
@@ -2166,5 +2225,59 @@ mod tests {
             emit_ir(&program),
             Err(CodegenError::Unsupported(_))
         ));
+    }
+    #[test]
+    fn declares_external_c_abi_functions_and_marshals_bool_as_i8() {
+        let external = ExternalFunction {
+            abi: "C".to_owned(),
+            library: Some("sample".to_owned()),
+            symbol: "is_ready".to_owned(),
+            parameters: vec![IrType::Bool],
+            result: IrType::Bool,
+        };
+        let reset = ExternalFunction {
+            abi: "C".to_owned(),
+            library: Some("sample".to_owned()),
+            symbol: "reset".to_owned(),
+            parameters: Vec::new(),
+            result: IrType::Unit,
+        };
+        let call = TypedExpr {
+            kind: IrExprKind::Call {
+                function: "is_ready".to_owned(),
+                arguments: vec![TypedExpr {
+                    kind: IrExprKind::Local(0),
+                    ty: IrType::Bool,
+                    span: Span::default(),
+                }],
+            },
+            ty: IrType::Bool,
+            span: Span::default(),
+        };
+        let main = IrFunction {
+            name: "main".to_owned(),
+            parameters: vec![IrType::Bool],
+            result: IrType::Bool,
+            local_count: 1,
+            body: vec![IrStatement::Return {
+                value: Some(call),
+                span: Span::default(),
+            }],
+            span: Span::default(),
+        };
+        let program = Program {
+            functions: BTreeMap::from([("main".to_owned(), main)]),
+            external_functions: BTreeMap::from([
+                ("is_ready".to_owned(), external),
+                ("reset".to_owned(), reset),
+            ]),
+            ..Program::default()
+        };
+
+        let ir = emit_ir(&program).expect("supported external scalar declarations should verify");
+        assert!(ir.contains("declare i8 @is_ready(i8)"), "{ir}");
+        assert!(ir.contains("declare void @reset()"), "{ir}");
+        assert!(ir.contains("zext i1"), "{ir}");
+        assert!(ir.contains("trunc i8"), "{ir}");
     }
 }

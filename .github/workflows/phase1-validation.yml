@@ -108,7 +108,7 @@ jobs:
         run: |
           cargo check --workspace --features astra-cli/native
           cargo test --workspace --features astra-cli/native
-          cargo clippy -p astra-llvm -p astra-cli -p astra-vm --features astra-cli/native --all-targets --no-deps -- -D warnings
+          cargo clippy -p astra-ffi -p astra-llvm -p astra-cli -p astra-vm --features astra-cli/native,astra-cli/native-ffi --all-targets --no-deps -- -D warnings
           vm_output="$(cargo run -p astra-cli -- run examples/phase4-native-proof.astra)"
           test "$vm_output" = "42"
           cargo run -p astra-cli --features astra-cli/native -- build examples/phase4-native-proof.astra /tmp/astra-phase4-proof.o
@@ -361,3 +361,53 @@ jobs:
             test "$vm_location" = "$native_location"
           }
           check_assertion_diagnostic
+          cargo test -p astra-ffi --features native-ffi
+          cargo test -p astra-vm --features native-ffi
+          cargo build -p astra-ffi --features native-ffi
+          fixture="$(find "$PWD"/target/debug/build -name 'libastra_ffi_fixture.so' -print -quit)"
+          test -n "$fixture"
+          cat > /tmp/astra-phase6-ffi.astra <<EOF
+          extern "C" link "$fixture" {
+              fn astra_ffi_add(left: Int, right: Int) -> Int
+              fn astra_ffi_bool(value: Bool) -> Bool
+          }
+          fn main() -> Int uses native {
+              if unsafe { astra_ffi_bool(true) } {
+                  unsafe { astra_ffi_add(20, 22) }
+              } else {
+                  0
+              }
+          }
+          EOF
+          vm_ffi_output="$(cargo run -p astra-cli --features astra-cli/native-ffi -- run /tmp/astra-phase6-ffi.astra)"
+          test "$vm_ffi_output" = "42"
+          cargo run -p astra-cli --features astra-cli/native -- build /tmp/astra-phase6-ffi.astra /tmp/astra-phase6-ffi.o
+          clang-23 -no-pie /tmp/astra-phase6-ffi.o "$fixture" -Wl,-rpath,"$(dirname "$fixture")" -o /tmp/astra-phase6-ffi
+          set +e
+          /tmp/astra-phase6-ffi
+          native_ffi_status=$?
+          set -e
+          test "$native_ffi_status" -eq 42
+          test "$vm_ffi_output" -eq "$native_ffi_status"
+  native-ffi:
+    name: Native FFI (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Install stable Rust and Clippy
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+
+      - name: Test optional native FFI bridge
+        run: |
+          cargo test -p astra-ffi --features native-ffi
+          cargo test -p astra-vm --features native-ffi
+          cargo clippy -p astra-ffi -p astra-vm --features astra-vm/native-ffi --all-targets --no-deps -- -D warnings

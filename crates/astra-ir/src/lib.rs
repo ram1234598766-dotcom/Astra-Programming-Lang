@@ -301,9 +301,19 @@ pub struct IrFunction {
     pub body: Vec<IrStatement>,
     pub span: Span,
 }
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ExternalFunction {
+    pub abi: String,
+    pub library: Option<String>,
+    pub symbol: String,
+    pub parameters: Vec<IrType>,
+    pub result: IrType,
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Program {
     pub functions: BTreeMap<String, IrFunction>,
+    pub external_functions: BTreeMap<String, ExternalFunction>,
     pub enums: BTreeMap<String, BTreeMap<String, EnumVariantInfo>>,
     pub records: BTreeMap<String, RecordInfo>,
 }
@@ -592,6 +602,85 @@ pub fn lower(module: &Module) -> LowerResult {
                 continue;
             };
             signatures.insert(function.name.clone(), Signature { parameters, result });
+        }
+    }
+    for item in &module.items {
+        if let Item::Extern(declaration) = item {
+            for external in &declaration.functions {
+                let Some(parameters) = external
+                    .parameters
+                    .iter()
+                    .map(|parameter| {
+                        lower_type(
+                            &parameter.ty,
+                            &output.program.enums,
+                            &output.program.records,
+                        )
+                    })
+                    .collect::<Option<Vec<_>>>()
+                else {
+                    output.diagnostics.push(Diagnostic::error(
+                        "E3012",
+                        "external parameter type is outside the supported C ABI subset",
+                        external.span,
+                    ));
+                    continue;
+                };
+                let Some(result) = external
+                    .return_type
+                    .as_ref()
+                    .map_or(Some(IrType::Unit), |ty| {
+                        lower_type(ty, &output.program.enums, &output.program.records)
+                    })
+                else {
+                    output.diagnostics.push(Diagnostic::error(
+                        "E3012",
+                        "external result type is outside the supported C ABI subset",
+                        external.span,
+                    ));
+                    continue;
+                };
+                let valid_parameters = parameters
+                    .iter()
+                    .all(|ty| matches!(ty, IrType::Int | IrType::Float | IrType::Bool));
+                let valid_result = matches!(
+                    result,
+                    IrType::Int | IrType::Float | IrType::Bool | IrType::Unit
+                );
+                if !valid_parameters || !valid_result {
+                    output.diagnostics.push(Diagnostic::error(
+                        "E3012",
+                        "C ABI supports only Int, Float, and Bool parameters and Int, Float, Bool, or Unit results",
+                        external.span,
+                    ));
+                    continue;
+                }
+                let signature = Signature {
+                    parameters: parameters.clone(),
+                    result: result.clone(),
+                };
+                if signatures
+                    .insert(external.name.clone(), signature)
+                    .is_some()
+                {
+                    output.diagnostics.push(Diagnostic::error(
+                        "E3001",
+                        format!("duplicate function {}", external.name),
+                        external.span,
+                    ));
+                    continue;
+                }
+                output.program.external_functions.insert(
+                    external.name.clone(),
+                    ExternalFunction {
+                        abi: declaration.library.clone(),
+                        library: declaration.link.clone(),
+                        symbol: external.name.clone(),
+                        parameters,
+                        result,
+                    },
+                );
+            }
         }
     }
     for item in &module.items {
@@ -4171,6 +4260,26 @@ impl Builder<'_> {
                     },
                 )
             }
+            Expr::Unsafe { body, .. } => {
+                if !body.statements.is_empty() {
+                    self.diagnostics.push(Diagnostic::error(
+                        "E3013",
+                        "unsafe expression blocks in this IR subset must contain a tail expression and no statements",
+                        span,
+                    ));
+                    return None;
+                }
+                let Some(tail) = body.tail.as_ref() else {
+                    self.diagnostics.push(Diagnostic::error(
+                        "E3013",
+                        "unsafe expression block requires a tail expression in this IR subset",
+                        span,
+                    ));
+                    return None;
+                };
+                let value = self.expression_expected(tail, expected)?;
+                (value.kind, value.ty)
+            }
             Expr::Comptime { body, .. } => {
                 let Some(tail) = &body.tail else {
                     self.diagnostics.push(Diagnostic::error(
@@ -5756,5 +5865,65 @@ mod tests {
         let parsed = parse("fn one(x: Int) -> Int { x } fn bad() -> Int { one(true) }");
         let lowered = lower(&parsed.module);
         assert!(lowered.diagnostics.iter().any(|d| d.code == "E3005"));
+    }
+    #[test]
+    fn lowers_external_function_metadata_and_calls() {
+        let parsed = parse(
+            "extern \"C\" link \"sample\" { fn add(a: Int, b: Float) -> Int fn ready(value: Bool) -> Bool fn reset() }\nfn main() -> Int { add(2, 3.0) }",
+        );
+        assert!(parsed.diagnostics.is_empty(), "{:?}", parsed.diagnostics);
+        let lowered = lower(&parsed.module);
+        assert!(lowered.diagnostics.is_empty(), "{:?}", lowered.diagnostics);
+        let external = &lowered.program.external_functions["add"];
+        assert_eq!(external.abi, "C");
+        assert_eq!(external.library.as_deref(), Some("sample"));
+        assert_eq!(external.symbol, "add");
+        assert_eq!(external.parameters, vec![IrType::Int, IrType::Float]);
+        assert_eq!(external.result, IrType::Int);
+        assert_eq!(
+            lowered.program.external_functions["ready"].parameters,
+            vec![IrType::Bool]
+        );
+        assert_eq!(
+            lowered.program.external_functions["reset"].result,
+            IrType::Unit
+        );
+        let Some(IrStatement::Return {
+            value: Some(value), ..
+        }) = lowered.program.functions["main"].body.last()
+        else {
+            panic!("expected a return value in main");
+        };
+        assert!(matches!(value.kind, IrExprKind::Call { ref function, .. } if function == "add"));
+    }
+
+    #[test]
+    fn rejects_unsupported_external_types_during_ir_lowering() {
+        let parsed = parse("extern \"C\" { fn consume(value: Str) -> Int }");
+        assert!(parsed.diagnostics.is_empty(), "{:?}", parsed.diagnostics);
+        let lowered = lower(&parsed.module);
+        assert!(
+            lowered
+                .diagnostics
+                .iter()
+                .any(|diagnostic| diagnostic.code == "E3012")
+        );
+        assert!(lowered.program.external_functions.is_empty());
+    }
+    #[test]
+    fn lowers_external_call_inside_unsafe_expression_block() {
+        let parsed = parse(
+            "extern \"C\" link \"sample\" { fn add(a: Int, b: Int) -> Int }\nfn main() -> Int uses native { unsafe { add(20, 22) } }",
+        );
+        assert!(parsed.diagnostics.is_empty(), "{:?}", parsed.diagnostics);
+        let lowered = lower(&parsed.module);
+        assert!(lowered.diagnostics.is_empty(), "{:?}", lowered.diagnostics);
+        let Some(IrStatement::Return {
+            value: Some(value), ..
+        }) = lowered.program.functions["main"].body.last()
+        else {
+            panic!("expected the unsafe FFI call to become main's return value");
+        };
+        assert!(matches!(value.kind, IrExprKind::Call { ref function, .. } if function == "add"));
     }
 }

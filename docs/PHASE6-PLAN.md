@@ -1,8 +1,8 @@
 # Phase 6 Plan — Standard Library and FFI
 
 **Status:** Owner-approved implementation plan (D037, 2026-12-28).
-**Base:** `main` at `d11e2c7` (Phase 6 plan merged after Phase 5 v0.0.3).
-**Architecture gate:** `ARCHITECTURE.md` §13, Phase 6 — Stdlib/FFI.
+**Base:** `main` at `f2c4c3e` (Phase 6 plan and ABI contract merged).
+**Architecture gate:** `ARCHITECTURE.md` section 13, Phase 6 - Stdlib/FFI.
 
 ## 1. Current baseline
 
@@ -53,11 +53,23 @@ Retain the existing `extern "C" link "library" { ... }` syntax and existing requ
 
 `SPEC.md` §20.3 recommends a libffi-style bridge behind an optional native FFI feature, while explicitly requiring owner approval before adding a substantial dependency. The architecture also permits generated typed wrapper thunks as a fallback.
 
-**Approved decision D037 (owner approval 2026-12-28):** implement a narrowly scoped libffi-style ABI bridge as an optional feature, isolated behind a small internal adapter and disabled in default builds. Keep the base `astra run` path independent of the bridge; when a program calls a foreign symbol without the optional feature, return an actionable runtime/build diagnostic. Perform Windows/Linux/macOS packaging and licensing review before selecting a concrete crate or system package. If reliable Windows distribution cannot be demonstrated without imposing a system dependency, use generated typed wrapper thunks for the supported fixed signatures. The initial ABI set is `Int` (signed 64-bit), `Float` (IEEE-754 64-bit), and `Bool` (canonical 8-bit C integer, 0 or 1); `Unit` is permitted only as a return type. `Ptr` is excluded because the language does not currently define that type. Strings, collections, records, enums, closures, generics, variadics, callbacks, and aggregate-by-value signatures are rejected. No exception or panic may unwind across the C ABI boundary.
+**Approved decision D037 (owner approval 2026-12-28):** use the optional `libffi` 5.3.0 bridge with vendored `libffi-sys`, loaded through `libloading` 0.8.9. The bridge is isolated in `astra-ffi` and disabled in default builds. The supported interpreter validation matrix currently covers Windows x64 and Linux x64; macOS is deferred until its build and loader path can be tested. The initial ABI set is `Int` (signed 64-bit), `Float` (IEEE-754 64-bit), and `Bool` (8-bit C integer); `Unit` is permitted only as a return type. `Ptr` is excluded because the language does not currently define that type. Strings, collections, records, enums, closures, generics, variadics, callbacks, and aggregate-by-value signatures are rejected. No exception or panic may unwind across the C ABI boundary.
+
 
 The owner approved D037 on 2026-12-28. Implementation is authorized within the scope and constraints above; concrete dependency selection remains gated on packaging and licensing evidence.
 
-## 4. Implementation progress`r`n`r`n- [x] D037 owner decision recorded in `DECISIONS.md` and this plan.`r`n- [x] Semantic C ABI signature validation added: `Int`, `Float`, and `Bool` parameters; `Int`, `Float`, `Bool`, and implicit `Unit` results only.`r`n- [x] Negative tests reject `Str` parameters and results; positive tests cover scalar parameters and unit results.`r`n- [ ] IR metadata, VM dispatch, and native external symbol lowering.`r`n- [ ] Optional interpreter bridge and packaging matrix.`r`n- [ ] Standard-library foundation and game/data proof programs.`r`n`r`n## 4. Staged implementation sequence (after approval)
+## Implementation progress
+
+- [x] D037 owner decision recorded in `DECISIONS.md` and this plan.
+- [x] Semantic C ABI signature validation added: `Int`, `Float`, and `Bool` parameters; `Int`, `Float`, `Bool`, and implicit `Unit` results only.
+- [x] IR preserves external ABI/library/symbol/signature metadata and independently rejects unsupported types.
+- [x] LLVM backend declares external symbols and marshals Astra `Bool` (`i1`) to/from the approved C ABI `uint8_t` representation (`i8`).
+- [x] VM runtime dispatch and optional interpreter bridge, gated by `native-ffi`; default builds return an actionable error.
+- [x] Interpreter FFI dynamic-library tests passed on Windows x64 and Linux x64; macOS validation is deferred.
+- [ ] Native object linking and end-to-end native backend FFI execution.
+- [ ] Standard-library foundation and game/data proof programs.
+
+## 4. Staged implementation sequence
 
 1. **Contracts and diagnostics:** finalize ABI mapping, symbol/link metadata, capability checks, and explicit unsupported-type diagnostics; add semantic and IR negative tests.
 2. **Native backend:** lower foreign declarations to external LLVM symbols for the approved scalar subset; link proof binaries on the supported hosted CI target and verify VM/native observable parity.
@@ -72,7 +84,7 @@ The owner approved D037 on 2026-12-28. Implementation is authorized within the s
 - Never pass Astra-owned strings/collections/records across the C boundary in this phase.
 - Never allow a Rust panic, Astra panic, or foreign exception to unwind across the ABI boundary.
 - Do not execute package build scripts or dependency code to discover native libraries.
-- Library names and search paths must be explicit; do not search arbitrary writable directories or silently load a different library.
+- Interpreter FFI requires an explicit absolute library path; do not search arbitrary writable directories or silently load a different library.
 - Default interpreter builds must not acquire a mandatory native FFI dependency.
 - `comptime` cannot invoke FFI, filesystem, clock, random, process, environment, or network host operations.
 - Standard-library APIs must state their capabilities and target availability; capabilities are guardrails, not a sandbox.
@@ -82,7 +94,7 @@ The owner approved D037 on 2026-12-28. Implementation is authorized within the s
 - [x] Owner approved D037 ABI type set and optional interpreter bridge strategy on 2026-12-28.
 - [x] Semantic analysis rejects unsupported C ABI parameter/result types before lowering (E2060/E2061); IR/backend metadata and target checks remain in progress.
 - [ ] Native LLVM external calls pass VM/native differential tests for all supported scalar types.
-- [ ] Interpreter FFI tests pass with the optional bridge on the supported host matrix.
+- [x] Interpreter FFI tests pass with the optional bridge on the supported Windows x64 and Linux x64 host matrix.
 - [ ] Default builds and VM-only programs run without the FFI bridge installed.
 - [ ] Standard-library modules have public API docs and tests for each exported function.
 - [ ] Game proof passes in VM and test runner.
