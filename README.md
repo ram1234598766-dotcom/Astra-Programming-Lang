@@ -63,7 +63,7 @@ Astra is an evolving general-purpose language project. Its Rust workspace curren
 ## Project status
 ## Phase 5 runtime status
 
-The approved Phase 5 ownership contract is recorded in [the implementation plan](docs/PHASE5-PLAN.md), [the pre/post-COW baseline](docs/PHASE5-BASELINE.md), and [the D036 Shared/Weak runtime design](docs/PHASE5-SHARED-DESIGN.md). Task-local COW is merged. Shared/Weak host runtime and the bounded quiescent collector are implemented. Source-level Shared(value), Shared.get(), Shared.set(), Shared.downgrade(), and Weak.upgrade() are now implemented through typed IR and VM bytecode. Shared.update(callback) now invokes typed source closures through the VM with version-checked commit semantics; broader graph stress tests and final acceptance remain open.
+The approved Phase 5 ownership contract is recorded in [the implementation plan](docs/PHASE5-PLAN.md), [the pre/post-COW baseline](docs/PHASE5-BASELINE.md), and [the D036 Shared/Weak runtime design](docs/PHASE5-SHARED-DESIGN.md). Task-local COW is merged. Shared/Weak host runtime and the bounded quiescent collector are implemented. Source-level Shared(value), Shared.get(), Shared.set(), Shared.downgrade(), and Weak.upgrade() are now implemented through typed IR and VM bytecode. Shared.update(callback) now invokes typed source closures through the VM with version-checked commit semantics; additional mixed-graph stress evidence and final acceptance remain open.
 
 ## Phase 4 readiness
 

@@ -16,3 +16,7 @@ workspace = true
 [[bench]]
 name = "ownership"
 harness = false
+
+[[bench]]
+name = "shared_collection"
+harness = false
