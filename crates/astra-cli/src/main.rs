@@ -12,6 +12,10 @@ fn main() {
         usage();
         process::exit(2);
     };
+    if command == "package" {
+        run_package_command(args);
+        return;
+    }
     if command == "repl" {
         if has_extra_argument(args) {
             usage();
@@ -583,9 +587,122 @@ fn has_extra_argument(mut args: impl Iterator<Item = String>) -> bool {
 
 fn usage() {
     eprintln!(
-        "Astra 0.1 - interpreter-first compiler prototype\n\nUSAGE:\n  astra check <file.astra>\n  astra run <file.astra> [function]\n  astra test <file.astra> [filter]\n  astra build <file.astra> [output.ll|output.o] (requires astra-cli/native)\n  astra repl"
+        "Astra 0.1 - interpreter-first compiler prototype\n\nUSAGE:\n  astra check <file.astra>\n  astra run <file.astra> [function]\n  astra test <file.astra> [filter]\n  astra build <file.astra> [output.ll|output.o] (requires astra-cli/native)\n  astra repl\n  astra package validate [astra.toml]\n  astra package tree [astra.lock]\n  astra package audit [astra.lock]"
     );
 }
+#[allow(clippy::too_many_lines)]
+fn run_package_command(mut args: impl Iterator<Item = String>) {
+    let Some(action) = args.next() else {
+        package_usage();
+        process::exit(2);
+    };
+    let default_path = match action.as_str() {
+        "validate" => "astra.toml",
+        "tree" | "audit" => "astra.lock",
+        _ => {
+            package_usage();
+            process::exit(2);
+        }
+    };
+    let path = args.next().unwrap_or_else(|| default_path.to_owned());
+    if has_extra_argument(args) {
+        package_usage();
+        process::exit(2);
+    }
+    let source = match fs::read_to_string(&path) {
+        Ok(source) => source,
+        Err(error) => {
+            eprintln!("astra package: cannot read {path}: {error}");
+            process::exit(2);
+        }
+    };
+    match action.as_str() {
+        "validate" => match astra_pkg::Manifest::parse(&source) {
+            Ok(manifest) => {
+                println!(
+                    "valid package {} v{}",
+                    manifest.package.name, manifest.package.version
+                );
+                println!("{} direct dependencies", manifest.dependencies.len());
+                for (alias, dependency) in manifest.dependencies {
+                    println!(
+                        "  {alias} -> {} ({})",
+                        dependency.package.as_deref().unwrap_or(alias.as_str()),
+                        dependency.version
+                    );
+                }
+                if manifest.package.capabilities.required.is_empty() {
+                    println!("no host capabilities requested");
+                } else {
+                    println!(
+                        "required capabilities: {}",
+                        manifest.package.capabilities.required.join(", ")
+                    );
+                }
+            }
+            Err(error) => {
+                eprintln!("astra package: {error}");
+                process::exit(1);
+            }
+        },
+        "tree" => match astra_pkg::Lockfile::parse(&source) {
+            Ok(lock) => {
+                println!("Astra dependency lock (schema {})", lock.lock_version);
+                for package in lock.packages {
+                    println!("{} v{} [{}]", package.alias, package.version, package.name);
+                    for (alias, version) in package.dependencies {
+                        println!("  └─ {alias} v{version}");
+                    }
+                }
+            }
+            Err(error) => {
+                eprintln!("astra package: {error}");
+                process::exit(1);
+            }
+        },
+        "audit" => match astra_pkg::Lockfile::parse(&source) {
+            Ok(lock) => {
+                let mut unapproved = 0_usize;
+                for package in lock.packages {
+                    println!("{} v{} ({})", package.alias, package.version, package.name);
+                    for capability in &package.required_capabilities {
+                        if package.approved_capabilities.contains(capability) {
+                            println!("  approved: {capability}");
+                        } else {
+                            unapproved += 1;
+                            println!("  approval required: {capability}");
+                        }
+                    }
+                    if package
+                        .approved_capabilities
+                        .iter()
+                        .any(|capability| !package.required_capabilities.contains(capability))
+                    {
+                        eprintln!(
+                            "  warning: lockfile contains approval for a capability not currently declared by this package"
+                        );
+                    }
+                }
+                println!("capability audit: {unapproved} unapproved requirement(s)");
+                if unapproved > 0 {
+                    process::exit(1);
+                }
+            }
+            Err(error) => {
+                eprintln!("astra package: {error}");
+                process::exit(1);
+            }
+        },
+        _ => unreachable!("action was validated above"),
+    }
+}
+
+fn package_usage() {
+    eprintln!(
+        "USAGE:\n  astra package validate [astra.toml]\n  astra package tree [astra.lock]\n  astra package audit [astra.lock]"
+    );
+}
+
 #[cfg(test)]
 mod repl_tests {
     use super::*;

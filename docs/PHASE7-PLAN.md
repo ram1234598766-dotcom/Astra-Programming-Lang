@@ -12,7 +12,19 @@ Deliver a reproducible, secure, Git-backed dependency manager that resolves dire
 
 **Not in scope for Phase 7:** a public package registry, package publishing website, package build scripts, automatic dependency task execution, prebuilt native binaries, Python/AI plugin installation, arbitrary install hooks, or automatic network access while compiling a package. Registry and publishing workflows can be considered after the Git-backed client is proven.
 
-## Proposed architecture decisions
+## Implementation progress - initial foundation
+
+| Stage | Status | Implemented evidence |
+|---|---|---|
+| 1. Schema and diagnostics | In progress | `astra-pkg` strict `astra.toml`/`astra.lock` models, unknown-field rejection, package/alias/source/capability validation, canonical lock serialization, CLI `package validate`. |
+| 2. Resolver | Foundation implemented | SemVer candidate selection across all supplied constraints, explicit pre-release handling, package-major identity, duplicate identity checks, missing-edge and cycle diagnostics. Full transitive graph solver and path-rich conflict reporting remain. |
+| 3. Transport and cache | Git primitives implemented | Remote SemVer tag discovery, exact-tag fetch with full commit identity, no-hook/no-submodule Git command wrapper, object-level tree reader, canonical SHA-256 tree hash. Content-addressed cache and locked/offline installation remain. |
+| 4. Security | Initial tree boundary implemented | Reject unsafe paths, symlinks, gitlinks, special modes, case-insensitive collisions, file-count/size abuse; validate before writing to a fresh same-parent staging directory. Archive-format handling and broader adversarial tests remain. |
+| 5. CLI and module integration | CLI foundation implemented | `astra package validate`, `astra package tree`, and `astra package audit`; `add`/`remove`/`install`/`update` and compiler module alias integration remain. |
+| 6. Acceptance | Not started | Windows/Linux reproducibility, offline/cache proof, full security suite, and release gate remain outstanding. |
+
+The initial Windows validation passed 44 targeted tests across `astra-pkg` and `astra-cli`, including a local Git object-tree fixture and end-to-end package CLI checks. The full workspace gate then passed **654 tests** (0 failed), workspace compilation, formatting, strict Clippy with warnings denied for `astra-sema`, `astra-pkg`, and `astra-cli`, and an optional Windows native-FFI compile. A targeted credential scan passed across 138 tracked/untracked source files; `git diff --check` passed. This is an implementation checkpoint, not Phase 7 acceptance or a release claim.
+## Approved architecture decisions
 
 ### D038 - package identity and version resolution (approved 2026-12-28)
 

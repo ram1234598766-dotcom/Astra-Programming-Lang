@@ -12,7 +12,7 @@
   <img src="https://img.shields.io/badge/implementation-Rust-orange" alt="Implemented in Rust" />
   <img src="https://img.shields.io/badge/edition-2024-blue" alt="Rust edition 2024" />
   <img src="https://img.shields.io/badge/license-MIT-green" alt="MIT license" />
-  <img src="https://img.shields.io/badge/status-Phase%206%20accepted-brightgreen" alt="Phase 6 accepted" />
+  <img src="https://img.shields.io/badge/status-Phase%207%20in%20progress-blue" alt="Phase 7 in progress" />
 </p>
 
 Astra is an evolving general-purpose language project. Its Rust workspace currently contains a UTF-8-aware lexer and parser, static semantic analysis, typed intermediate representation (IR), bytecode compiler, bounded virtual machine (VM), and a command-line interface (CLI).
@@ -79,9 +79,11 @@ See [the Phase 4 LLVM readiness report](docs/PHASE4-READINESS-REPORT.md) for acc
 <details open>
 <summary><strong>Current milestone and verified snapshot</strong></summary>
 
-**Phase 6 was accepted on 2026-12-28 under D037; see [the Phase 6 acceptance report](docs/PHASE6-ACCEPTANCE.md) and [v0.0.4 preview release](https://github.com/ram1234598766-dotcom/Astra-Programming-Lang/releases/tag/v0.0.4). Phase 4 was accepted on 2026-12-20 for the documented scalar LLVM backend under D034. Phase 3 was accepted on 2026-12-19. Phase 5 was accepted on 2026-12-28 under approved D002/D035/D036; preview release [v0.0.3](https://github.com/ram1234598766-dotcom/Astra-Programming-Lang/releases/tag/v0.0.3) is published with a verified Windows x64 archive and SHA256 manifest.** The LLVM backend now lowers statement-level `if`, `while`, and integer-range `for` loops, including nested `break` and `continue`; signed integer addition, subtraction, multiplication, and negation are checked using widened arithmetic. Integer `//` and `%` guard zero divisors and signed overflow; `/` returns Float for Int operands and guards Int/Float zero divisors, including negative zero. Native Float lowering has VM/native proofs for arithmetic, comparisons, unary negation, Float function arguments/returns, and Float remainder. Source-level parity proofs now cover conditional branches, short-circuiting, range loops, while-loop control flow, and valid negative integer arithmetic. Native assertion and checked-arithmetic failures now use the versioned `RuntimeFailureAbiV1` reporting path when source metadata is available. Differential CI compares VM/native exit status, error category/message, and primary source location across the covered assertion, overflow, and division-by-zero cases. Native call-frame reporting remains a documented limitation. The current implementation includes:
+**Phase 6 was accepted on 2026-12-28 under D037; see [the Phase 6 acceptance report](docs/PHASE6-ACCEPTANCE.md) and [v0.0.4 preview release](https://github.com/ram1234598766-dotcom/Astra-Programming-Lang/releases/tag/v0.0.4). Phase 4 was accepted on 2026-12-20 for the documented scalar LLVM backend under D034. Phase 3 was accepted on 2026-12-19. Phase 5 was accepted on 2026-12-28 under approved D002/D035/D036; preview release [v0.0.3](https://github.com/ram1234598766-dotcom/Astra-Programming-Lang/releases/tag/v0.0.3) is published with a verified Windows x64 archive and SHA256 manifest.** **Phase 7 package management is under development.** The owner-approved D038-D040 architecture is merged. The current foundation includes `astra-pkg` manifest/lock validation, SemVer candidate resolution, Git tag and commit helpers, canonical SHA-256 tree hashing, safe Git-object materialization, and `astra package validate`, `astra package tree`, and `astra package audit`. Dependency installation, content-addressed caching, offline mode, and package import integration are not yet implemented.
 
-- Seven active workspace crates: diagnostics, syntax, semantic analysis, IR, VM, CLI, and the optional LLVM backend.
+The LLVM backend now lowers statement-level `if`, `while`, and integer-range `for` loops, including nested `break` and `continue`; signed integer addition, subtraction, multiplication, and negation are checked using widened arithmetic. Integer `//` and `%` guard zero divisors and signed overflow; `/` returns Float for Int operands and guards Int/Float zero divisors, including negative zero. Native Float lowering has VM/native proofs for arithmetic, comparisons, unary negation, Float function arguments/returns, and Float remainder. Source-level parity proofs now cover conditional branches, short-circuiting, range loops, while-loop control flow, and valid negative integer arithmetic. Native assertion and checked-arithmetic failures now use the versioned `RuntimeFailureAbiV1` reporting path when source metadata is available. Differential CI compares VM/native exit status, error category/message, and primary source location across the covered assertion, overflow, and division-by-zero cases. Native call-frame reporting remains a documented limitation. The current implementation includes:
+
+- Nine workspace crates: diagnostics, syntax, semantic analysis, IR, VM, CLI, optional LLVM backend, optional FFI bridge, and the Phase 7 package-management crate.
 - A typed IR and stack-bytecode interpreter for a growing language subset.
 - `astra check`, `astra run`, `astra test`, and `astra repl` CLI workflows; optional `astra build` emits verified LLVM IR (`.ll`) or a host-native object file (`.o`) for the supported Int, Bool, and Float scalar subset.
 - Compile-time evaluation for pure literal/operator expressions.
@@ -110,7 +112,8 @@ The table distinguishes implemented foundations from the narrower executable VM 
 | Intermediate representation | Typed lowering and source-aware IR for the executable subset |
 | Runtime | Stack bytecode and bounded interpreter with Phase 6 stdlib intrinsics |
 | Standard library | Embedded prelude, text, CSV, JSON-text, and integer math modules; see the Phase 6 API reference |
-| CLI | Check, run, test, REPL, and opt-in LLVM IR build command |
+| CLI | Check, run, test, REPL, opt-in LLVM IR build, and Phase 7 package validate/tree/audit commands |
+| Package management | Phase 7 foundation: manifest/lock validation, SemVer resolution primitives, Git tree integrity and capability audit; add/install/cache/offline/import integration are in progress |
 | Compile-time evaluation | Restricted pure literal/operator expressions with a fuel limit |
 | Diagnostics | Structured compile-time errors and source-mapped runtime locations/call stacks |
 
@@ -521,7 +524,7 @@ See [DECISIONS.md](DECISIONS.md) for the exact contracts and approval history. T
 | [Project status](STATUS.md) | Implemented features, validation snapshots, limitations, active work |
 | [Decision log](DECISIONS.md) | Approved and proposed language/runtime decisions with rationale |
 | [Phase 5 plan](docs/PHASE5-PLAN.md) | Approved ownership architecture, staged implementation, and acceptance criteria |
-| [Phase 7 package-manager proposal](docs/PHASE7-PLAN.md) | Proposed package identity, resolver, lockfile, cache, security, and capability approval contracts; no implementation authorized |
+| [Phase 7 package-manager plan](docs/PHASE7-PLAN.md) | Owner-approved D038-D040 architecture, implementation progress, security boundaries, and acceptance gates |
 | [Phase 5 baseline](docs/PHASE5-BASELINE.md) | Pre/post-COW clone measurements and benchmark environment |
 | [Shared/Weak design](docs/PHASE5-SHARED-DESIGN.md) | Approved D036 node, weak-handle, graph-edge, and safe-point collector contract plus implementation status |
 | [Changelog](CHANGELOG.md) | Chronological implementation changes |

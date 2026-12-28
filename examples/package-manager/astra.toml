@@ -1,0 +1,11 @@
+﻿[package]
+name = "sample-app"
+version = "0.1.0"
+edition = "2024"
+
+[package.capabilities]
+required = ["files.read"]
+
+[dependencies]
+textkit = { git = "https://github.com/example/textkit.git", version = "^1.2" }
+legacy_text = { package = "textkit", git = "https://github.com/example/textkit.git", version = "^2.0" }
