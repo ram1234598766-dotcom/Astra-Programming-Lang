@@ -399,20 +399,49 @@ impl std::fmt::Display for VmError {
 }
 impl std::error::Error for VmError {}
 
+/// Compile typed IR while replacing package-local nominal names with canonical IDs.
 #[must_use]
 pub fn compile(program: &IrProgram) -> BytecodeProgram {
+    let identities = &program.canonical_nominal_types;
     let mut output = BytecodeProgram {
-        enums: program.enums.clone(),
-        external_functions: program.external_functions.clone(),
-        records: program.records.clone(),
-        canonical_nominal_types: program.canonical_nominal_types.clone(),
+        canonical_nominal_types: identities.clone(),
         ..BytecodeProgram::default()
     };
+    for (name, variants) in &program.enums {
+        let canonical_name = identities.get(name).unwrap_or(name).clone();
+        let mut canonical_variants = variants.clone();
+        for variant in canonical_variants.values_mut() {
+            for payload in &mut variant.payload {
+                canonicalize_type(&mut payload.ty, identities);
+            }
+        }
+        output.enums.insert(canonical_name, canonical_variants);
+    }
+    for (name, info) in &program.records {
+        let canonical_name = identities.get(name).unwrap_or(name).clone();
+        let mut canonical_info = info.clone();
+        canonicalize_record_info(&mut canonical_info, identities);
+        output.records.insert(canonical_name, canonical_info);
+    }
+    for (name, external) in &program.external_functions {
+        let mut canonical_external = external.clone();
+        for parameter in &mut canonical_external.parameters {
+            canonicalize_type(parameter, identities);
+        }
+        canonicalize_type(&mut canonical_external.result, identities);
+        output
+            .external_functions
+            .insert(name.clone(), canonical_external);
+    }
     for function in program.functions.values() {
         let key = function.canonical_id.as_deref().unwrap_or(&function.name);
-        output
-            .functions
-            .insert(key.to_owned(), compile_function(function));
+        let mut bytecode = compile_function(function);
+        for parameter in &mut bytecode.parameter_types {
+            canonicalize_type(parameter, identities);
+        }
+        canonicalize_type(&mut bytecode.result_type, identities);
+        canonicalize_instructions(&mut bytecode.code, identities);
+        output.functions.insert(key.to_owned(), bytecode);
         if key != function.name {
             output
                 .function_aliases
@@ -422,6 +451,158 @@ pub fn compile(program: &IrProgram) -> BytecodeProgram {
     output
 }
 
+fn canonicalize_type(ty: &mut astra_ir::IrType, identities: &BTreeMap<String, String>) {
+    use astra_ir::IrType;
+    match ty {
+        IrType::Record(name) | IrType::Enum(name) => {
+            if let Some(canonical) = identities.get(name) {
+                *name = canonical.clone();
+            }
+        }
+        IrType::Optional(inner)
+        | IrType::Fallible(inner)
+        | IrType::List(inner)
+        | IrType::Set(inner)
+        | IrType::Shared(inner)
+        | IrType::Weak(inner) => canonicalize_type(inner, identities),
+        IrType::Map(key, value) => {
+            canonicalize_type(key, identities);
+            canonicalize_type(value, identities);
+        }
+        IrType::Tuple(items) => {
+            for item in items {
+                canonicalize_type(item, identities);
+            }
+        }
+        IrType::Function { parameters, result } => {
+            for parameter in parameters {
+                canonicalize_type(parameter, identities);
+            }
+            canonicalize_type(result, identities);
+        }
+        IrType::Unit | IrType::Int | IrType::Float | IrType::Bool | IrType::Str | IrType::Error => {
+        }
+    }
+}
+
+fn canonicalize_record_info(
+    info: &mut astra_ir::RecordInfo,
+    identities: &BTreeMap<String, String>,
+) {
+    for field in &mut info.fields {
+        canonicalize_type(&mut field.ty, identities);
+    }
+    for argument in &mut info.generic_arguments {
+        canonicalize_type(argument, identities);
+    }
+}
+
+fn canonicalize_instructions(
+    instructions: &mut [Instruction],
+    identities: &BTreeMap<String, String>,
+) {
+    for instruction in instructions {
+        match instruction {
+            Instruction::MakeRecord { record_name, .. }
+            | Instruction::RecordField { record_name, .. }
+            | Instruction::SetRecordField { record_name, .. } => {
+                if let Some(canonical) = identities.get(record_name) {
+                    *record_name = canonical.clone();
+                }
+            }
+            Instruction::MakeEnum { enum_name, .. } | Instruction::EnumIs { enum_name, .. } => {
+                if let Some(canonical) = identities.get(enum_name) {
+                    *enum_name = canonical.clone();
+                }
+            }
+            Instruction::MakeClosure {
+                parameters, result, ..
+            } => {
+                for parameter in parameters {
+                    canonicalize_type(parameter, identities);
+                }
+                canonicalize_type(result, identities);
+            }
+            Instruction::DeferRegister(deferred) => {
+                canonicalize_instructions(&mut deferred.instructions, identities);
+            }
+            Instruction::Push(Value::Record {
+                record_name,
+                fields,
+            }) => {
+                if let Some(canonical) = identities.get(record_name) {
+                    *record_name = canonical.clone();
+                }
+                for field in fields {
+                    canonicalize_value(field, identities);
+                }
+            }
+            Instruction::Push(Value::Enum {
+                enum_name, payload, ..
+            }) => {
+                if let Some(canonical) = identities.get(enum_name) {
+                    *enum_name = canonical.clone();
+                }
+                for value in payload {
+                    canonicalize_value(value, identities);
+                }
+            }
+            Instruction::Push(Value::Optional(Some(value)) | Value::Fallible(Ok(value))) => {
+                canonicalize_value(value, identities);
+            }
+            _ => {}
+        }
+    }
+}
+
+fn canonicalize_value(value: &mut Value, identities: &BTreeMap<String, String>) {
+    match value {
+        Value::Record {
+            record_name,
+            fields,
+        } => {
+            if let Some(canonical) = identities.get(record_name) {
+                *record_name = canonical.clone();
+            }
+            for field in fields {
+                canonicalize_value(field, identities);
+            }
+        }
+        Value::Enum {
+            enum_name, payload, ..
+        } => {
+            if let Some(canonical) = identities.get(enum_name) {
+                *enum_name = canonical.clone();
+            }
+            for value in payload {
+                canonicalize_value(value, identities);
+            }
+        }
+        Value::List(values) | Value::Tuple(values) => {
+            for value in values.iter_mut() {
+                canonicalize_value(value, identities);
+            }
+        }
+        Value::Map(values) => {
+            for value in values.values_mut() {
+                canonicalize_value(value, identities);
+            }
+        }
+        Value::Closure(closure) => {
+            for capture in &mut closure.captures {
+                canonicalize_value(capture, identities);
+            }
+            for parameter in &mut closure.parameters {
+                canonicalize_type(parameter, identities);
+            }
+            canonicalize_type(&mut closure.result, identities);
+        }
+        Value::Optional(Some(inner)) | Value::Fallible(Ok(inner)) => {
+            canonicalize_value(inner, identities);
+        }
+        _ => {}
+    }
+}
 fn compile_function(function: &IrFunction) -> BytecodeFunction {
     let mut code = Vec::new();
     let mut instruction_spans = Vec::new();
@@ -6104,6 +6285,91 @@ fn main() -> Int {
                 .get("Point")
                 .map(String::as_str),
             Some("pkg:geo@1::lib::Point")
+        );
+    }
+    #[test]
+    fn canonical_nominal_runtime_identity_separates_records_and_enums() {
+        let source = r"
+type PointV1 { x: Int }
+type PointV2 { x: Int }
+type EnvelopeV1 { point: PointV1 }
+enum ShapeV1 { Dot(PointV1), Empty }
+enum StatusV1 { Ready, Failed }
+enum StatusV2 { Ready, Failed }
+fn make_point() -> PointV1 { PointV1(x: 42) }
+fn read_point(value: PointV1) -> Int { value.x }
+fn read_other_point(value: PointV2) -> Int { value.x }
+fn make_envelope() -> EnvelopeV1 { EnvelopeV1(point: PointV1(x: 24)) }
+fn read_envelope(value: EnvelopeV1) -> Int { value.point.x }
+fn make_shape() -> ShapeV1 { ShapeV1.Dot(PointV1(x: 17)) }
+fn read_shape(value: ShapeV1) -> Int { match value { Dot(point) => point.x, Empty => 0 } }
+fn make_status() -> StatusV1 { StatusV1.Ready() }
+fn read_status(value: StatusV1) -> Int { match value { Ready => 42, Failed => 0 } }
+fn read_other_status(value: StatusV2) -> Int { match value { Ready => 99, Failed => 0 } }
+";
+        let parsed = astra_syntax::parse(source);
+        assert!(parsed.diagnostics.is_empty(), "{:?}", parsed.diagnostics);
+        let lowered = astra_ir::lower_with_canonical_nominal_types(
+            &parsed.module,
+            &[
+                ("PointV1".to_owned(), "pkg:geo@1::lib::Point".to_owned()),
+                ("PointV2".to_owned(), "pkg:geo@2::lib::Point".to_owned()),
+                (
+                    "EnvelopeV1".to_owned(),
+                    "pkg:geo@1::lib::Envelope".to_owned(),
+                ),
+                ("ShapeV1".to_owned(), "pkg:geo@1::lib::Shape".to_owned()),
+                ("StatusV1".to_owned(), "pkg:geo@1::lib::Status".to_owned()),
+                ("StatusV2".to_owned(), "pkg:geo@2::lib::Status".to_owned()),
+            ],
+        );
+        assert!(lowered.diagnostics.is_empty(), "{:?}", lowered.diagnostics);
+        let bytecode = compile(&lowered.program);
+        assert!(bytecode.records.contains_key("pkg:geo@1::lib::Point"));
+        assert!(bytecode.records.contains_key("pkg:geo@2::lib::Point"));
+        assert!(bytecode.enums.contains_key("pkg:geo@1::lib::Status"));
+        assert!(bytecode.records.contains_key("pkg:geo@1::lib::Envelope"));
+        assert!(bytecode.enums.contains_key("pkg:geo@1::lib::Shape"));
+        assert!(bytecode.enums.contains_key("pkg:geo@2::lib::Status"));
+        assert!(!bytecode.records.contains_key("PointV1"));
+        assert!(!bytecode.enums.contains_key("StatusV1"));
+
+        let vm = Vm::new(bytecode);
+        let point = vm.run("make_point", vec![]).unwrap();
+        assert!(matches!(
+            &point,
+            Value::Record { record_name, .. } if record_name == "pkg:geo@1::lib::Point"
+        ));
+        assert_eq!(
+            vm.run("read_point", vec![point.clone()]).unwrap(),
+            Value::Int(42)
+        );
+        let point_error = vm.run("read_other_point", vec![point]).unwrap_err();
+        assert!(
+            point_error.0.contains("argument type mismatch"),
+            "{point_error}"
+        );
+
+        let envelope = vm.run("make_envelope", vec![]).unwrap();
+        assert_eq!(
+            vm.run("read_envelope", vec![envelope]).unwrap(),
+            Value::Int(24)
+        );
+        let shape = vm.run("make_shape", vec![]).unwrap();
+        assert_eq!(vm.run("read_shape", vec![shape]).unwrap(), Value::Int(17));
+        let status = vm.run("make_status", vec![]).unwrap();
+        assert!(matches!(
+            &status,
+            Value::Enum { enum_name, .. } if enum_name == "pkg:geo@1::lib::Status"
+        ));
+        assert_eq!(
+            vm.run("read_status", vec![status.clone()]).unwrap(),
+            Value::Int(42)
+        );
+        let status_error = vm.run("read_other_status", vec![status]).unwrap_err();
+        assert!(
+            status_error.0.contains("argument type mismatch"),
+            "{status_error}"
         );
     }
 }
