@@ -1,4 +1,4 @@
-use astra_pkg::{LockedPackage, Lockfile};
+use astra_pkg::{LockedPackage, Lockfile, TreeEntry, canonical_tree_sha256, write_cache_archive};
 use std::collections::{BTreeMap, BTreeSet};
 use std::process::Command;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -105,5 +105,136 @@ fn package_audit_requires_explicit_approval_and_tree_displays_locked_packages() 
             .unwrap()
             .contains("text v1.2.3 [text-kit]")
     );
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn package_install_locked_offline_materializes_verified_cached_source() {
+    let root = fixture_dir();
+    let entries = vec![
+        TreeEntry {
+            path: "README.md".into(),
+            mode: 0o100_644,
+            bytes: b"cached package source".to_vec(),
+        },
+        TreeEntry {
+            path: "src/lib.astra".into(),
+            mode: 0o100_644,
+            bytes: b"pub fn answer() -> Int { 42 }".to_vec(),
+        },
+    ];
+    let hash = canonical_tree_sha256(&entries).unwrap();
+    let mut package = locked_package(true);
+    package.tree_sha256 = hash.clone();
+    package.required_capabilities.clear();
+    package.approved_capabilities.clear();
+    let lock = Lockfile {
+        lock_version: 1,
+        packages: vec![package],
+    };
+    let lock_path = root.join("astra.lock");
+    std::fs::write(&lock_path, lock.to_toml().unwrap()).unwrap();
+    let cache = root
+        .join(".astra/cache/sha256")
+        .join(format!("{hash}.aspk"));
+    write_cache_archive(&cache, &entries, &hash).unwrap();
+
+    let output = Command::new(env!("CARGO_BIN_EXE_astra"))
+        .args([
+            "package",
+            "install",
+            "--locked",
+            "--offline",
+            lock_path.to_str().unwrap(),
+        ])
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(
+        String::from_utf8(output.stdout)
+            .unwrap()
+            .contains("1 newly installed")
+    );
+    assert_eq!(
+        std::fs::read(root.join(".astra/packages/text/README.md")).unwrap(),
+        b"cached package source"
+    );
+
+    let second = Command::new(env!("CARGO_BIN_EXE_astra"))
+        .args([
+            "package",
+            "install",
+            "--locked",
+            "--offline",
+            lock_path.to_str().unwrap(),
+        ])
+        .output()
+        .unwrap();
+    assert!(
+        second.status.success(),
+        "{}",
+        String::from_utf8_lossy(&second.stderr)
+    );
+    assert!(
+        String::from_utf8(second.stdout)
+            .unwrap()
+            .contains("1 already present")
+    );
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn package_install_locked_offline_fails_on_missing_cache_and_unapproved_capabilities() {
+    let root = fixture_dir();
+    let lock_path = root.join("astra.lock");
+    let missing_cache = Lockfile {
+        lock_version: 1,
+        packages: vec![locked_package(true)],
+    };
+    std::fs::write(&lock_path, missing_cache.to_toml().unwrap()).unwrap();
+    let missing = Command::new(env!("CARGO_BIN_EXE_astra"))
+        .args([
+            "package",
+            "install",
+            "--locked",
+            "--offline",
+            lock_path.to_str().unwrap(),
+        ])
+        .output()
+        .unwrap();
+    assert_eq!(missing.status.code(), Some(1));
+    assert!(
+        String::from_utf8(missing.stderr)
+            .unwrap()
+            .contains("offline cache miss")
+    );
+    assert!(!root.join(".astra/packages/text").exists());
+
+    let unapproved = Lockfile {
+        lock_version: 1,
+        packages: vec![locked_package(false)],
+    };
+    std::fs::write(&lock_path, unapproved.to_toml().unwrap()).unwrap();
+    let approval = Command::new(env!("CARGO_BIN_EXE_astra"))
+        .args([
+            "package",
+            "install",
+            "--locked",
+            "--offline",
+            lock_path.to_str().unwrap(),
+        ])
+        .output()
+        .unwrap();
+    assert_eq!(approval.status.code(), Some(1));
+    assert!(
+        String::from_utf8(approval.stderr)
+            .unwrap()
+            .contains("explicit approval")
+    );
+    assert!(!root.join(".astra").exists());
     std::fs::remove_dir_all(root).unwrap();
 }

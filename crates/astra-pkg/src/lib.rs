@@ -7,6 +7,7 @@ use semver::{Version, VersionReq};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
+use std::io::Write;
 use std::path::{Component, Path, PathBuf};
 use std::process::{Command, Output};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -21,6 +22,8 @@ const MAX_FILES: usize = 10_000;
 const MAX_PACKAGES: usize = 1_024;
 const MAX_DIRECT_DEPENDENCIES: usize = 256;
 const MAX_TREE_LISTING_BYTES: usize = 2 * 1024 * 1024;
+const MAX_TREE_ARCHIVE_BYTES: u64 = 128 * 1024 * 1024;
+const TREE_ARCHIVE_MAGIC: &[u8] = b"ASTRAPKG\0\x01";
 const MAX_FILE_BYTES: u64 = 16 * 1024 * 1024;
 const MAX_TREE_BYTES: u64 = 64 * 1024 * 1024;
 
@@ -1062,6 +1065,522 @@ pub fn fetch_git_tag(source: &str, tag: &str, destination: &Path) -> Result<Stri
     Ok(commit)
 }
 
+/// Summary of a locked package installation.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct InstallReport {
+    pub packages: usize,
+    pub cache_hits: usize,
+    pub fetched: usize,
+    pub installed: usize,
+    pub already_installed: usize,
+}
+
+/// Encode a validated package tree in the versioned Astra cache-archive format.
+///
+/// # Errors
+/// Returns an error if any path, mode, or size violates the package tree limits.
+pub fn encode_tree_archive(entries: &[TreeEntry]) -> Result<Vec<u8>, PackageError> {
+    let _ = canonical_tree_sha256(entries)?;
+    let mut sorted = entries.to_vec();
+    sorted.sort_by(|left, right| left.path.as_bytes().cmp(right.path.as_bytes()));
+    let mut output = Vec::new();
+    output.extend_from_slice(TREE_ARCHIVE_MAGIC);
+    output.extend_from_slice(
+        &u32::try_from(sorted.len())
+            .map_err(|_| PackageError::UnsafeTree("too many files".into()))?
+            .to_be_bytes(),
+    );
+    for entry in sorted {
+        let path = entry.path.as_bytes();
+        let path_len = u32::try_from(path.len())
+            .map_err(|_| PackageError::UnsafeTree("package path is too long".into()))?;
+        output.extend_from_slice(&path_len.to_be_bytes());
+        output.extend_from_slice(path);
+        output.extend_from_slice(&entry.mode.to_be_bytes());
+        output.extend_from_slice(
+            &u64::try_from(entry.bytes.len())
+                .map_err(|_| PackageError::UnsafeTree("file length overflow".into()))?
+                .to_be_bytes(),
+        );
+        output.extend_from_slice(&entry.bytes);
+        if u64::try_from(output.len()).unwrap_or(u64::MAX) > MAX_TREE_ARCHIVE_BYTES {
+            return Err(PackageError::UnsafeTree(
+                "encoded package archive exceeds the size limit".into(),
+            ));
+        }
+    }
+    Ok(output)
+}
+
+/// Decode and validate an Astra package cache archive.
+///
+/// # Errors
+/// Returns an error for invalid framing, unsafe paths/modes, size abuse, or trailing bytes.
+pub fn decode_tree_archive(bytes: &[u8]) -> Result<Vec<TreeEntry>, PackageError> {
+    if u64::try_from(bytes.len()).unwrap_or(u64::MAX) > MAX_TREE_ARCHIVE_BYTES {
+        return Err(PackageError::UnsafeTree(
+            "package archive exceeds the size limit".into(),
+        ));
+    }
+    if !bytes.starts_with(TREE_ARCHIVE_MAGIC) {
+        return Err(PackageError::UnsafeTree(
+            "invalid Astra package archive magic/version".into(),
+        ));
+    }
+    let mut cursor = TREE_ARCHIVE_MAGIC.len();
+    let count = read_archive_u32(bytes, &mut cursor)? as usize;
+    if count > MAX_FILES {
+        return Err(PackageError::UnsafeTree(
+            "package archive contains too many files".into(),
+        ));
+    }
+    let mut entries = Vec::with_capacity(count);
+    let mut previous: Option<String> = None;
+    let mut total = 0_u64;
+    for _ in 0..count {
+        let path_len = read_archive_u32(bytes, &mut cursor)? as usize;
+        if path_len == 0 || path_len > 4_096 {
+            return Err(PackageError::UnsafeTree(
+                "invalid package archive path length".into(),
+            ));
+        }
+        let path_bytes = read_archive_slice(bytes, &mut cursor, path_len)?;
+        let path = std::str::from_utf8(path_bytes)
+            .map_err(|_| PackageError::UnsafeTree("package archive path is not UTF-8".into()))?
+            .to_owned();
+        validate_tree_path(&path)?;
+        if previous
+            .as_ref()
+            .is_some_and(|previous| previous.as_bytes() >= path.as_bytes())
+        {
+            return Err(PackageError::UnsafeTree(
+                "package archive paths are not unique and canonically sorted".into(),
+            ));
+        }
+        previous = Some(path.clone());
+        let mode = read_archive_u32(bytes, &mut cursor)?;
+        if !matches!(mode, 0o100_644 | 0o100_755) {
+            return Err(PackageError::UnsafeTree(format!(
+                "unsupported package archive mode {mode:o}"
+            )));
+        }
+        let length = read_archive_u64(bytes, &mut cursor)?;
+        if length > MAX_FILE_BYTES {
+            return Err(PackageError::UnsafeTree(format!(
+                "package archive file '{path}' exceeds the per-file size limit"
+            )));
+        }
+        total = total
+            .checked_add(length)
+            .ok_or_else(|| PackageError::UnsafeTree("package archive size overflow".into()))?;
+        if total > MAX_TREE_BYTES {
+            return Err(PackageError::UnsafeTree(
+                "package archive exceeds the expanded size limit".into(),
+            ));
+        }
+        let content = read_archive_slice(
+            bytes,
+            &mut cursor,
+            usize::try_from(length)
+                .map_err(|_| PackageError::UnsafeTree("file length overflow".into()))?,
+        )?
+        .to_vec();
+        entries.push(TreeEntry {
+            path,
+            mode,
+            bytes: content,
+        });
+    }
+    if cursor != bytes.len() {
+        return Err(PackageError::UnsafeTree(
+            "package archive contains trailing data".into(),
+        ));
+    }
+    canonical_tree_sha256(&entries)?;
+    Ok(entries)
+}
+
+fn read_archive_slice<'a>(
+    bytes: &'a [u8],
+    cursor: &mut usize,
+    length: usize,
+) -> Result<&'a [u8], PackageError> {
+    let end = cursor
+        .checked_add(length)
+        .ok_or_else(|| PackageError::UnsafeTree("package archive offset overflow".into()))?;
+    let slice = bytes
+        .get(*cursor..end)
+        .ok_or_else(|| PackageError::UnsafeTree("truncated package archive".into()))?;
+    *cursor = end;
+    Ok(slice)
+}
+
+fn read_archive_u32(bytes: &[u8], cursor: &mut usize) -> Result<u32, PackageError> {
+    let raw: [u8; 4] = read_archive_slice(bytes, cursor, 4)?
+        .try_into()
+        .map_err(|_| PackageError::UnsafeTree("truncated package archive integer".into()))?;
+    Ok(u32::from_be_bytes(raw))
+}
+
+fn read_archive_u64(bytes: &[u8], cursor: &mut usize) -> Result<u64, PackageError> {
+    let raw: [u8; 8] = read_archive_slice(bytes, cursor, 8)?
+        .try_into()
+        .map_err(|_| PackageError::UnsafeTree("truncated package archive integer".into()))?;
+    Ok(u64::from_be_bytes(raw))
+}
+
+/// Write a verified tree to its content-addressed cache archive using an atomic same-directory rename.
+///
+/// # Errors
+/// Returns an error for hash mismatch, unsafe parent directories, existing corrupt entries, or I/O failures.
+pub fn write_cache_archive(
+    path: &Path,
+    entries: &[TreeEntry],
+    expected_hash: &str,
+) -> Result<(), PackageError> {
+    let actual_hash = canonical_tree_sha256(entries)?;
+    if actual_hash != expected_hash {
+        return Err(PackageError::UnsafeTree(
+            "refusing to cache a tree whose SHA-256 does not match the lockfile".into(),
+        ));
+    }
+    let archive = encode_tree_archive(entries)?;
+    let parent = path
+        .parent()
+        .filter(|parent| !parent.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."));
+    ensure_no_symlink_components(parent)?;
+    std::fs::create_dir_all(parent).map_err(|error| PackageError::Io(error.to_string()))?;
+    ensure_no_symlink_components(parent)?;
+    if path.exists() || path.symlink_metadata().is_ok() {
+        let cached = read_cache_archive(path, expected_hash)?;
+        if canonical_tree_sha256(&cached)? == expected_hash {
+            return Ok(());
+        }
+        return Err(PackageError::UnsafeTree(
+            "existing content-addressed cache entry is corrupt".into(),
+        ));
+    }
+    let sequence = NEXT_TEMP_DIRECTORY.fetch_add(1, Ordering::Relaxed);
+    let file_name = path
+        .file_name()
+        .and_then(|name| name.to_str())
+        .ok_or_else(|| PackageError::Io("invalid cache archive name".into()))?;
+    let temporary = parent.join(format!(
+        ".{file_name}.tmp-{}-{sequence}",
+        std::process::id()
+    ));
+    let mut file = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&temporary)
+        .map_err(|error| PackageError::Io(format!("cannot create cache staging file: {error}")))?;
+    let result = (|| {
+        file.write_all(&archive)
+            .map_err(|error| PackageError::Io(error.to_string()))?;
+        file.sync_all()
+            .map_err(|error| PackageError::Io(error.to_string()))?;
+        drop(file);
+        std::fs::rename(&temporary, path).map_err(|error| PackageError::Io(error.to_string()))?;
+        Ok(())
+    })();
+    if result.is_err() {
+        let _ = std::fs::remove_file(&temporary);
+        if path.exists() || path.symlink_metadata().is_ok() {
+            return read_cache_archive(path, expected_hash).map(|_| ());
+        }
+    }
+    result
+}
+
+/// Read a content-addressed archive and verify its canonical tree hash against the lockfile.
+///
+/// # Errors
+/// Returns an error for symlinked/non-file cache entries, malformed archives, or integrity mismatches.
+pub fn read_cache_archive(
+    path: &Path,
+    expected_hash: &str,
+) -> Result<Vec<TreeEntry>, PackageError> {
+    let metadata =
+        std::fs::symlink_metadata(path).map_err(|error| PackageError::Io(error.to_string()))?;
+    if metadata.file_type().is_symlink()
+        || !metadata.is_file()
+        || metadata.len() > MAX_TREE_ARCHIVE_BYTES
+    {
+        return Err(PackageError::UnsafeTree(
+            "cache entry is not a regular bounded archive file".into(),
+        ));
+    }
+    let bytes = std::fs::read(path).map_err(|error| PackageError::Io(error.to_string()))?;
+    let entries = decode_tree_archive(&bytes)?;
+    let actual_hash = canonical_tree_sha256(&entries)?;
+    if actual_hash != expected_hash {
+        return Err(PackageError::UnsafeTree(format!(
+            "cache integrity mismatch: expected {expected_hash}, found {actual_hash}"
+        )));
+    }
+    Ok(entries)
+}
+
+/// Install every package in a validated lockfile from verified cache entries or exact Git tags.
+///
+/// The operation is data-only: no package source, build script, hook, or executable is run.
+/// With offline mode enabled, this function never invokes Git or attempts network access.
+///
+/// # Errors
+/// Returns an error for missing capability consent, cache misses in offline mode, tag/commit drift,
+/// content-hash mismatches, unsafe installed trees, or filesystem/Git failures.
+#[allow(clippy::too_many_lines)] // Keep lock, consent, cache preflight, fetch, and install ordering explicit.
+pub fn install_locked_packages(
+    lock: &Lockfile,
+    project_root: &Path,
+    offline: bool,
+) -> Result<InstallReport, PackageError> {
+    lock.validate()?;
+    for package in &lock.packages {
+        let missing = package
+            .required_capabilities
+            .difference(&package.approved_capabilities)
+            .cloned()
+            .collect::<Vec<_>>();
+        if !missing.is_empty() {
+            return Err(PackageError::Resolution(format!(
+                "package '{}' requires explicit approval for: {}",
+                package.alias,
+                missing.join(", ")
+            )));
+        }
+    }
+
+    ensure_no_symlink_components(project_root)?;
+    let cache_root = project_root.join(".astra/cache/sha256");
+    let packages_root = project_root.join(".astra/packages");
+    let temp_root = project_root.join(".astra/tmp");
+    let mut packages = lock.packages.iter().collect::<Vec<_>>();
+    packages.sort_by(|left, right| left.alias.cmp(&right.alias));
+
+    // Offline mode validates every archive before creating or modifying the install tree.
+    if offline {
+        for package in &packages {
+            let cache_path = cache_root.join(format!("{}.aspk", package.tree_sha256));
+            let parent = cache_path
+                .parent()
+                .filter(|parent| !parent.as_os_str().is_empty())
+                .unwrap_or_else(|| Path::new("."));
+            ensure_no_symlink_components(parent)?;
+            match std::fs::symlink_metadata(&cache_path) {
+                Ok(_) => {
+                    read_cache_archive(&cache_path, &package.tree_sha256)?;
+                }
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                    return Err(PackageError::Resolution(format!(
+                        "offline cache miss for '{}' (tree {})",
+                        package.alias, package.tree_sha256
+                    )));
+                }
+                Err(error) => return Err(PackageError::Io(error.to_string())),
+            }
+        }
+    }
+
+    for directory in [&cache_root, &packages_root, &temp_root] {
+        ensure_no_symlink_components(directory)?;
+        std::fs::create_dir_all(directory).map_err(|error| PackageError::Io(error.to_string()))?;
+        ensure_no_symlink_components(directory)?;
+    }
+
+    let mut report = InstallReport {
+        packages: packages.len(),
+        ..InstallReport::default()
+    };
+
+    // Resolve/fetch and verify every locked tree before installing any package source.
+    for package in &packages {
+        let cache_path = cache_root.join(format!("{}.aspk", package.tree_sha256));
+        match std::fs::symlink_metadata(&cache_path) {
+            Ok(_) => {
+                read_cache_archive(&cache_path, &package.tree_sha256)?;
+                report.cache_hits += 1;
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                if offline {
+                    return Err(PackageError::Resolution(format!(
+                        "offline cache miss for '{}' (tree {})",
+                        package.alias, package.tree_sha256
+                    )));
+                }
+                let sequence = NEXT_TEMP_DIRECTORY.fetch_add(1, Ordering::Relaxed);
+                let repository = temp_root.join(format!(
+                    "git-{}-{}-{sequence}",
+                    package.alias,
+                    std::process::id()
+                ));
+                let result = (|| {
+                    let commit = fetch_git_tag(&package.source, &package.tag, &repository)?;
+                    if !commit.eq_ignore_ascii_case(&package.commit) {
+                        return Err(PackageError::Git(format!(
+                            "tag '{}' for '{}' moved: lock records {}, remote resolves to {}",
+                            package.tag, package.alias, package.commit, commit
+                        )));
+                    }
+                    let entries = read_git_tree(&repository, &commit)?;
+                    let actual_hash = canonical_tree_sha256(&entries)?;
+                    if actual_hash != package.tree_sha256 {
+                        return Err(PackageError::UnsafeTree(format!(
+                            "package '{}' content hash mismatch: lock records {}, fetched tree is {}",
+                            package.alias, package.tree_sha256, actual_hash
+                        )));
+                    }
+                    Ok(entries)
+                })();
+                let _ = std::fs::remove_dir_all(&repository);
+                let entries = result?;
+                write_cache_archive(&cache_path, &entries, &package.tree_sha256)?;
+                report.fetched += 1;
+            }
+            Err(error) => return Err(PackageError::Io(error.to_string())),
+        }
+    }
+
+    // Preflight existing install destinations before writing any new package directory.
+    for package in &packages {
+        let destination = packages_root.join(&package.alias);
+        match std::fs::symlink_metadata(&destination) {
+            Ok(_) => {
+                let expected = read_cache_archive(
+                    &cache_root.join(format!("{}.aspk", package.tree_sha256)),
+                    &package.tree_sha256,
+                )?;
+                let installed = read_directory_tree(&destination)?;
+                if !same_tree_content(&expected, &installed) {
+                    return Err(PackageError::UnsafeTree(format!(
+                        "installed package '{}' differs from its locked content; refusing to overwrite it",
+                        package.alias
+                    )));
+                }
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(error) => return Err(PackageError::Io(error.to_string())),
+        }
+    }
+
+    for package in &packages {
+        let cache_path = cache_root.join(format!("{}.aspk", package.tree_sha256));
+        let entries = read_cache_archive(&cache_path, &package.tree_sha256)?;
+        let destination = packages_root.join(&package.alias);
+        match std::fs::symlink_metadata(&destination) {
+            Ok(_) => report.already_installed += 1,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                materialize_tree(&entries, &destination)?;
+                report.installed += 1;
+            }
+            Err(error) => return Err(PackageError::Io(error.to_string())),
+        }
+    }
+    Ok(report)
+}
+fn read_directory_tree(root: &Path) -> Result<Vec<TreeEntry>, PackageError> {
+    let root_metadata =
+        std::fs::symlink_metadata(root).map_err(|error| PackageError::Io(error.to_string()))?;
+    if root_metadata.file_type().is_symlink() || !root_metadata.is_dir() {
+        return Err(PackageError::UnsafeTree(format!(
+            "installed package path '{}' is not a real directory",
+            root.display()
+        )));
+    }
+    let mut pending = vec![root.to_path_buf()];
+    let mut entries = Vec::new();
+    let mut total = 0_u64;
+    while let Some(directory) = pending.pop() {
+        let mut children = std::fs::read_dir(&directory)
+            .map_err(|error| PackageError::Io(error.to_string()))?
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(|error| PackageError::Io(error.to_string()))?;
+        children.sort_by_key(std::fs::DirEntry::file_name);
+        for child in children {
+            let path = child.path();
+            let metadata = std::fs::symlink_metadata(&path)
+                .map_err(|error| PackageError::Io(error.to_string()))?;
+            if metadata.file_type().is_symlink() {
+                return Err(PackageError::UnsafeTree(format!(
+                    "installed package contains symlink '{}'",
+                    path.display()
+                )));
+            }
+            if metadata.is_dir() {
+                pending.push(path);
+            } else if metadata.is_file() {
+                if entries.len() >= MAX_FILES {
+                    return Err(PackageError::UnsafeTree(
+                        "installed package contains too many files".into(),
+                    ));
+                }
+                let relative = path
+                    .strip_prefix(root)
+                    .map_err(|error| PackageError::Io(error.to_string()))?;
+                let relative = relative
+                    .to_str()
+                    .ok_or_else(|| {
+                        PackageError::UnsafeTree("installed package path is not UTF-8".into())
+                    })?
+                    .replace('\\', "/");
+                validate_tree_path(&relative)?;
+                if metadata.len() > MAX_FILE_BYTES {
+                    return Err(PackageError::UnsafeTree(format!(
+                        "installed package file '{relative}' exceeds the size limit"
+                    )));
+                }
+                total = total.checked_add(metadata.len()).ok_or_else(|| {
+                    PackageError::UnsafeTree("installed package size overflow".into())
+                })?;
+                if total > MAX_TREE_BYTES {
+                    return Err(PackageError::UnsafeTree(
+                        "installed package exceeds the size limit".into(),
+                    ));
+                }
+                let bytes =
+                    std::fs::read(&path).map_err(|error| PackageError::Io(error.to_string()))?;
+                #[cfg(unix)]
+                let mode = {
+                    use std::os::unix::fs::PermissionsExt;
+                    if metadata.permissions().mode() & 0o111 != 0 {
+                        0o100_755
+                    } else {
+                        0o100_644
+                    }
+                };
+                #[cfg(not(unix))]
+                let mode = 0o100_644;
+                entries.push(TreeEntry {
+                    path: relative,
+                    mode,
+                    bytes,
+                });
+            } else {
+                return Err(PackageError::UnsafeTree(format!(
+                    "installed package contains a special file '{}'",
+                    path.display()
+                )));
+            }
+        }
+    }
+    entries.sort_by(|left, right| left.path.as_bytes().cmp(right.path.as_bytes()));
+    canonical_tree_sha256(&entries)?;
+    Ok(entries)
+}
+fn same_tree_content(expected: &[TreeEntry], actual: &[TreeEntry]) -> bool {
+    if expected.len() != actual.len() {
+        return false;
+    }
+    let mut expected = expected.iter().collect::<Vec<_>>();
+    let mut actual = actual.iter().collect::<Vec<_>>();
+    expected.sort_by(|left, right| left.path.as_bytes().cmp(right.path.as_bytes()));
+    actual.sort_by(|left, right| left.path.as_bytes().cmp(right.path.as_bytes()));
+    expected
+        .iter()
+        .zip(actual.iter())
+        .all(|(left, right)| left.path == right.path && left.bytes == right.bytes)
+}
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1404,5 +1923,150 @@ text = { git = "github:owner/text@v2.0.0", version = "^1.2" }
 "#;
         assert!(Manifest::parse(mismatch).is_err());
         assert!(validate_git_source("github:owner/text@main").is_err());
+    }
+    #[test]
+    fn cache_archive_roundtrips_and_rejects_trailing_data() {
+        let entries = vec![
+            TreeEntry {
+                path: "src/lib.astra".into(),
+                mode: 0o100_644,
+                bytes: b"pub fn answer() -> Int { 42 }".to_vec(),
+            },
+            TreeEntry {
+                path: "README.md".into(),
+                mode: 0o100_644,
+                bytes: b"Astra package".to_vec(),
+            },
+        ];
+        let archive = encode_tree_archive(&entries).unwrap();
+        let decoded = decode_tree_archive(&archive).unwrap();
+        assert_eq!(
+            canonical_tree_sha256(&decoded).unwrap(),
+            canonical_tree_sha256(&entries).unwrap()
+        );
+        let mut trailing = archive.clone();
+        trailing.push(0);
+        assert!(decode_tree_archive(&trailing).is_err());
+        let mut wrong_magic = archive;
+        wrong_magic[0] ^= 0xff;
+        assert!(decode_tree_archive(&wrong_magic).is_err());
+    }
+
+    #[test]
+    fn offline_locked_install_uses_verified_cache_and_is_idempotent() {
+        let project = std::env::temp_dir().join(format!(
+            "astra-pkg-install-{}-{}",
+            std::process::id(),
+            NEXT_TEMP_DIRECTORY.fetch_add(1, Ordering::Relaxed)
+        ));
+        std::fs::create_dir_all(&project).unwrap();
+        let entries = vec![
+            TreeEntry {
+                path: "src/lib.astra".into(),
+                mode: 0o100_644,
+                bytes: b"pub fn answer() -> Int { 42 }".to_vec(),
+            },
+            TreeEntry {
+                path: "README.md".into(),
+                mode: 0o100_644,
+                bytes: b"Astra package".to_vec(),
+            },
+        ];
+        let hash = canonical_tree_sha256(&entries).unwrap();
+        let mut package = locked_package("text", "1.2.3");
+        package.tree_sha256 = hash.clone();
+        package.required_capabilities.clear();
+        package.approved_capabilities.clear();
+        let lock = Lockfile {
+            lock_version: 1,
+            packages: vec![package],
+        };
+        let cache = project
+            .join(".astra/cache/sha256")
+            .join(format!("{hash}.aspk"));
+        write_cache_archive(&cache, &entries, &hash).unwrap();
+
+        let first = install_locked_packages(&lock, &project, true).unwrap();
+        assert_eq!(first.cache_hits, 1);
+        assert_eq!(first.installed, 1);
+        assert_eq!(
+            std::fs::read(project.join(".astra/packages/text/README.md")).unwrap(),
+            b"Astra package"
+        );
+
+        let second = install_locked_packages(&lock, &project, true).unwrap();
+        assert_eq!(second.cache_hits, 1);
+        assert_eq!(second.already_installed, 1);
+        std::fs::remove_dir_all(project).unwrap();
+    }
+
+    #[test]
+    fn offline_install_fails_closed_on_cache_miss_or_missing_capability_approval() {
+        let project = std::env::temp_dir().join(format!(
+            "astra-pkg-offline-{}-{}",
+            std::process::id(),
+            NEXT_TEMP_DIRECTORY.fetch_add(1, Ordering::Relaxed)
+        ));
+        std::fs::create_dir_all(&project).unwrap();
+        let mut package = locked_package("text", "1.2.3");
+        package.required_capabilities.clear();
+        package.approved_capabilities.clear();
+        let lock = Lockfile {
+            lock_version: 1,
+            packages: vec![package.clone()],
+        };
+        assert!(
+            matches!(install_locked_packages(&lock, &project, true), Err(PackageError::Resolution(message)) if message.contains("offline cache miss"))
+        );
+
+        package.required_capabilities.insert("files.read".into());
+        let unapproved = Lockfile {
+            lock_version: 1,
+            packages: vec![package],
+        };
+        assert!(
+            matches!(install_locked_packages(&unapproved, &project, true), Err(PackageError::Resolution(message)) if message.contains("explicit approval"))
+        );
+        std::fs::remove_dir_all(project).unwrap();
+    }
+
+    #[test]
+    fn cache_integrity_and_installed_tree_are_checked_before_reuse() {
+        let project = std::env::temp_dir().join(format!(
+            "astra-pkg-cache-tamper-{}-{}",
+            std::process::id(),
+            NEXT_TEMP_DIRECTORY.fetch_add(1, Ordering::Relaxed)
+        ));
+        std::fs::create_dir_all(&project).unwrap();
+        let entries = vec![TreeEntry {
+            path: "README.md".into(),
+            mode: 0o100_644,
+            bytes: b"locked".to_vec(),
+        }];
+        let hash = canonical_tree_sha256(&entries).unwrap();
+        let mut package = locked_package("text", "1.2.3");
+        package.tree_sha256 = hash.clone();
+        package.required_capabilities.clear();
+        package.approved_capabilities.clear();
+        let lock = Lockfile {
+            lock_version: 1,
+            packages: vec![package],
+        };
+        let cache = project
+            .join(".astra/cache/sha256")
+            .join(format!("{hash}.aspk"));
+        write_cache_archive(&cache, &entries, &hash).unwrap();
+        let mut corrupted = std::fs::read(&cache).unwrap();
+        corrupted.push(0);
+        std::fs::write(&cache, corrupted).unwrap();
+        assert!(install_locked_packages(&lock, &project, true).is_err());
+        assert!(!project.join(".astra/packages/text").exists());
+        std::fs::remove_file(&cache).unwrap();
+        write_cache_archive(&cache, &entries, &hash).unwrap();
+        let installed = project.join(".astra/packages/text");
+        install_locked_packages(&lock, &project, true).unwrap();
+        std::fs::write(installed.join("README.md"), b"modified").unwrap();
+        assert!(install_locked_packages(&lock, &project, true).is_err());
+        std::fs::remove_dir_all(project).unwrap();
     }
 }
