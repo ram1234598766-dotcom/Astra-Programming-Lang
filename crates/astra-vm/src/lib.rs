@@ -270,6 +270,7 @@ pub enum Instruction {
     MakeShared,
     SharedGet,
     SharedSet,
+    SharedUpdate,
     SharedDowngrade,
     WeakUpgrade,
     MakeSome,
@@ -913,6 +914,11 @@ fn compile_expr_with_spans(
             compile_expr_with_spans(shared, code, instruction_spans);
             compile_expr_with_spans(value, code, instruction_spans);
             code.push(Instruction::SharedSet);
+        }
+        IrExprKind::SharedUpdate { shared, update } => {
+            compile_expr_with_spans(shared, code, instruction_spans);
+            compile_expr_with_spans(update, code, instruction_spans);
+            code.push(Instruction::SharedUpdate);
         }
         IrExprKind::SharedDowngrade(value) => {
             compile_expr_with_spans(value, code, instruction_spans);
@@ -1799,6 +1805,40 @@ impl Vm {
                         };
                         handle
                             .set(value)
+                            .map_err(|error| VmError::new(error.to_string()))?;
+                        stack.push(Value::Unit);
+                    }
+                    Instruction::SharedUpdate => {
+                        let callback = pop(&mut stack)?;
+                        let Value::Closure(closure) = callback else {
+                            return Err(VmError::new(
+                                "Shared.update callback is not a closure".into(),
+                            ));
+                        };
+                        let shared = pop(&mut stack)?;
+                        let Value::Shared(handle) = shared else {
+                            return Err(VmError::new(
+                                "Shared.update receiver is not a Shared value".into(),
+                            ));
+                        };
+                        handle
+                            .update(|snapshot| {
+                                let mut combined = closure.captures.clone();
+                                combined.push(snapshot);
+                                self.execute(
+                                    &closure.function,
+                                    combined,
+                                    depth + 1,
+                                    requested_slots,
+                                    remaining_instructions,
+                                    remaining_collection_elements,
+                                    remaining_allocation_bytes,
+                                    tracker,
+                                    None,
+                                    None,
+                                )
+                                .map_err(|_| ShareError::UpdateFailed)
+                            })
                             .map_err(|error| VmError::new(error.to_string()))?;
                         stack.push(Value::Unit);
                     }

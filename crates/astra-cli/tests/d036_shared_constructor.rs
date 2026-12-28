@@ -86,3 +86,42 @@ fn weak_upgrade_returns_the_live_shared_value_in_the_vm() {
     );
     assert_eq!(String::from_utf8_lossy(&output.stdout).trim(), "42");
 }
+
+#[test]
+fn shared_update_invokes_a_typed_callback_in_the_vm() {
+    let path = source_file(
+        "fn main() -> Int { let value: Shared<Int> = Shared(41)\n let increment = 1\n value.update((current: Int) => current + increment)\n value.get() }\n",
+    );
+    let output = Command::new(env!("CARGO_BIN_EXE_astra"))
+        .arg("run")
+        .arg(&path)
+        .output()
+        .expect("run Astra CLI");
+    let _ = fs::remove_file(&path);
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(String::from_utf8_lossy(&output.stdout).trim(), "42");
+}
+
+#[test]
+fn shared_update_rejects_a_callback_that_changes_the_observed_version() {
+    let path = source_file(
+        "fn main() -> Int { let value: Shared<Int> = Shared(41)\n value.update((current: Int) => { value.set(99)\n current + 1 })\n value.get() }\n",
+    );
+    let output = Command::new(env!("CARGO_BIN_EXE_astra"))
+        .arg("run")
+        .arg(&path)
+        .output()
+        .expect("run Astra CLI");
+    let _ = fs::remove_file(&path);
+    assert!(!output.status.success());
+    assert!(
+        String::from_utf8_lossy(&output.stderr)
+            .contains("changed while an update was being computed"),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+}
