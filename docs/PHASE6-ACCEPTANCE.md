@@ -1,6 +1,6 @@
 # Phase 6 acceptance report
 
-**Status:** Accepted by the project owner on 2026-12-28. The `v0.0.4` Windows x64 preview publication follows the acceptance-documentation merge.
+**Status:** Accepted by the project owner and published as the `v0.0.4` Windows x64 preview on 2026-12-28.
 
 ## Accepted scope
 
@@ -22,7 +22,7 @@ Final PR-head validation run [52292157640](https://github.com/ram1234598766-dotc
 - `Native FFI (ubuntu-latest)` - optional interpreter FFI bridge tests on Linux x64.
 - `Native FFI (windows-latest)` - optional interpreter FFI bridge tests on Windows x64.
 
-Post-merge `main` run [52292495815](https://github.com/ram1234598766-dotcom/Astra-Programming-Lang/actions/runs/52292495815) passed the same four jobs on merge commit `29a269e5e9c6071e8245997c53975a6321b00c82`.
+Post-merge `main` run [52292495815](https://github.com/ram1234598766-dotcom/Astra-Programming-Lang/actions/runs/52292495815) passed the same four jobs on merge commit `29a269e5e9c6071e8245997c53975a6321b00c82`. The acceptance-documentation merge also passed all four jobs in PR run [52293054588](https://github.com/ram1234598766-dotcom/Astra-Programming-Lang/actions/runs/52293054588) and post-merge `main` run [52293434654](https://github.com/ram1234598766-dotcom/Astra-Programming-Lang/actions/runs/52293434654).
 
 ## Local validation
 
@@ -43,6 +43,13 @@ On the connected Windows x64 development device:
 - The default CLI release does not bundle LLVM or the optional interpreter FFI bridge.
 - The embedded standard-library modules are VM-only. User-defined source-file module loading and custom aliases are deferred. `std.json` exposes canonical JSON text only. Filesystem, time, random, network, process, environment, database, browser, and AI APIs are not part of this release.
 
+## Release verification
+
+- Published preview: [Astra v0.0.4](https://github.com/ram1234598766-dotcom/Astra-Programming-Lang/releases/tag/v0.0.4). The annotated `v0.0.4` tag targets accepted main commit `c4e9283e0cf87252de2925636f2cacb1ca78737a`.
+- Release workflow run [52293708873](https://github.com/ram1234598766-dotcom/Astra-Programming-Lang/actions/runs/52293708873) passed validation, Windows x64 CLI build, ZIP packaging, checksum generation, and GitHub release publishing.
+- Assets: [astra-windows-x86_64.zip](https://github.com/ram1234598766-dotcom/Astra-Programming-Lang/releases/download/v0.0.4/astra-windows-x86_64.zip) and [SHA256SUMS.txt](https://github.com/ram1234598766-dotcom/Astra-Programming-Lang/releases/download/v0.0.4/SHA256SUMS.txt).
+- The downloaded ZIP checksum was independently verified against the manifest: `a7d86fe9b2d58ab8504ef13f0245517be001e44ae85b0bdda914689ba5523d63`.
+
 ## Decision
 
-All Phase 6 acceptance gates in `docs/PHASE6-PLAN.md` passed. Phase 6 is accepted for the scope above. The `v0.0.4` preview is the release artifact for this accepted phase; it must not be interpreted as production-ready or as expanding the documented native/stdlib support boundaries.
+All Phase 6 acceptance gates in `docs/PHASE6-PLAN.md` passed. Phase 6 is accepted and published for the scope above. The `v0.0.4` preview must not be interpreted as production-ready or as expanding the documented native/stdlib support boundaries.

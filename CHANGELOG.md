@@ -10,6 +10,8 @@ The project is in pre-release development. Changes remain under **Unreleased** u
 
 ### Phase 6 standard library and native FFI
 
+- Published the Windows x64 preview as [v0.0.4](https://github.com/ram1234598766-dotcom/Astra-Programming-Lang/releases/tag/v0.0.4). The release workflow [52293708873](https://github.com/ram1234598766-dotcom/Astra-Programming-Lang/actions/runs/52293708873) passed and published `astra-windows-x86_64.zip` with `SHA256SUMS.txt`.
+- Independently verified the downloaded Windows ZIP SHA256: `a7d86fe9b2d58ab8504ef13f0245517be001e44ae85b0bdda914689ba5523d63`.
 
 - Added embedded `std.prelude`, `std.text`, `std.csv`, `std.json`, and `std.math` modules with a documented API reference in `docs/PHASE6-STDLIB.md`.
 - Added VM intrinsics for string operations, CSV parsing/serialization, deterministic JSON text validation/canonicalization, integer helpers, and standard output. `prelude.print` and `prelude.println` require the `io.write` capability.
