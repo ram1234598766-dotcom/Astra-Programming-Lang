@@ -503,6 +503,7 @@ See [DECISIONS.md](DECISIONS.md) for the exact contracts and approval history. T
 | [Decision log](DECISIONS.md) | Approved and proposed language/runtime decisions with rationale |
 | [Phase 5 plan](docs/PHASE5-PLAN.md) | Approved ownership architecture, staged implementation, and acceptance criteria |
 | [Phase 5 baseline](docs/PHASE5-BASELINE.md) | Pre/post-COW clone measurements and benchmark environment |
+| [Shared/Weak design](docs/PHASE5-SHARED-DESIGN.md) | Proposed node, weak-handle, graph-edge, and safe-point collector contract (D036) |
 | [Changelog](CHANGELOG.md) | Chronological implementation changes |
 | [Examples](examples/) | Runnable source examples and feature proofs |
 | [License](LICENSE) | MIT license text |

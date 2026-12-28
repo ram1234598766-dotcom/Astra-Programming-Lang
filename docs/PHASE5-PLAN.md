@@ -77,7 +77,7 @@ Do not expose a local COW pointer through host APIs or allow it to cross task bo
 
 ### 5.3 Shared and Weak values
 
-With the D035 architecture direction approved, add the runtime representation and operations for strong handles, weak handles, downgrade, upgrade, mutation, and deterministic release. Keep language-visible APIs aligned with `SPEC.md`; reject unsupported payload or transfer cases explicitly rather than accepting placeholder values.
+With the D035 architecture direction approved, implement Shared/Weak only after the concrete D036 node, payload, edge-accounting, and safe-point protocol is approved. See [the D036 design proposal](PHASE5-SHARED-DESIGN.md). Keep language-visible APIs aligned with `SPEC.md`; reject unsupported payload or transfer cases explicitly rather than accepting placeholder values.
 
 ### 5.4 Cycle collector
 

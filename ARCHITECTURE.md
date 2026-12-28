@@ -142,7 +142,7 @@ Optimisations must be deterministic and individually testable. The first impleme
 - Under approved decision D017, map iteration materializes a deterministic ascending-key snapshot at loop entry; each loop binding receives a two-element `(key, value)` tuple, and source-map mutation cannot alter the active traversal. The snapshot is charged to the shared collection-element budget.
 - The Phase 3 IR/VM supports records under approved decision D016 and generic record instantiation under D020–D021. Runtime values carry nominal record identity and ordered field values; metadata is specialized per concrete generic identity and retains both concrete generic arguments and substituted field types. Constructors require all fields by name, infer generic arguments from field-value types (including nested generic record values), and normalize values to declaration order. Nested generic fields such as `Envelope<T> { payload: Box<List<T>> }` are recursively instantiated with distinct concrete identities. Placeholder metadata safely resolves recursive generic record declarations without unbounded expansion. Field access lowers to a checked indexed projection that verifies nominal identity. Host-boundary validation checks identity, field count, and recursively substituted nested field types. Field defaults are evaluated as typed compile-time constants during lowering under D027; direct field mutation is supported only through mutable local record bindings under D026.
 - Lambda-local `return` statements infer and validate closure result types, including conditionals whose branches both return. The current executable closure subset infers lambda parameter types from expected function types supplied by local annotations, function arguments/returns, and conditional results; context-free lambdas still require explicit parameter types. It excludes `inout` lambda parameters and effect-bearing function types. This prototype does not yet implement the full runtime ownership model described below.
-- The same runtime value semantics as native code, including copy-on-write and `Shared` behaviour.
+- Task-local copy-on-write is implemented for VM collection values; `Shared` behaviour remains a Phase 5 implementation item.
 - `comptime` runs in a restricted VM instance with no host capabilities and strict step/memory fuel.
 - Runtime panics include original `.astra` source locations.
 
@@ -201,14 +201,13 @@ The resolver and extraction logic should be testable against local fixture repos
 
 ## 5. Runtime memory model
 
-The proposed runtime has two ownership domains:
+The runtime uses two ownership domains:
 
-1. **Task-local values:** local non-atomic reference counts for immutable/COW values. Mutation first makes the storage unique. A value with multiple local owners is cloned before mutation.
-2. **Cross-task handles:** atomic ownership for `Shared<T>`, channels, task handles, servers, and other explicitly thread-safe references.
-
+1. **Task-local values:** local non-atomic reference counts for immutable/COW values. Phase 5 implements this domain for VM collection handles with `Rc<T>` backing and a single `Rc::make_mut` detach boundary. Mutation reuses storage only when uniquely owned; a value with multiple local owners detaches before writing.
+2. **Cross-task handles:** atomic ownership for `Shared<T>`, channels, task handles, servers, and other explicitly thread-safe references. The Shared/Weak value representation and cycle collector remain under Phase 5 design review.
 An immutable value crossing a task boundary is copied/frozen into a representation that is safe to transfer. A local `Rc`-style pointer must never be sent to another worker. The type checker checks the transfer rule; runtime assertions protect internal invariants.
 
-`Shared` cycle collection is a high-risk item. The preferred design is a separate tracked graph for `Shared` allocations, with weak edges and a safe-point/trial-deletion collector. The concrete algorithm must be reviewed before implementation. Ordinary values must not need global tracing. Tests must cover cycles, weak references, drop ordering, concurrent updates, and zero outstanding allocations where expected.
+`Shared` cycle collection is a high-risk item. D035 approves a separate tracked graph for `Shared` allocations, with weak edges and a safe-point/trial-deletion collector. D036 proposes the concrete `SharedValue`, node identity, edge-accounting, and quiescent collection protocol; it requires owner approval before implementation. Ordinary values must not need global tracing. Tests must cover cycles, weak references, drop ordering, collection budgets, and zero outstanding allocations where expected.
 
 ## 6. Error and panic flow
 
