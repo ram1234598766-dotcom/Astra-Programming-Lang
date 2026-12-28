@@ -21,6 +21,8 @@ pub enum IrType {
     List(Box<IrType>),
     Map(Box<IrType>, Box<IrType>),
     Set(Box<IrType>),
+    Shared(Box<IrType>),
+    Weak(Box<IrType>),
     Tuple(Vec<IrType>),
     Function {
         parameters: Vec<IrType>,
@@ -112,6 +114,7 @@ pub enum IrExprKind {
     MapEntries(Box<TypedExpr>),
     SetValues(Box<TypedExpr>),
     SetFromList(Box<TypedExpr>),
+    SharedNew(Box<TypedExpr>),
     SetInsert {
         slot: usize,
         value: Box<TypedExpr>,
@@ -783,6 +786,8 @@ fn ir_type_identity(ty: &IrType) -> String {
             ir_type_identity(value)
         ),
         IrType::Set(element) => format!("Set<{}>", ir_type_identity(element)),
+        IrType::Shared(element) => format!("Shared<{}>", ir_type_identity(element)),
+        IrType::Weak(element) => format!("Weak<{}>", ir_type_identity(element)),
         IrType::Tuple(items) => format!(
             "({})",
             items
@@ -843,6 +848,22 @@ fn lower_type_with_substitution(
             }
             return Some(IrType::Set(Box::new(element)));
         }
+        if name == "Shared" && arguments.len() == 1 {
+            return Some(IrType::Shared(Box::new(lower_type_with_substitution(
+                &arguments[0],
+                substitutions,
+                enums,
+                records,
+            )?)));
+        }
+        if name == "Weak" && arguments.len() == 1 {
+            return Some(IrType::Weak(Box::new(lower_type_with_substitution(
+                &arguments[0],
+                substitutions,
+                enums,
+                records,
+            )?)));
+        }
         if name == "Map" && arguments.len() == 2 {
             let key = lower_type_with_substitution(&arguments[0], substitutions, enums, records)?;
             if !matches!(key, IrType::Int | IrType::Bool | IrType::Str) {
@@ -851,7 +872,15 @@ fn lower_type_with_substitution(
             let value = lower_type_with_substitution(&arguments[1], substitutions, enums, records)?;
             return Some(IrType::Map(Box::new(key), Box::new(value)));
         }
-        if !arguments.is_empty() && name != "List" && name != "Map" && name != "Set" {
+        if !arguments.is_empty()
+            && name != "List"
+            && name != "Map"
+            && name != "Set"
+            && name != "Shared"
+            && name != "Weak"
+            && name != "Shared"
+            && name != "Weak"
+        {
             let identity = format!(
                 "{}<{}>",
                 name,
@@ -1286,6 +1315,36 @@ fn infer_generic_substitution(
                 false
             }
         }
+        TypeKind::Named { name, arguments } if name == "Shared" && arguments.len() == 1 => {
+            if let IrType::Shared(inner) = actual {
+                infer_generic_substitution(
+                    &arguments[0],
+                    inner,
+                    generic_names,
+                    substitutions,
+                    enums,
+                    records,
+                    generic_records,
+                )
+            } else {
+                false
+            }
+        }
+        TypeKind::Named { name, arguments } if name == "Weak" && arguments.len() == 1 => {
+            if let IrType::Weak(inner) = actual {
+                infer_generic_substitution(
+                    &arguments[0],
+                    inner,
+                    generic_names,
+                    substitutions,
+                    enums,
+                    records,
+                    generic_records,
+                )
+            } else {
+                false
+            }
+        }
         TypeKind::Named { name, arguments } if name == "Map" && arguments.len() == 2 => {
             if let IrType::Map(key, value) = actual {
                 infer_generic_substitution(
@@ -1517,7 +1576,14 @@ fn lower_type(
             _ => None,
         },
         TypeKind::Named { name, arguments }
-            if !arguments.is_empty() && name != "List" && name != "Map" && name != "Set" =>
+            if !arguments.is_empty()
+                && name != "List"
+                && name != "Map"
+                && name != "Set"
+                && name != "Shared"
+                && name != "Weak"
+                && name != "Shared"
+                && name != "Weak" =>
         {
             let identity = format!(
                 "{}<{}>",
@@ -1546,6 +1612,12 @@ fn lower_type(
                 return None;
             }
             Some(IrType::Set(Box::new(element)))
+        }
+        TypeKind::Named { name, arguments } if name == "Shared" && arguments.len() == 1 => {
+            lower_type(&arguments[0], enums, records).map(|inner| IrType::Shared(Box::new(inner)))
+        }
+        TypeKind::Named { name, arguments } if name == "Weak" && arguments.len() == 1 => {
+            lower_type(&arguments[0], enums, records).map(|inner| IrType::Weak(Box::new(inner)))
         }
         TypeKind::Named { name, arguments } if name == "Map" && arguments.len() == 2 => {
             let key = lower_type(&arguments[0], enums, records)?;
@@ -4236,6 +4308,31 @@ impl Builder<'_> {
                             span,
                         });
                     }
+                }
+                if matches!(callee.as_ref(), Expr::Name { value, .. } if value == "Shared") {
+                    if arguments.len() != 1 || arguments[0].name.is_some() {
+                        self.diagnostics.push(Diagnostic::error(
+                            "E3006",
+                            "Shared expects exactly one positional payload",
+                            span,
+                        ));
+                        return None;
+                    }
+                    let payload = self.expression(&arguments[0].value)?;
+                    let ty = IrType::Shared(Box::new(payload.ty.clone()));
+                    if expected.is_some_and(|expected_type| expected_type != &ty) {
+                        self.diagnostics.push(Diagnostic::error(
+                            "E3005",
+                            "Shared payload does not match the expected Shared type",
+                            span,
+                        ));
+                        return None;
+                    }
+                    return Some(TypedExpr {
+                        kind: IrExprKind::SharedNew(Box::new(payload)),
+                        ty,
+                        span,
+                    });
                 }
                 if matches!(callee.as_ref(), Expr::Name { value, .. } if value == "Some") {
                     if arguments.len() != 1 || arguments[0].name.is_some() {
