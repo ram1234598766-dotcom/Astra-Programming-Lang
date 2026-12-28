@@ -140,6 +140,25 @@ fn load_module(source_name: &str, root: &Module) -> Result<LoadedModule, Vec<Dia
     let mut canonical_nominal_types = Vec::new();
     let mut package_type_renames = BTreeMap::<String, BTreeMap<String, String>>::new();
     let mut qualified_type_renames = BTreeMap::<String, String>::new();
+    let mut package_function_renames = BTreeMap::<String, BTreeMap<String, String>>::new();
+    let mut qualified_function_renames = BTreeMap::<String, String>::new();
+    let mut reserved_function_names = BTreeSet::new();
+    for item in &root.items {
+        match item {
+            Item::Function(function) => {
+                reserved_function_names.insert(function.name.clone());
+            }
+            Item::Extern(declaration) => {
+                reserved_function_names.extend(
+                    declaration
+                        .functions
+                        .iter()
+                        .map(|function| function.name.clone()),
+                );
+            }
+            _ => {}
+        }
+    }
     let mut seen = BTreeSet::new();
     let mut reserved_nominal_names = root
         .items
@@ -374,36 +393,60 @@ fn load_module(source_name: &str, root: &Module) -> Result<LoadedModule, Vec<Dia
             if !parsed.diagnostics.is_empty() {
                 return Err(parsed.diagnostics);
             }
-            let public_functions = parsed
+            let has_public_exports = parsed.module.items.iter().any(|item| match item {
+                Item::Function(function) => function.is_public,
+                Item::Type(declaration) => declaration.is_public,
+                Item::Enum(declaration) => declaration.is_public,
+                _ => false,
+            });
+            let unsupported_item = parsed
                 .module
                 .items
                 .iter()
-                .filter_map(|item| match item {
-                    Item::Function(function) if function.is_public => Some(function),
-                    _ => None,
-                })
-                .collect::<Vec<_>>();
-            let unsupported_item = parsed.module.items.iter().any(|item| {
-                !matches!(item, Item::Type(_) | Item::Enum(_) | Item::Function(_))
-                    || matches!(item, Item::Function(function) if !function.is_public)
-            });
-            if public_functions.len() != 1 || unsupported_item {
+                .any(|item| !matches!(item, Item::Type(_) | Item::Enum(_) | Item::Function(_)));
+            if !has_public_exports || unsupported_item {
                 return Err(vec![Diagnostic::error(
                     "E4020",
                     format!(
-                        "package '{package_alias}' must expose exactly one public function plus record/enum declarations in src/lib.astra; helpers, traits, impls, constants, and nested imports are not yet supported"
+                        "package '{package_alias}' must export at least one function, record, or enum from src/lib.astra; traits, impls, constants, extern blocks, and nested imports are not yet supported"
                     ),
                     declaration.span,
                 )]);
             }
             let default_alias = declaration.module_path.last().cloned().unwrap_or_default();
             let alias = declaration.alias.clone().unwrap_or(default_alias);
-            let package_function = public_functions[0];
-            let canonical_id = format!(
-                "pkg:{}@{}::lib::{}",
-                package.name, locked_version.major, package_function.name
-            );
-            canonical_functions.push((format!("{alias}_{}", package_function.name), canonical_id));
+            let mut function_renames = BTreeMap::new();
+            for function in parsed.module.items.iter().filter_map(|item| match item {
+                Item::Function(function) => Some(function),
+                _ => None,
+            }) {
+                let linked_name = format!("{alias}_{}", function.name);
+                if !reserved_function_names.insert(linked_name.clone()) {
+                    return Err(vec![Diagnostic::error(
+                        "E4022",
+                        format!(
+                            "package function '{alias}.{}' collides with local function '{linked_name}'",
+                            function.name
+                        ),
+                        declaration.span,
+                    )]);
+                }
+                function_renames.insert(function.name.clone(), linked_name.clone());
+                canonical_functions.push((
+                    linked_name.clone(),
+                    format!(
+                        "pkg:{}@{}::lib::{}",
+                        package.name, locked_version.major, function.name
+                    ),
+                ));
+                if function.is_public {
+                    qualified_function_renames
+                        .insert(format!("{alias}.{}", function.name), linked_name);
+                }
+            }
+            if !function_renames.is_empty() {
+                package_function_renames.insert(alias.clone(), function_renames);
+            }
             let mut type_renames = BTreeMap::new();
             for item in &parsed.module.items {
                 let local_name = match item {
@@ -496,15 +539,26 @@ fn load_module(source_name: &str, root: &Module) -> Result<LoadedModule, Vec<Dia
     }
 
     let mut combined = root.clone();
+    rewrite_package_function_calls(&mut combined, &BTreeMap::new(), &qualified_function_renames);
     rename_module_types(&mut combined, &BTreeMap::new(), &qualified_type_renames);
     combined.items.retain(|item| !matches!(item, Item::Use(_)));
     for (alias, mut module) in imported {
+        if let Some(functions) = package_function_renames.get(&alias) {
+            rewrite_package_function_calls(&mut module, functions, &BTreeMap::new());
+        }
         if let Some(renames) = package_type_renames.get(&alias) {
             rename_module_types(&mut module, renames, &BTreeMap::new());
         }
         for mut item in module.items.drain(..) {
             if let Item::Function(function) = &mut item {
-                function.name = format!("{alias}_{}", function.name);
+                if let Some(linked_name) = package_function_renames
+                    .get(&alias)
+                    .and_then(|renames| renames.get(&function.name))
+                {
+                    function.name.clone_from(linked_name);
+                } else {
+                    function.name = format!("{alias}_{}", function.name);
+                }
             }
             if let Item::Extern(declaration) = &mut item {
                 declaration.span = root.span;
@@ -521,6 +575,334 @@ fn load_module(source_name: &str, root: &Module) -> Result<LoadedModule, Vec<Dia
         canonical_functions,
         canonical_nominal_types,
     })
+}
+fn rewrite_package_function_calls(
+    module: &mut Module,
+    local_functions: &BTreeMap<String, String>,
+    qualified_functions: &BTreeMap<String, String>,
+) {
+    for item in &mut module.items {
+        match item {
+            Item::Function(function) => {
+                let mut shadowed = BTreeSet::new();
+                for parameter in &mut function.parameters {
+                    if let Some(default) = &mut parameter.default {
+                        rewrite_calls_expr(
+                            default,
+                            local_functions,
+                            qualified_functions,
+                            &shadowed,
+                        );
+                    }
+                    shadowed.insert(parameter.name.clone());
+                }
+                rewrite_calls_block(
+                    &mut function.body,
+                    local_functions,
+                    qualified_functions,
+                    &shadowed,
+                );
+            }
+            Item::Constant(constant) => rewrite_calls_expr(
+                &mut constant.value,
+                local_functions,
+                qualified_functions,
+                &BTreeSet::new(),
+            ),
+            Item::Type(declaration) => {
+                for field in &mut declaration.fields {
+                    if let Some(default) = &mut field.default {
+                        rewrite_calls_expr(
+                            default,
+                            local_functions,
+                            qualified_functions,
+                            &BTreeSet::new(),
+                        );
+                    }
+                }
+            }
+            Item::Enum(declaration) => {
+                for variant in &mut declaration.variants {
+                    for payload in &mut variant.payload {
+                        if let EnumPayload::Named(field) = payload {
+                            if let Some(default) = &mut field.default {
+                                rewrite_calls_expr(
+                                    default,
+                                    local_functions,
+                                    qualified_functions,
+                                    &BTreeSet::new(),
+                                );
+                            }
+                        }
+                    }
+                }
+            }
+            Item::Impl(declaration) => {
+                for method in &mut declaration.methods {
+                    let mut shadowed = BTreeSet::new();
+                    for parameter in &method.parameters {
+                        shadowed.insert(parameter.name.clone());
+                    }
+                    rewrite_calls_block(
+                        &mut method.body,
+                        local_functions,
+                        qualified_functions,
+                        &shadowed,
+                    );
+                }
+            }
+            Item::Test(test) => rewrite_calls_block(
+                &mut test.body,
+                local_functions,
+                qualified_functions,
+                &BTreeSet::new(),
+            ),
+            Item::Trait(_) | Item::Extern(_) | Item::Use(_) => {}
+        }
+    }
+}
+
+fn rewrite_calls_block(
+    block: &mut Block,
+    local_functions: &BTreeMap<String, String>,
+    qualified_functions: &BTreeMap<String, String>,
+    inherited: &BTreeSet<String>,
+) {
+    let mut shadowed = inherited.clone();
+    for statement in &mut block.statements {
+        match statement {
+            Statement::Let { name, value, .. } => {
+                rewrite_calls_expr(value, local_functions, qualified_functions, &shadowed);
+                shadowed.insert(name.clone());
+            }
+            Statement::Return { value, .. } => {
+                if let Some(value) = value {
+                    rewrite_calls_expr(value, local_functions, qualified_functions, &shadowed);
+                }
+            }
+            Statement::Fail { value, .. }
+            | Statement::Defer { value, .. }
+            | Statement::Expression { value, .. } => {
+                rewrite_calls_expr(value, local_functions, qualified_functions, &shadowed);
+            }
+            Statement::Assert { condition, .. } => {
+                rewrite_calls_expr(condition, local_functions, qualified_functions, &shadowed);
+            }
+            Statement::Assignment { target, value, .. } => {
+                rewrite_calls_expr(target, local_functions, qualified_functions, &shadowed);
+                rewrite_calls_expr(value, local_functions, qualified_functions, &shadowed);
+            }
+            Statement::For {
+                binding,
+                iterable,
+                body,
+                ..
+            } => {
+                rewrite_calls_expr(iterable, local_functions, qualified_functions, &shadowed);
+                let mut nested = shadowed.clone();
+                nested.insert(binding.clone());
+                rewrite_calls_block(body, local_functions, qualified_functions, &nested);
+            }
+            Statement::While {
+                condition, body, ..
+            } => {
+                rewrite_calls_expr(condition, local_functions, qualified_functions, &shadowed);
+                rewrite_calls_block(body, local_functions, qualified_functions, &shadowed);
+            }
+            Statement::Scope { body, .. } => {
+                rewrite_calls_block(body, local_functions, qualified_functions, &shadowed);
+            }
+            Statement::Break { .. } | Statement::Continue { .. } => {}
+        }
+    }
+    if let Some(tail) = &mut block.tail {
+        rewrite_calls_expr(tail, local_functions, qualified_functions, &shadowed);
+    }
+}
+
+fn collect_pattern_bindings(pattern: &Pattern, output: &mut BTreeSet<String>) {
+    match pattern {
+        Pattern::Binding { name, .. } => {
+            output.insert(name.clone());
+        }
+        Pattern::Variant { arguments, .. }
+        | Pattern::Tuple {
+            items: arguments, ..
+        } => {
+            for argument in arguments {
+                collect_pattern_bindings(argument, output);
+            }
+        }
+        Pattern::Wildcard { .. }
+        | Pattern::Integer { .. }
+        | Pattern::Float { .. }
+        | Pattern::String { .. }
+        | Pattern::Boolean { .. }
+        | Pattern::None { .. } => {}
+    }
+}
+
+#[allow(clippy::too_many_lines)] // Keep call rewriting exhaustive and shadow-aware.
+fn rewrite_calls_expr(
+    expression: &mut Expr,
+    local_functions: &BTreeMap<String, String>,
+    qualified_functions: &BTreeMap<String, String>,
+    shadowed: &BTreeSet<String>,
+) {
+    match expression {
+        Expr::InterpolatedString { parts, .. } => {
+            for part in parts {
+                if let StringPart::Expression(value) = part {
+                    rewrite_calls_expr(value, local_functions, qualified_functions, shadowed);
+                }
+            }
+        }
+        Expr::List { items, .. } | Expr::Tuple { items, .. } => {
+            for item in items {
+                rewrite_calls_expr(item, local_functions, qualified_functions, shadowed);
+            }
+        }
+        Expr::Map { entries, .. } => {
+            for (key, value) in entries {
+                rewrite_calls_expr(key, local_functions, qualified_functions, shadowed);
+                rewrite_calls_expr(value, local_functions, qualified_functions, shadowed);
+            }
+        }
+        Expr::Group { value, .. }
+        | Expr::Unary { value, .. }
+        | Expr::Not { value, .. }
+        | Expr::Propagate { value, .. } => {
+            rewrite_calls_expr(value, local_functions, qualified_functions, shadowed);
+        }
+        Expr::Binary { left, right, .. } => {
+            rewrite_calls_expr(left, local_functions, qualified_functions, shadowed);
+            rewrite_calls_expr(right, local_functions, qualified_functions, shadowed);
+        }
+        Expr::Call {
+            callee, arguments, ..
+        } => {
+            let linked_name = match callee.as_ref() {
+                Expr::Name { value, .. } if !shadowed.contains(value) => {
+                    local_functions.get(value).cloned()
+                }
+                Expr::Member { base, name, .. } => {
+                    if let Expr::Name { value, .. } = base.as_ref() {
+                        if shadowed.contains(value) {
+                            None
+                        } else {
+                            qualified_functions.get(&format!("{value}.{name}")).cloned()
+                        }
+                    } else {
+                        None
+                    }
+                }
+                _ => None,
+            };
+            if let Some(linked_name) = linked_name {
+                let span = callee.span();
+                **callee = Expr::Name {
+                    value: linked_name,
+                    span,
+                };
+            }
+            rewrite_calls_expr(callee, local_functions, qualified_functions, shadowed);
+            for argument in arguments {
+                rewrite_calls_expr(
+                    &mut argument.value,
+                    local_functions,
+                    qualified_functions,
+                    shadowed,
+                );
+            }
+        }
+        Expr::Member { base, .. } => {
+            rewrite_calls_expr(base, local_functions, qualified_functions, shadowed);
+        }
+        Expr::Index { base, index, .. } => {
+            rewrite_calls_expr(base, local_functions, qualified_functions, shadowed);
+            rewrite_calls_expr(index, local_functions, qualified_functions, shadowed);
+        }
+        Expr::Catch {
+            value,
+            binding,
+            handler,
+            ..
+        } => {
+            rewrite_calls_expr(value, local_functions, qualified_functions, shadowed);
+            let mut nested = shadowed.clone();
+            nested.insert(binding.clone());
+            rewrite_calls_block(handler, local_functions, qualified_functions, &nested);
+        }
+        Expr::Lambda {
+            parameters, body, ..
+        } => {
+            let mut nested = shadowed.clone();
+            for parameter in parameters {
+                nested.insert(parameter.name.clone());
+            }
+            rewrite_calls_expr(body, local_functions, qualified_functions, &nested);
+        }
+        Expr::If {
+            condition,
+            then_block,
+            else_branch,
+            ..
+        } => {
+            rewrite_calls_expr(condition, local_functions, qualified_functions, shadowed);
+            rewrite_calls_block(then_block, local_functions, qualified_functions, shadowed);
+            if let Some(branch) = else_branch {
+                rewrite_calls_expr(branch, local_functions, qualified_functions, shadowed);
+            }
+        }
+        Expr::Match { subject, arms, .. } => {
+            rewrite_calls_expr(subject, local_functions, qualified_functions, shadowed);
+            for arm in arms {
+                let mut nested = shadowed.clone();
+                collect_pattern_bindings(&arm.pattern, &mut nested);
+                if let Some(guard) = &mut arm.guard {
+                    rewrite_calls_expr(guard, local_functions, qualified_functions, &nested);
+                }
+                rewrite_calls_expr(
+                    &mut arm.value,
+                    local_functions,
+                    qualified_functions,
+                    &nested,
+                );
+            }
+        }
+        Expr::Parallel { limit, tasks, .. } => {
+            if let Some(limit) = limit {
+                rewrite_calls_expr(limit, local_functions, qualified_functions, shadowed);
+            }
+            for task in tasks {
+                rewrite_calls_expr(task, local_functions, qualified_functions, shadowed);
+            }
+        }
+        Expr::ParallelFor {
+            limit,
+            binding,
+            iterable,
+            body,
+            ..
+        } => {
+            if let Some(limit) = limit {
+                rewrite_calls_expr(limit, local_functions, qualified_functions, shadowed);
+            }
+            rewrite_calls_expr(iterable, local_functions, qualified_functions, shadowed);
+            let mut nested = shadowed.clone();
+            nested.insert(binding.clone());
+            rewrite_calls_block(body, local_functions, qualified_functions, &nested);
+        }
+        Expr::Unsafe { body, .. } | Expr::Comptime { body, .. } | Expr::Block(body) => {
+            rewrite_calls_block(body, local_functions, qualified_functions, shadowed);
+        }
+        Expr::Name { .. }
+        | Expr::Integer { .. }
+        | Expr::Float { .. }
+        | Expr::String { .. }
+        | Expr::Boolean { .. }
+        | Expr::None { .. } => {}
+    }
 }
 fn rename_module_types(
     module: &mut Module,
@@ -1167,7 +1549,7 @@ fn main() -> Str { json.parse("not-json") }"#;
         ));
         let install = root.join(".astra/packages/calc");
         std::fs::create_dir_all(install.join("src")).unwrap();
-        let package_source = b"pub type Point { x: Int }\npub enum Status { Ready(Point), Failed }\npub fn make_point() -> Point { Point(x: 42) }";
+        let package_source = b"pub type Point { x: Int }\npub enum Status { Ready(Point), Failed }\nfn double(value: Int) -> Int { value * 2 }\npub fn make_point() -> Point { Point(x: double(21)) }\npub fn double_point(point: Point) -> Int { point.x * 2 }";
         let package_manifest = b"[package]\nname = \"calc\"\nversion = \"1.0.0\"\n";
         std::fs::write(install.join("src/lib.astra"), package_source).unwrap();
         std::fs::write(install.join("astra.toml"), package_manifest).unwrap();
@@ -1206,15 +1588,16 @@ use calc as geometry
 fn main() -> Int {
     let point: geometry.Point = geometry.Point(x: 42)
     let generated: geometry.Point = geometry.make_point()
+    let doubled: Int = geometry.double_point(generated)
     let status: geometry.Status = geometry.Status.Ready(point)
     match status {
-        Ready(value) => value.x + generated.x,
+        Ready(value) => value.x + doubled,
         Failed => 0,
     }
 }
 ";
         let prepared = prepare(source_path.to_str().unwrap(), source).unwrap();
-        assert_eq!(prepared.vm.run("main", vec![]).unwrap(), Value::Int(84));
+        assert_eq!(prepared.vm.run("main", vec![]).unwrap(), Value::Int(126));
         assert_eq!(
             prepared
                 .ir
@@ -1234,6 +1617,18 @@ fn main() -> Int {
                 .canonical_id
                 .as_deref(),
             Some("pkg:calc@1::lib::make_point")
+        );
+        assert_eq!(
+            prepared.ir.functions["geometry_double_point"]
+                .canonical_id
+                .as_deref(),
+            Some("pkg:calc@1::lib::double_point")
+        );
+        assert_eq!(
+            prepared.ir.functions["geometry_double"]
+                .canonical_id
+                .as_deref(),
+            Some("pkg:calc@1::lib::double")
         );
         std::fs::remove_dir_all(root).unwrap();
     }
