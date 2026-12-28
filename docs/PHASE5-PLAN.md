@@ -148,4 +148,4 @@ This section supersedes the proposal-only and approval-prerequisite wording abov
 - **Workspace quality:** 615 workspace tests pass; formatting, workspace check, strict Clippy for astra-sema/astra-vm/astra-cli, whitespace checks, credential scanning, and hosted workspace plus LLVM-native CI pass.
 - **Boundaries:** collection remains quiescent-only. Cross-task collector safety is not claimed and remains deferred until Phase 8 supplies a scheduler-wide barrier. Source-level explicit strong-handle release is not exposed; stale weak-upgrade behavior is covered by host-runtime tests. Allocation-byte counters remain estimates.
 
-The current acceptance matrix is docs/PHASE5-ACCEPTANCE.md. All implementation and quality gates for the approved Phase 5 scope pass; owner acceptance and the v0.0.3 preview release remain the final administrative steps.
+The acceptance matrix is docs/PHASE5-ACCEPTANCE.md. The project owner accepted Phase 5 on 2026-12-28. The v0.0.3 Windows x64 preview was published from merged main commit 4bb57cd21ffea0923559a94ee789fb4394c1410e; its workflow, archive, and SHA256 manifest were verified. Phase 5 is complete for the approved scope.

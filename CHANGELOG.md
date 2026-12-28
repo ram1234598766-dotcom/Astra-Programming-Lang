@@ -6,6 +6,8 @@ The project is in pre-release development. Changes remain under **Unreleased** u
 
 ## [Unreleased]
 
+## [v0.0.3] - 2026-12-28
+
 ### Phase 5 Shared/Weak runtime and cycle-collection core
 
 - D036 was approved by the project owner on 2026-12-28. The approved contract uses a separate `Send + Sync` `SharedValue` mirror with owned collection payloads, `Arc` strong edges, `Weak` weak edges, monotonic slot/generation node identities, explicit incoming/outgoing graph-edge accounting, and quiescent safe-point trial deletion.
@@ -16,8 +18,8 @@ The project is in pre-release development. Changes remain under **Unreleased** u
 - Twenty focused Shared/Weak tests pass. The fresh full-workspace gate passed 615 tests; formatting, workspace check, strict Clippy for `astra-vm`, `astra-sema`, and `astra-cli`, and `git diff --check` passed. The ownership benchmark completed.
 - Added a pre/post-COW VM workload benchmark matrix covering scalar arithmetic, closure calls, List/Map/Set/Tuple operations, and nested collection mutation, with five raw samples per workload recorded in docs/PHASE5-BASELINE.md.
 - Added an optimized Shared ring-cycle collection benchmark. Five raw samples at 16, 256, 1,024, and 4,096 nodes record elapsed time plus examined and reclaimed node/edge counts in docs/PHASE5-BASELINE.md.
-- Source-level Shared(value), snapshot Shared.get(), payload-replacing Shared.set(), Shared.downgrade(), and Weak.upgrade() now pass through semantic analysis, typed IR, and VM bytecode with CLI integration coverage. Shared.update(callback) now invokes typed source closures, captures enclosing values, commits only when the observed payload version remains current, and rejects a callback that changes that version. Phase 5 is not accepted until broader graph stress tests and all acceptance gates are complete.
-- Added docs/PHASE5-ACCEPTANCE.md with a gate-by-gate audit. All approved-scope implementation and performance gates are green, including Miri validation of all 20 focused Shared/Weak tests; cross-task collection remains explicitly deferred to Phase 8.
+- Source-level Shared(value), snapshot Shared.get(), payload-replacing Shared.set(), Shared.downgrade(), and Weak.upgrade() now pass through semantic analysis, typed IR, and VM bytecode with CLI integration coverage. Shared.update(callback) now invokes typed source closures, captures enclosing values, commits only when the observed payload version remains current, and rejects a callback that changes that version. Phase 5 was accepted by the project owner on 2026-12-28 after the broader graph stress tests and all approved-scope acceptance gates passed.
+- Added docs/PHASE5-ACCEPTANCE.md with a gate-by-gate audit. All approved-scope implementation and performance gates are green, including Miri validation of all 20 focused Shared/Weak tests; cross-task collection remains explicitly deferred to Phase 8. Published the Windows x64 preview as [v0.0.3](https://github.com/ram1234598766-dotcom/Astra-Programming-Lang/releases/tag/v0.0.3), including the executable ZIP and SHA256 manifest; the downloaded archive hash was independently verified.
 ### Phase 3 and Phase 4 Windows x64 preview releases — 2026-12-20
 
 - Added tag-triggered Windows x64 preview publishing. Each release runs formatting and workspace tests, builds the default-feature CLI, packages `astra.exe` with README/LICENSE/CHANGELOG, and publishes a SHA-256 manifest.
