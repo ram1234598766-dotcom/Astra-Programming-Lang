@@ -2232,29 +2232,6 @@ mod tests {
         ));
     }
     #[test]
-    fn rejects_vm_only_standard_library_intrinsics_in_native_backend() {
-        let program = Program {
-            external_functions: BTreeMap::from([(
-                "text_trim".to_owned(),
-                ExternalFunction {
-                    abi: "AstraBuiltin.text".to_owned(),
-                    library: None,
-                    symbol: "trim".to_owned(),
-                    parameters: vec![IrType::Str],
-                    result: IrType::Str,
-                },
-            )]),
-            ..Program::default()
-        };
-
-        let error =
-            emit_ir(&program).expect_err("VM-only intrinsics must not be linked as C symbols");
-        assert!(matches!(
-            error,
-            CodegenError::Unsupported(message) if message.contains("VM-only standard-library intrinsic")
-        ));
-    }
-    #[test]
     fn declares_external_c_abi_functions_and_marshals_bool_as_i8() {
         let external = ExternalFunction {
             abi: "C".to_owned(),
@@ -2323,7 +2300,11 @@ mod tests {
             ..Program::default()
         };
         let error = emit_ir(&program).unwrap_err();
-        assert!(error.to_string().contains("standard-library built-in"));
-        assert!(error.to_string().contains("VM, not the LLVM backend"));
+        assert!(
+            error
+                .to_string()
+                .contains("VM-only standard-library intrinsic")
+        );
+        assert!(error.to_string().contains("scalar native backend"));
     }
 }
