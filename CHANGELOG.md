@@ -6,10 +6,12 @@ The project is in pre-release development. Changes remain under **Unreleased** u
 
 ## [Unreleased]
 
-### Phase 5 architecture proposal
+### Phase 5 ownership architecture approval and task-local COW
 
-- Added `docs/PHASE5-PLAN.md` with the documented Phase 5 gate, current VM ownership findings, a staged COW/Shared/Weak/cycle-collection plan, benchmark methodology, and measurable acceptance criteria.
-- Added proposed decision D035 for an isolated Shared graph collector. D002 remains proposed; neither ownership decision is treated as approved, and no Phase 5 runtime implementation is claimed.
+- The project owner approved D002 and the D035 separate Shared graph/arena cycle-collection direction on 2026-12-28; exact collector mechanics remain subject to implementation proofs and review.
+- Added `docs/PHASE5-PLAN.md` with the approved ownership contract, staged COW/Shared/Weak/cycle-collection sequence, benchmark methodology, and acceptance criteria.
+- Added `docs/PHASE5-BASELINE.md` and a dependency-free ownership microbenchmark. Five optimized Windows runs compare pre/post-COW clone and clone-then-mutate paths; medians, ranges, and reproduction details are recorded.
+- Implemented task-local COW for tracked VM collections with direct, nested, map, set, and tuple value-isolation tests. `astra-vm` passes 152 tests. Shared/Weak representation and cycle collection remain unimplemented.
 
 ### Phase 3 and Phase 4 Windows x64 preview releases — 2026-12-20
 
