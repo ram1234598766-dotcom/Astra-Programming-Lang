@@ -17,6 +17,7 @@ native-ffi = ["astra-vm/native-ffi"]
 
 [dependencies]
 astra-llvm = { path = "../astra-llvm", optional = true }
+astra-pkg = { path = "../astra-pkg" }
 astra-diagnostics = { path = "../astra-diagnostics" }
 astra-ir = { path = "../astra-ir" }
 astra-sema = { path = "../astra-sema" }

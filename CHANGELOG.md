@@ -6,6 +6,12 @@ The project is in pre-release development. Changes remain under **Unreleased** u
 
 ## [Unreleased]
 
+### Phase 7 package-manager foundation
+
+- Added the `astra-pkg` workspace crate with strict TOML manifest/lockfile validation, package-major identity checks, deterministic lock serialization, SemVer candidate selection, pre-release constraint handling, and dependency-cycle/missing-edge diagnostics.
+- Added Git tag discovery and exact-tag fetch primitives with prompts/hooks/submodule recursion disabled; package trees are read from Git objects without checkout, hashed with canonical SHA-256 framing, and materialized only after path/mode/size checks.
+- Added `astra package validate`, `astra package tree`, and `astra package audit` CLI commands. The Windows workspace gate passed 654 tests; formatting, workspace check, strict Clippy for the semantic/package/CLI crates, optional native-FFI compilation, and credential scanning passed. This is a Phase 7 development checkpoint; full dependency resolution/install/cache/offline/module integration and release acceptance are not complete.
+
 ## [v0.0.4] - 2026-12-28
 
 ### Phase 6 standard library and native FFI
