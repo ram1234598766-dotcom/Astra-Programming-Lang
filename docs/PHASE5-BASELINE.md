@@ -30,3 +30,22 @@ The benchmark uses `Tracked<Vec<Value>>` with integer values. It measures clone-
 2. Run `cargo bench -p astra-vm --bench ownership` five times for each implementation.
 3. Keep clone results alive until after the timed loop; do not benchmark clone-then-immediate-drop because the optimizer can cancel the reference-count operation.
 4. Preserve the same source values, sizes, iteration counts, build profile, and compiler settings for both sides.
+
+## Shared cycle-collection measurements
+
+**Environment:** same Windows 11/MSVC machine and Rust toolchain listed above.
+
+**Command:** optimized cargo bench -p astra-vm --bench shared_collection.
+
+**Sampling:** five independent fresh ring graphs per size. Each graph contains exactly one strong outgoing edge per node. Graph construction and dropping the external strong-handle vector are outside the timed region; only collect_cycles() is timed. The arena budget is 4 * node_count + 128. Raw work counters are reported for every sample.
+
+| Nodes | Raw elapsed ns (samples 1–5) | Median ns | Min–max ns | Examined nodes / edges / reclaimed |
+|---:|---|---:|---:|---:|
+| 16 | 58,500; 8,500; 6,900; 5,500; 5,000 | 6,900 | 5,000–58,500 | 16 / 16 / 16 |
+| 256 | 158,800; 172,400; 157,900; 148,400; 142,100 | 157,900 | 142,100–172,400 | 256 / 256 / 256 |
+| 1,024 | 701,900; 1,175,700; 647,000; 564,800; 751,900 | 701,900 | 564,800–1,175,700 | 1,024 / 1,024 / 1,024 |
+| 4,096 | 4,176,200; 4,350,600; 4,048,500; 3,869,900; 3,803,700 | 4,048,500 | 3,803,700–4,350,600 | 4,096 / 4,096 / 4,096 |
+
+The collector examined and reclaimed every node and edge in each ring. The timings increase with graph size, consistent with the measured node-plus-edge work. The first 16-node sample is a clear cold-start outlier, so its range is intentionally retained rather than hidden. These are single-machine microbenchmarks, not pause-time guarantees for arbitrary graph shapes. Existing unit tests separately cover branching graphs, mixed rooted/unrooted components, nested payload edges, budget deferral, and idempotence.
+
+**Reproduction:** run cargo bench -p astra-vm --bench shared_collection five times on the environment above. The harness prints every raw sample and work counter.
