@@ -1,8 +1,8 @@
 # Phase 6 Plan — Standard Library and FFI
 
 **Status:** Owner-approved implementation plan (D037, 2026-12-28).
-**Base:** `main` at `d11e2c7` (Phase 6 plan merged after Phase 5 v0.0.3).
-**Architecture gate:** `ARCHITECTURE.md` §13, Phase 6 — Stdlib/FFI.
+**Base:** `main` at `f2c4c3e` (Phase 6 plan and ABI contract merged).
+**Architecture gate:** `ARCHITECTURE.md` section 13, Phase 6 - Stdlib/FFI.
 
 ## 1. Current baseline
 
@@ -57,7 +57,17 @@ Retain the existing `extern "C" link "library" { ... }` syntax and existing requ
 
 The owner approved D037 on 2026-12-28. Implementation is authorized within the scope and constraints above; concrete dependency selection remains gated on packaging and licensing evidence.
 
-## 4. Implementation progress`r`n`r`n- [x] D037 owner decision recorded in `DECISIONS.md` and this plan.`r`n- [x] Semantic C ABI signature validation added: `Int`, `Float`, and `Bool` parameters; `Int`, `Float`, `Bool`, and implicit `Unit` results only.`r`n- [x] Negative tests reject `Str` parameters and results; positive tests cover scalar parameters and unit results.`r`n- [ ] IR metadata, VM dispatch, and native external symbol lowering.`r`n- [ ] Optional interpreter bridge and packaging matrix.`r`n- [ ] Standard-library foundation and game/data proof programs.`r`n`r`n## 4. Staged implementation sequence (after approval)
+## Implementation progress
+
+- [x] D037 owner decision recorded in `DECISIONS.md` and this plan.
+- [x] Semantic C ABI signature validation added: `Int`, `Float`, and `Bool` parameters; `Int`, `Float`, `Bool`, and implicit `Unit` results only.
+- [x] IR preserves external ABI/library/symbol/signature metadata and independently rejects unsupported types.
+- [x] LLVM backend declares external symbols and marshals Astra `Bool` (`i1`) to/from the approved C ABI `uint8_t` representation (`i8`).
+- [ ] VM runtime dispatch and optional interpreter bridge.
+- [ ] Native object linking and end-to-end FFI test matrix.
+- [ ] Standard-library foundation and game/data proof programs.
+
+## 4. Staged implementation sequence
 
 1. **Contracts and diagnostics:** finalize ABI mapping, symbol/link metadata, capability checks, and explicit unsupported-type diagnostics; add semantic and IR negative tests.
 2. **Native backend:** lower foreign declarations to external LLVM symbols for the approved scalar subset; link proof binaries on the supported hosted CI target and verify VM/native observable parity.
