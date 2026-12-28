@@ -13,6 +13,11 @@ pub struct PreparedProgram {
     pub source: SourceFile,
 }
 
+struct LoadedModule {
+    module: Module,
+    canonical_functions: Vec<(String, String)>,
+}
+
 /// A VM-ready set of named source test blocks.
 pub struct PreparedTests {
     pub vm: Vm,
@@ -29,7 +34,9 @@ pub fn prepare_tests(source_name: &str, source: &str) -> Result<PreparedTests, V
     if !parsed.diagnostics.is_empty() {
         return Err(parsed.diagnostics);
     }
-    let mut test_module = load_module(source_name, &parsed.module)?;
+    let loaded = load_module(source_name, &parsed.module)?;
+    let mut test_module = loaded.module;
+    let canonical_functions = loaded.canonical_functions;
     let mut tests = Vec::new();
     for item in &mut test_module.items {
         if let astra_syntax::ast::Item::Test(test) = item {
@@ -49,7 +56,7 @@ pub fn prepare_tests(source_name: &str, source: &str) -> Result<PreparedTests, V
         }
     }
 
-    let lowered = astra_ir::lower(&test_module);
+    let lowered = astra_ir::lower_with_canonical_functions(&test_module, &canonical_functions);
     if !lowered.diagnostics.is_empty() {
         return Err(lowered.diagnostics);
     }
@@ -70,8 +77,10 @@ pub fn prepare(source_name: &str, source: &str) -> Result<PreparedProgram, Vec<D
     if !diagnostics.is_empty() {
         return Err(diagnostics);
     }
-    let module = load_module(source_name, &parsed.module)?;
-    let lowered = astra_ir::lower(&module);
+    let loaded = load_module(source_name, &parsed.module)?;
+    let module = loaded.module;
+    let canonical_functions = loaded.canonical_functions;
+    let lowered = astra_ir::lower_with_canonical_functions(&module, &canonical_functions);
     diagnostics.extend(lowered.diagnostics);
     if !diagnostics.is_empty() {
         return Err(diagnostics);
@@ -110,9 +119,10 @@ fn read_regular_project_file(path: &Path) -> Result<String, String> {
     std::fs::read_to_string(path).map_err(|error| error.to_string())
 }
 #[allow(clippy::too_many_lines)] // Keep package-lock validation and the standard-module merge ordering visible.
-fn load_module(source_name: &str, root: &Module) -> Result<Module, Vec<Diagnostic>> {
+fn load_module(source_name: &str, root: &Module) -> Result<LoadedModule, Vec<Diagnostic>> {
     let mut modules = BTreeMap::from([("main".to_owned(), root.clone())]);
     let mut imported = Vec::new();
+    let mut canonical_functions = Vec::new();
     let mut seen = BTreeSet::new();
 
     for item in &root.items {
@@ -351,6 +361,18 @@ fn load_module(source_name: &str, root: &Module) -> Result<Module, Vec<Diagnosti
             }
             let default_alias = declaration.module_path.last().cloned().unwrap_or_default();
             let alias = declaration.alias.clone().unwrap_or(default_alias);
+            let Item::Function(package_function) = &parsed.module.items[0] else {
+                return Err(vec![Diagnostic::error(
+                    "E4020",
+                    "package root module must expose one public function",
+                    declaration.span,
+                )]);
+            };
+            let canonical_id = format!(
+                "pkg:{}@{}::lib::{}",
+                package.name, locked_version.major, package_function.name
+            );
+            canonical_functions.push((format!("{alias}_{}", package_function.name), canonical_id));
             if !seen.insert(module_name.clone()) {
                 return Err(vec![Diagnostic::error(
                     "E4021",
@@ -399,7 +421,10 @@ fn load_module(source_name: &str, root: &Module) -> Result<Module, Vec<Diagnosti
         if checked.has_errors() {
             return Err(checked.diagnostics);
         }
-        return Ok(root.clone());
+        return Ok(LoadedModule {
+            module: root.clone(),
+            canonical_functions,
+        });
     }
 
     let checked = check_project(&modules);
@@ -430,7 +455,10 @@ fn load_module(source_name: &str, root: &Module) -> Result<Module, Vec<Diagnosti
             combined.items.push(item);
         }
     }
-    Ok(combined)
+    Ok(LoadedModule {
+        module: combined,
+        canonical_functions,
+    })
 }
 #[cfg(test)]
 mod tests {
@@ -644,6 +672,34 @@ fn main() -> Str { json.parse("not-json") }"#;
         let source = "use calc as arithmetic\nfn main() -> Int { arithmetic.answer() }";
         let prepared = prepare(source_path.to_str().unwrap(), source).unwrap();
         assert_eq!(prepared.vm.run("main", vec![]).unwrap(), Value::Int(42));
+        let canonical = prepared.ir.functions["arithmetic_answer"]
+            .canonical_id
+            .as_deref();
+        assert_eq!(canonical, Some("pkg:calc@1::lib::answer"));
+        let renamed = prepare(
+            source_path.to_str().unwrap(),
+            "use calc as math\nfn main() -> Int { math.answer() }",
+        )
+        .unwrap();
+        assert_eq!(renamed.vm.run("main", vec![]).unwrap(), Value::Int(42));
+        assert_eq!(
+            renamed.ir.functions["math_answer"].canonical_id.as_deref(),
+            canonical
+        );
+        let canonical = prepared.ir.functions["arithmetic_answer"]
+            .canonical_id
+            .as_deref();
+        assert_eq!(canonical, Some("pkg:calc@1::lib::answer"));
+        let renamed = prepare(
+            source_path.to_str().unwrap(),
+            "use calc as math\nfn main() -> Int { math.answer() }",
+        )
+        .unwrap();
+        assert_eq!(renamed.vm.run("main", vec![]).unwrap(), Value::Int(42));
+        assert_eq!(
+            renamed.ir.functions["math_answer"].canonical_id.as_deref(),
+            canonical
+        );
         std::fs::remove_dir_all(root).unwrap();
     }
 
