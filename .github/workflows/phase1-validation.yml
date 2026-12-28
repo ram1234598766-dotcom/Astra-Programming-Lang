@@ -364,7 +364,7 @@ jobs:
           cargo test -p astra-ffi --features native-ffi
           cargo test -p astra-vm --features native-ffi
           cargo build -p astra-ffi --features native-ffi
-          fixture="$(find "$PWD"/target/debug/build/astra-ffi-*/out -maxdepth 1 -name 'libastra_ffi_fixture.so' -print -quit)"
+          fixture="$(find "$PWD"/target/debug/build -name 'libastra_ffi_fixture.so' -print -quit)"
           test -n "$fixture"
           cat > /tmp/astra-phase6-ffi.astra <<EOF
           extern "C" link "$fixture" {

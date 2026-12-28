@@ -65,7 +65,7 @@ The owner approved D037 on 2026-12-28. Implementation is authorized within the s
 - [x] IR preserves external ABI/library/symbol/signature metadata and independently rejects unsupported types.
 - [x] LLVM backend declares external symbols and marshals Astra `Bool` (`i1`) to/from the approved C ABI `uint8_t` representation (`i8`).
 - [x] VM runtime dispatch and optional interpreter bridge, gated by `native-ffi`; default builds return an actionable error.
-- [x] Interpreter FFI dynamic-library tests and a Windows/Linux CI matrix are in place; macOS validation is deferred.
+- [x] Interpreter FFI dynamic-library tests passed on Windows x64 and Linux x64; macOS validation is deferred.
 - [ ] Native object linking and end-to-end native backend FFI execution.
 - [ ] Standard-library foundation and game/data proof programs.
 
@@ -94,7 +94,7 @@ The owner approved D037 on 2026-12-28. Implementation is authorized within the s
 - [x] Owner approved D037 ABI type set and optional interpreter bridge strategy on 2026-12-28.
 - [x] Semantic analysis rejects unsupported C ABI parameter/result types before lowering (E2060/E2061); IR/backend metadata and target checks remain in progress.
 - [ ] Native LLVM external calls pass VM/native differential tests for all supported scalar types.
-- [ ] Interpreter FFI tests pass with the optional bridge on the supported host matrix (CI matrix added; awaiting GitHub results).
+- [x] Interpreter FFI tests pass with the optional bridge on the supported Windows x64 and Linux x64 host matrix.
 - [ ] Default builds and VM-only programs run without the FFI bridge installed.
 - [ ] Standard-library modules have public API docs and tests for each exported function.
 - [ ] Game proof passes in VM and test runner.
