@@ -1516,6 +1516,7 @@ mod tests {
             span: Span::default(),
         };
         let function = IrFunction {
+            canonical_id: None,
             name: "main".to_owned(),
             parameters: vec![IrType::Int, IrType::Int],
             result: IrType::Int,
@@ -1551,6 +1552,7 @@ mod tests {
     #[test]
     fn lowers_failed_assert_to_a_defined_trap() {
         let function = IrFunction {
+            canonical_id: None,
             name: "main".to_owned(),
             parameters: Vec::new(),
             result: IrType::Int,
@@ -1590,6 +1592,7 @@ mod tests {
     fn emits_source_located_assertion_diagnostics_when_source_is_available() {
         let source = "assert false\n";
         let function = IrFunction {
+            canonical_id: None,
             name: "main".to_owned(),
             parameters: Vec::new(),
             result: IrType::Int,
@@ -1634,6 +1637,7 @@ mod tests {
         let mut expression = binary(IrBinaryOp::Add, local(0), local(1), IrType::Int);
         expression.span = Span::new(20, 45);
         let function = IrFunction {
+            canonical_id: None,
             name: "main".to_owned(),
             parameters: vec![IrType::Int, IrType::Int],
             result: IrType::Int,
@@ -1682,6 +1686,7 @@ mod tests {
             span: Span::default(),
         };
         let function = IrFunction {
+            canonical_id: None,
             name: "main".to_owned(),
             parameters: vec![IrType::Bool, IrType::Bool],
             result: IrType::Int,
@@ -1716,6 +1721,7 @@ mod tests {
             span: Span::default(),
         };
         let function = IrFunction {
+            canonical_id: None,
             name: "main".to_owned(),
             parameters: vec![IrType::Bool],
             result: IrType::Int,
@@ -1768,6 +1774,7 @@ mod tests {
             span: Span::default(),
         };
         let function = IrFunction {
+            canonical_id: None,
             name: "main".to_owned(),
             parameters: vec![IrType::Bool, IrType::Bool],
             result: IrType::Int,
@@ -1815,6 +1822,7 @@ mod tests {
         for op in [IrBinaryOp::IntDiv, IrBinaryOp::Rem] {
             let expression = binary(op, local(0), local(1), IrType::Int);
             let function = IrFunction {
+                canonical_id: None,
                 name: "main".to_owned(),
                 parameters: vec![IrType::Int, IrType::Int],
                 result: IrType::Int,
@@ -1846,6 +1854,7 @@ mod tests {
         let divisor = local(1);
         let expression = binary(IrBinaryOp::Div, dividend, divisor, IrType::Float);
         let function = IrFunction {
+            canonical_id: None,
             name: "main".to_owned(),
             parameters: vec![IrType::Int, IrType::Int],
             result: IrType::Float,
@@ -1883,6 +1892,7 @@ mod tests {
         };
         let expression = binary(IrBinaryOp::Div, dividend, divisor, IrType::Float);
         let function = IrFunction {
+            canonical_id: None,
             name: "main".to_owned(),
             parameters: vec![IrType::Float, IrType::Float],
             result: IrType::Float,
@@ -1947,6 +1957,7 @@ mod tests {
             span: Span::default(),
         };
         let function = IrFunction {
+            canonical_id: None,
             name: "main".to_owned(),
             parameters: vec![IrType::Float, IrType::Float],
             result: IrType::Float,
@@ -1980,6 +1991,7 @@ mod tests {
         };
         let expression = binary(IrBinaryOp::Rem, local(0), local(1), IrType::Float);
         let function = IrFunction {
+            canonical_id: None,
             name: "main".to_owned(),
             parameters: vec![IrType::Float, IrType::Float],
             result: IrType::Float,
@@ -2002,6 +2014,7 @@ mod tests {
     #[test]
     fn evaluates_integer_range_bounds_once_in_source_order() {
         let start_bound = IrFunction {
+            canonical_id: None,
             name: "start_bound".to_owned(),
             parameters: Vec::new(),
             result: IrType::Int,
@@ -2017,6 +2030,7 @@ mod tests {
             span: Span::default(),
         };
         let end_bound = IrFunction {
+            canonical_id: None,
             name: "end_bound".to_owned(),
             parameters: Vec::new(),
             result: IrType::Int,
@@ -2032,6 +2046,7 @@ mod tests {
             span: Span::default(),
         };
         let main = IrFunction {
+            canonical_id: None,
             name: "main".to_owned(),
             parameters: Vec::new(),
             result: IrType::Int,
@@ -2116,6 +2131,7 @@ mod tests {
             span: Span::default(),
         }];
         let function = IrFunction {
+            canonical_id: None,
             name: "main".to_owned(),
             parameters: vec![IrType::Bool],
             result: IrType::Int,
@@ -2179,6 +2195,7 @@ mod tests {
             span: Span::default(),
         };
         let function = IrFunction {
+            canonical_id: None,
             name: "main".to_owned(),
             parameters: vec![IrType::Int, IrType::Int],
             result: IrType::Int,
@@ -2214,6 +2231,7 @@ mod tests {
     #[test]
     fn reports_unsupported_types_without_panicking() {
         let function = IrFunction {
+            canonical_id: None,
             name: "main".to_owned(),
             parameters: Vec::new(),
             result: IrType::Str,
@@ -2260,6 +2278,7 @@ mod tests {
             span: Span::default(),
         };
         let main = IrFunction {
+            canonical_id: None,
             name: "main".to_owned(),
             parameters: vec![IrType::Bool],
             result: IrType::Bool,
