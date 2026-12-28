@@ -265,21 +265,17 @@ mod tests {
 
     #[test]
     fn rejects_argument_count_mismatch_before_loading() {
-        let error = call(
-            Path::new("C:\\absolute\\sample.dll"),
-            "sample",
-            &[AbiType::Int],
-            AbiType::Int,
-            &[],
-        )
-        .expect_err("wrong arity must be rejected before loading");
+        let library = std::env::temp_dir().join("sample.dll");
+        let error = call(&library, "sample", &[AbiType::Int], AbiType::Int, &[])
+            .expect_err("wrong arity must be rejected before loading");
         assert!(error.contains("received 0 arguments"));
     }
 
     #[test]
     fn rejects_argument_type_mismatch_before_loading() {
+        let library = std::env::temp_dir().join("sample.dll");
         let error = call(
-            Path::new("C:\\absolute\\sample.dll"),
+            &library,
             "sample",
             &[AbiType::Int],
             AbiType::Int,
