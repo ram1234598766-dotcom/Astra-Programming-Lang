@@ -10,6 +10,7 @@ The project is in pre-release development. Changes remain under **Unreleased** u
 
 - The project owner approved D002 and the D035 separate Shared graph/arena cycle-collection direction on 2026-12-28; exact collector mechanics remain subject to implementation proofs and review.
 - Added `docs/PHASE5-PLAN.md` with the approved ownership contract, staged COW/Shared/Weak/cycle-collection sequence, benchmark methodology, and acceptance criteria.
+- Added proposed D036 in `docs/PHASE5-SHARED-DESIGN.md`, specifying a thread-safe SharedValue payload boundary, graph-edge accounting, weak-upgrade rules, and a quiescent safe-point collector. D036 requires owner approval before Shared/Weak implementation.
 - Added `docs/PHASE5-BASELINE.md` and a dependency-free ownership microbenchmark. Five optimized Windows runs compare pre/post-COW clone and clone-then-mutate paths; medians, ranges, and reproduction details are recorded.
 - Implemented task-local COW for tracked VM collections with direct, nested, map, set, and tuple value-isolation tests. `astra-vm` passes 152 tests. Shared/Weak representation and cycle collection remain unimplemented.
 
@@ -369,9 +370,18 @@ one / Some(value)), tuples, nested enum payloads, and concrete generic enum payl
 ### Inout-aware function types
 - Function-type syntax now accepts per-parameter inout markers, such as fn(inout Int) -> Int. The semantic function type retains these modes through declarations, method resolution, aliases, and generic substitutions. Function-type compatibility checks both directions, preventing an ordinary callback from being confused with an inout callback. Regression coverage includes accepted matching callbacks and rejected mismatches.
 
-\n### Enclosing generic substitution in trait method bounds\n- Generic trait-method bounds can now refer to enclosing trait parameters and implementation parameters. Enclosing type arguments are substituted inside bound type syntax before conformance checks and method-call proof checks. Positive and negative tests cover matching and mismatched trait arguments, plus inherent generic implementation methods.\n
-\n### Object-safe trait method dispatch\n- Dynamic trait-object values now resolve object-safe instance methods through the declared trait signature. The receiver parameter is removed from the callable type, method effects and inout modes are preserved, and method values can be aliased without losing their call contract. Unknown trait-object members report E2093.\n
-\n### Static associated functions\n- Inherent implementations can expose associated functions without an implicit receiver. Calls use TypeName.function(...); generic function parameters are inferred from arguments, and unknown static members report E2135. Generic implementation blocks whose type parameters cannot be inferred from a static receiver remain unsupported.\n
+
+### Enclosing generic substitution in trait method bounds
+- Generic trait-method bounds can now refer to enclosing trait parameters and implementation parameters. Enclosing type arguments are substituted inside bound type syntax before conformance checks and method-call proof checks. Positive and negative tests cover matching and mismatched trait arguments, plus inherent generic implementation methods.
+
+
+### Object-safe trait method dispatch
+- Dynamic trait-object values now resolve object-safe instance methods through the declared trait signature. The receiver parameter is removed from the callable type, method effects and inout modes are preserved, and method values can be aliased without losing their call contract. Unknown trait-object members report E2093.
+
+
+### Static associated functions
+- Inherent implementations can expose associated functions without an implicit receiver. Calls use TypeName.function(...); generic function parameters are inferred from arguments, and unknown static members report E2135. Generic implementation blocks whose type parameters cannot be inferred from a static receiver remain unsupported.
+
 
 ### Phase 2 semantic checkpoint
 

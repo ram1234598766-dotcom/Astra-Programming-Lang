@@ -914,7 +914,7 @@ The exact native toolchain validation is Linux-hosted with LLVM 23.1.8 and Clang
 ## Phase 5 implementation - architecture approved
 
 - Phase 5 is defined by `ARCHITECTURE.md` §13 as optimisation and cycle collection, with measured benchmarks and cycle/memory stress tests required before acceptance.
-- The project owner approved D002 (task-local non-atomic COW plus atomic cross-task handles) and the D035 separate Shared graph/arena cycle-collection direction on 2026-12-28. Exact collector mechanics remain subject to implementation proofs and review.
+- The project owner approved D002 (task-local non-atomic COW plus atomic cross-task handles) and the D035 separate Shared graph/arena cycle-collection direction on 2026-12-28. Exact collector mechanics are proposed in [D036](docs/PHASE5-SHARED-DESIGN.md) and await owner approval before Shared/Weak implementation.
 - [The Phase 5 implementation plan](docs/PHASE5-PLAN.md) records the approved ownership contract, staged sequence, acceptance criteria, and non-goals. [The baseline report](docs/PHASE5-BASELINE.md) records five-run Windows pre/post-COW clone measurements.
 - Initial task-local COW is implemented: `Tracked<T>` stores `Rc<T>`, clone shares backing storage, and mutation detaches with `Rc::make_mut`. Direct, nested, map, set, and tuple value-isolation tests pass; `astra-vm` now passes 152 tests.
 - Clone-only cost is effectively size-independent after COW; mutation detaches and remains comparable to the prior deep-copy path. Broader VM workloads are still needed. `Shared<T>` / `Weak<T>` have no executable VM representation; no cycle collector, cross-task synchronization, or concurrent collection safety is implemented or claimed.
