@@ -1,0 +1,37 @@
+use std.prelude
+use std.text
+use std.csv
+use std.json
+use std.math
+
+fn main() -> Int uses io.write {
+    let source = "name,score\n Ada ,10\nGrace,20"
+    let rows = csv.parse(source)
+    let first_name = text.trim(rows[1][0])
+    let first_score = text.to_int(rows[1][1])
+    let summary = text.join([first_name, text.from_int(math.max(first_score, 0))], ":")
+    let normalized_csv = csv.stringify(rows)
+    let normalized_json = json.parse("[3, 1, 2]")
+
+    prelude.println(summary)
+    prelude.println(normalized_csv)
+    prelude.println(normalized_json)
+
+    assert json.is_valid(normalized_json)
+    0
+}
+
+test "CSV quoted fields round-trip" {
+    let source = "name,notes\nAda,\"hello, world\""
+    assert csv.stringify(csv.parse(source)) == source
+}
+
+test "JSON validity rejects malformed text" {
+    assert json.is_valid("[1, 2, 3]") == true
+    assert json.is_valid("not-json") == false
+}
+
+test "text conversion and integer math" {
+    assert text.to_int(text.from_int(math.abs(-42))) == 42
+    assert math.clamp(12, 0, 10) == 10
+}

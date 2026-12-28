@@ -1,0 +1,4 @@
+pub extern "AstraBuiltin.prelude" {
+    fn print(value: Str)
+    fn println(value: Str)
+}

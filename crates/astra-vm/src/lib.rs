@@ -6,6 +6,7 @@ use astra_ir::{IrBinaryOp, IrExprKind, IrFunction, IrStatement, Program as IrPro
 pub use shared::{
     CollectionError, CollectionResult, ShareError, SharedArena, SharedHandle, WeakHandle,
 };
+use std::io::Write as _;
 use std::{
     collections::{BTreeMap, BTreeSet},
     ops::{Deref, DerefMut},
@@ -1111,10 +1112,370 @@ pub struct Vm {
     collection_element_limit: usize,
     allocation_byte_limit: usize,
 }
+fn value_kind(value: &Value) -> &'static str {
+    match value {
+        Value::Unit => "Unit",
+        Value::Int(_) => "Int",
+        Value::Float(_) => "Float",
+        Value::Bool(_) => "Bool",
+        Value::Str(_) => "Str",
+        Value::Optional(_) => "Optional",
+        Value::Error(_) => "Error",
+        Value::Fallible(_) => "Fallible",
+        Value::Enum { .. } => "Enum",
+        Value::Record { .. } => "Record",
+        Value::List(_) => "List",
+        Value::Map(_) => "Map",
+        Value::Set(_) => "Set",
+        Value::Tuple(_) => "Tuple",
+        Value::Shared(_) => "Shared",
+        Value::Weak(_) => "Weak",
+        Value::Closure(_) => "Closure",
+    }
+}
+#[allow(clippy::too_many_lines)] // Keep the built-in ABI dispatch and its argument validation together.
+fn execute_builtin(abi: &str, symbol: &str, arguments: &[Value]) -> Result<Value, VmError> {
+    let namespace = abi.strip_prefix("AstraBuiltin.").unwrap_or("");
+    let arity_error = || {
+        VmError::new(format!(
+            "standard-library function '{namespace}.{symbol}' received an incorrect number of arguments"
+        ))
+    };
+    let string_argument = |index: usize| -> Result<&str, VmError> {
+        match arguments.get(index) {
+            Some(Value::Str(value)) => Ok(value),
+            Some(other) => Err(VmError::new(format!(
+                "standard-library function '{namespace}.{symbol}' expected a string at argument {}, found {}",
+                index + 1,
+                value_kind(other)
+            ))),
+            None => Err(arity_error()),
+        }
+    };
+    let int_argument = |index: usize| -> Result<i64, VmError> {
+        match arguments.get(index) {
+            Some(Value::Int(value)) => Ok(*value),
+            Some(other) => Err(VmError::new(format!(
+                "standard-library function '{namespace}.{symbol}' expected an integer at argument {}, found {}",
+                index + 1,
+                value_kind(other)
+            ))),
+            None => Err(arity_error()),
+        }
+    };
+
+    match (namespace, symbol) {
+        ("prelude", "print" | "println") => {
+            if arguments.len() != 1 {
+                return Err(arity_error());
+            }
+            let value = string_argument(0)?;
+            let mut stdout = std::io::stdout().lock();
+            stdout.write_all(value.as_bytes()).map_err(|error| {
+                VmError::new(format!("could not write standard output: {error}"))
+            })?;
+            if symbol == "println" {
+                stdout.write_all(b"\n").map_err(|error| {
+                    VmError::new(format!("could not write standard output: {error}"))
+                })?;
+            }
+            stdout.flush().map_err(|error| {
+                VmError::new(format!("could not flush standard output: {error}"))
+            })?;
+            Ok(Value::Unit)
+        }
+        ("text", "trim") => {
+            if arguments.len() != 1 {
+                return Err(arity_error());
+            }
+            Ok(Value::Str(string_argument(0)?.trim().to_owned()))
+        }
+        ("text", "split") => {
+            if arguments.len() != 2 {
+                return Err(arity_error());
+            }
+            let source = string_argument(0)?;
+            let separator = string_argument(1)?;
+            if separator.is_empty() {
+                return Err(VmError::new(
+                    "text.split separator must not be empty".to_owned(),
+                ));
+            }
+            Ok(Value::list(
+                source
+                    .split(separator)
+                    .map(|part| Value::Str(part.to_owned()))
+                    .collect(),
+            ))
+        }
+        ("text", "join") => {
+            if arguments.len() != 2 {
+                return Err(arity_error());
+            }
+            let Value::List(values) = &arguments[0] else {
+                return Err(VmError::new(
+                    "text.join expected a list of strings".to_owned(),
+                ));
+            };
+            let separator = string_argument(1)?;
+            let parts = values
+                .iter()
+                .enumerate()
+                .map(|(index, value)| match value {
+                    Value::Str(text) => Ok(text.as_str()),
+                    other => Err(VmError::new(format!(
+                        "text.join expected a string at list index {index}, found {}",
+                        value_kind(other)
+                    ))),
+                })
+                .collect::<Result<Vec<_>, _>>()?;
+            Ok(Value::Str(parts.join(separator)))
+        }
+        ("text", "len") => {
+            if arguments.len() != 1 {
+                return Err(arity_error());
+            }
+            let length = i64::try_from(string_argument(0)?.chars().count())
+                .map_err(|_| VmError::new("text.len result exceeds Int range".to_owned()))?;
+            Ok(Value::Int(length))
+        }
+        ("text", "includes") => {
+            if arguments.len() != 2 {
+                return Err(arity_error());
+            }
+            Ok(Value::Bool(
+                string_argument(0)?.contains(string_argument(1)?),
+            ))
+        }
+        ("text", "to_int") => {
+            if arguments.len() != 1 {
+                return Err(arity_error());
+            }
+            let source = string_argument(0)?;
+            let value = source.parse::<i64>().map_err(|_| {
+                VmError::new(format!("text.to_int could not parse '{source}' as Int"))
+            })?;
+            Ok(Value::Int(value))
+        }
+        ("text", "from_int") => {
+            if arguments.len() != 1 {
+                return Err(arity_error());
+            }
+            Ok(Value::Str(int_argument(0)?.to_string()))
+        }
+        ("csv", "parse") => {
+            if arguments.len() != 1 {
+                return Err(arity_error());
+            }
+            let rows = parse_csv(string_argument(0)?).map_err(VmError::new)?;
+            Ok(Value::list(
+                rows.into_iter()
+                    .map(|row| Value::list(row.into_iter().map(Value::Str).collect()))
+                    .collect(),
+            ))
+        }
+        ("csv", "stringify") => {
+            if arguments.len() != 1 {
+                return Err(arity_error());
+            }
+            let Value::List(rows) = &arguments[0] else {
+                return Err(VmError::new(
+                    "csv.stringify expected a list of rows".to_owned(),
+                ));
+            };
+            let mut output = String::new();
+            for (row_index, row) in rows.iter().enumerate() {
+                let Value::List(fields) = row else {
+                    return Err(VmError::new(format!(
+                        "csv.stringify expected a list at row {row_index}"
+                    )));
+                };
+                if row_index > 0 {
+                    output.push('\n');
+                }
+                for (field_index, field) in fields.iter().enumerate() {
+                    let Value::Str(field) = field else {
+                        return Err(VmError::new(format!(
+                            "csv.stringify expected a string at row {row_index}, column {field_index}"
+                        )));
+                    };
+                    if field_index > 0 {
+                        output.push(',');
+                    }
+                    if field.contains([',', '"', '\r', '\n']) {
+                        output.push('"');
+                        output.push_str(&field.replace('"', "\"\""));
+                        output.push('"');
+                    } else {
+                        output.push_str(field);
+                    }
+                }
+            }
+            Ok(Value::Str(output))
+        }
+        ("json", "parse" | "stringify") => {
+            if arguments.len() != 1 {
+                return Err(arity_error());
+            }
+            let source = string_argument(0)?;
+            let value: serde_json::Value = serde_json::from_str(source).map_err(|error| {
+                VmError::new(format!("json.{symbol} could not parse JSON: {error}"))
+            })?;
+            let canonical = serde_json::to_string(&value).map_err(|error| {
+                VmError::new(format!("json.{symbol} could not serialize JSON: {error}"))
+            })?;
+            Ok(Value::Str(canonical))
+        }
+        ("json", "is_valid") => {
+            if arguments.len() != 1 {
+                return Err(arity_error());
+            }
+            Ok(Value::Bool(
+                serde_json::from_str::<serde_json::Value>(string_argument(0)?).is_ok(),
+            ))
+        }
+        ("math", "abs") => {
+            if arguments.len() != 1 {
+                return Err(arity_error());
+            }
+            Ok(Value::Int(int_argument(0)?.checked_abs().ok_or_else(
+                || VmError::new("math.abs overflowed Int".to_owned()),
+            )?))
+        }
+        ("math", "min" | "max") => {
+            if arguments.len() != 2 {
+                return Err(arity_error());
+            }
+            let left = int_argument(0)?;
+            let right = int_argument(1)?;
+            Ok(Value::Int(if symbol == "min" {
+                left.min(right)
+            } else {
+                left.max(right)
+            }))
+        }
+        ("math", "clamp") => {
+            if arguments.len() != 3 {
+                return Err(arity_error());
+            }
+            let value = int_argument(0)?;
+            let minimum = int_argument(1)?;
+            let maximum = int_argument(2)?;
+            if minimum > maximum {
+                return Err(VmError::new(
+                    "math.clamp minimum must not exceed maximum".to_owned(),
+                ));
+            }
+            Ok(Value::Int(value.clamp(minimum, maximum)))
+        }
+        _ => Err(VmError::new(format!(
+            "unknown standard-library function '{namespace}.{symbol}'"
+        ))),
+    }
+}
+
+fn parse_csv(source: &str) -> Result<Vec<Vec<String>>, String> {
+    let mut rows = Vec::new();
+    let mut row = Vec::new();
+    let mut field = String::new();
+    let mut characters = source.chars().peekable();
+    let mut in_quotes = false;
+    let mut after_quote = false;
+    let mut record_started = false;
+
+    while let Some(character) = characters.next() {
+        if in_quotes {
+            if character == '"' {
+                if characters.peek() == Some(&'"') {
+                    characters.next();
+                    field.push('"');
+                } else {
+                    in_quotes = false;
+                    after_quote = true;
+                }
+            } else {
+                field.push(character);
+            }
+            continue;
+        }
+
+        if after_quote {
+            match character {
+                ',' => {
+                    row.push(std::mem::take(&mut field));
+                    after_quote = false;
+                    record_started = true;
+                }
+                '\n' => {
+                    row.push(std::mem::take(&mut field));
+                    rows.push(std::mem::take(&mut row));
+                    after_quote = false;
+                    record_started = false;
+                }
+                '\r' => {
+                    if characters.peek() == Some(&'\n') {
+                        characters.next();
+                    }
+                    row.push(std::mem::take(&mut field));
+                    rows.push(std::mem::take(&mut row));
+                    after_quote = false;
+                    record_started = false;
+                }
+                _ => {
+                    return Err(
+                        "CSV contains an unexpected character after a closing quote".to_owned()
+                    );
+                }
+            }
+            continue;
+        }
+
+        match character {
+            '"' if field.is_empty() => {
+                in_quotes = true;
+                record_started = true;
+            }
+            '"' => return Err("CSV contains a quote inside an unquoted field".to_owned()),
+            ',' => {
+                row.push(std::mem::take(&mut field));
+                record_started = true;
+            }
+            '\n' => {
+                row.push(std::mem::take(&mut field));
+                rows.push(std::mem::take(&mut row));
+                record_started = false;
+            }
+            '\r' => {
+                if characters.peek() == Some(&'\n') {
+                    characters.next();
+                }
+                row.push(std::mem::take(&mut field));
+                rows.push(std::mem::take(&mut row));
+                record_started = false;
+            }
+            other => {
+                field.push(other);
+                record_started = true;
+            }
+        }
+    }
+
+    if in_quotes {
+        return Err("CSV contains an unterminated quoted field".to_owned());
+    }
+    if record_started || after_quote || !field.is_empty() || !row.is_empty() {
+        row.push(field);
+        rows.push(row);
+    }
+    Ok(rows)
+}
 fn execute_external(
     external: &astra_ir::ExternalFunction,
     arguments: Vec<Value>,
 ) -> Result<Value, VmError> {
+    if external.abi.starts_with("AstraBuiltin.") {
+        return execute_builtin(&external.abi, &external.symbol, &arguments);
+    }
     if external.abi != "C" {
         return Err(VmError::new(format!(
             "foreign function '{}' uses unsupported ABI '{}'; only the C ABI is supported",
@@ -5620,6 +5981,65 @@ fn main() -> Int {
         assert_eq!(
             Vm::new(bool_call).run("main", Vec::new()),
             Ok(Value::Bool(true))
+        );
+    }
+
+    #[test]
+    fn csv_parser_handles_crlf_escaped_quotes_and_embedded_newlines() {
+        let parsed = parse_csv("name,notes\r\nAda,\"hello, world\"\r\nGrace,\"line1\nline2\"\r\nSam,\"say \"\"hi\"\"\"").unwrap();
+        assert_eq!(
+            parsed,
+            vec![
+                vec!["name".to_owned(), "notes".to_owned()],
+                vec!["Ada".to_owned(), "hello, world".to_owned()],
+                vec!["Grace".to_owned(), "line1\nline2".to_owned()],
+                vec!["Sam".to_owned(), "say \"hi\"".to_owned()],
+            ]
+        );
+    }
+
+    #[test]
+    fn csv_parser_rejects_malformed_quoting() {
+        assert!(
+            parse_csv("name,\"unterminated")
+                .unwrap_err()
+                .contains("unterminated")
+        );
+        assert!(parse_csv("name,unquoted\"quote").is_err());
+        assert!(parse_csv("name,\"closed\"suffix").is_err());
+    }
+
+    #[test]
+    fn json_builtin_canonicalizes_objects_and_validates_input() {
+        let canonical = execute_builtin(
+            "AstraBuiltin.json",
+            "parse",
+            &[Value::Str("{\"z\":1,\"a\":2}".to_owned())],
+        )
+        .unwrap();
+        assert_eq!(canonical, Value::Str("{\"a\":2,\"z\":1}".to_owned()));
+        assert_eq!(
+            execute_builtin(
+                "AstraBuiltin.json",
+                "is_valid",
+                &[Value::Str("not-json".to_owned())],
+            )
+            .unwrap(),
+            Value::Bool(false)
+        );
+    }
+
+    #[test]
+    fn text_length_counts_unicode_scalar_values_and_math_checks_overflow() {
+        assert_eq!(
+            execute_builtin("AstraBuiltin.text", "len", &[Value::Str("hé".to_owned())]),
+            Ok(Value::Int(2))
+        );
+        assert!(
+            execute_builtin("AstraBuiltin.math", "abs", &[Value::Int(i64::MIN)])
+                .unwrap_err()
+                .0
+                .contains("overflowed Int")
         );
     }
 }

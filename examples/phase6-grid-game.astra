@@ -1,0 +1,38 @@
+use std.prelude
+use std.text
+
+fn has_line(board: List<Str>, a: Int, b: Int, c: Int, mark: Str) -> Bool {
+    if board[a] == mark {
+        if board[b] == mark {
+            board[c] == mark
+        } else {
+            false
+        }
+    } else {
+        false
+    }
+}
+
+fn main() -> Int uses io.write {
+    var board = ["-", "-", "-", "-", "-", "-", "-", "-", "-"]
+    let moves = [0, 4, 1, 3, 2]
+
+    for turn in 0..5 {
+        let mark = if turn % 2 == 0 { "X" } else { "O" }
+        board[moves[turn]] = mark
+    }
+
+    prelude.println(text.join(board, " "))
+
+    if has_line(board, 0, 1, 2, "X") {
+        prelude.println("Winner: X")
+        0
+    } else {
+        prelude.println("No winner")
+        1
+    }
+}
+
+test "the scripted game detects the winning row" {
+    assert has_line(["X", "X", "X", "O", "O", "-", "-", "-", "-"], 0, 1, 2, "X")
+}

@@ -62,6 +62,13 @@ jobs:
       - name: Run workspace tests
         run: cargo test --workspace
 
+      - name: Run Phase 6 game and data proof programs
+        run: |
+          cargo run -p astra-cli -- run examples/phase6-grid-game.astra
+          cargo run -p astra-cli -- run examples/phase6-data-processing.astra
+          cargo run -p astra-cli -- test examples/phase6-grid-game.astra
+          cargo run -p astra-cli -- test examples/phase6-data-processing.astra
+
       - name: Lint semantic analysis with warnings denied
         run: cargo clippy --no-deps -p astra-sema --all-targets -- -D warnings
 

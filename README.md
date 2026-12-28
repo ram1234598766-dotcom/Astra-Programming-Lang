@@ -12,7 +12,7 @@
   <img src="https://img.shields.io/badge/implementation-Rust-orange" alt="Implemented in Rust" />
   <img src="https://img.shields.io/badge/edition-2024-blue" alt="Rust edition 2024" />
   <img src="https://img.shields.io/badge/license-MIT-green" alt="MIT license" />
-  <img src="https://img.shields.io/badge/status-Phase%205%20runtime%20prototype-yellow" alt="Phase 5 runtime prototype" />
+  <img src="https://img.shields.io/badge/status-Phase%206%20in%20progress-yellow" alt="Phase 6 in progress" />
 </p>
 
 Astra is an evolving general-purpose language project. Its Rust workspace currently contains a UTF-8-aware lexer and parser, static semantic analysis, typed intermediate representation (IR), bytecode compiler, bounded virtual machine (VM), and a command-line interface (CLI).
@@ -36,6 +36,7 @@ Astra is an evolving general-purpose language project. Its Rust workspace curren
 - [Workspace map](#workspace-map)
 - [Examples gallery](#examples-gallery)
 - [CLI reference](#cli-reference)
+- [Standard-library foundation](#standard-library-foundation)
 - [Build, test, and contribute](#build-test-and-contribute)
 - [Known limitations](#known-limitations)
 - [Roadmap and design decisions](#roadmap-and-design-decisions)
@@ -56,7 +57,7 @@ Astra is an evolving general-purpose language project. Its Rust workspace curren
 | **Minimum Rust version** | 1.85 |
 | **Workspace version** | 0.1.0 (development) |
 | **License** | MIT |
-| **Current milestone** | Phase 5 accepted; v0.0.3 Windows x64 preview published |
+| **Current milestone** | Phase 5 accepted; Phase 6 standard-library and FFI work in progress |
 | **Current executable path** | Source → parser → semantic checker → typed IR → bytecode → VM |
 | **Optional native path** | Typed IR → `astra-llvm` → verified LLVM IR or host-native object file (Int/Bool/Float scalar subset, `if`, `while`, integer-range `for`, nested `break`/`continue`, checked signed arithmetic, guarded division/remainder) |
 
@@ -379,7 +380,12 @@ Open an example directly in GitHub to explore the source. Run it with `cargo run
 | [phase3-record-mutation.astra](examples/phase3-record-mutation.astra) | Mutable local record field assignment |
 | [phase3-optionals.astra](examples/phase3-optionals.astra) | Optional values, patterns, and propagation |
 | [phase3-fallible.astra](examples/phase3-fallible.astra) | Fallible results, fail, propagation, catch, and typed errors |
+| [phase6-grid-game.astra](examples/phase6-grid-game.astra) | Deterministic terminal grid-game proof using the standard library |
+| [phase6-data-processing.astra](examples/phase6-data-processing.astra) | CSV/JSON parsing, validation, transformation, and deterministic output |
 
+## Standard-library foundation
+
+Phase 6 introduces an initial VM standard-library slice with `std.prelude`, `std.text`, `std.csv`, `std.json`, and `std.math`. The APIs and their exact limitations are documented in [the Phase 6 standard-library reference](docs/PHASE6-STDLIB.md). Output functions require the explicit `io.write` capability. The two VM proof programs are [`phase6-grid-game.astra`](examples/phase6-grid-game.astra) and [`phase6-data-processing.astra`](examples/phase6-data-processing.astra). The scalar LLVM backend rejects VM-only standard-library intrinsics rather than linking them as arbitrary C functions.
 ## CLI reference
 
 Run commands from the repository root:

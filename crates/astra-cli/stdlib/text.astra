@@ -1,0 +1,9 @@
+pub extern "AstraBuiltin.text" {
+    fn trim(value: Str) -> Str
+    fn split(value: Str, separator: Str) -> List<Str>
+    fn join(values: List<Str>, separator: Str) -> Str
+    fn len(value: Str) -> Int
+    fn includes(value: Str, needle: Str) -> Bool
+    fn to_int(value: Str) -> Int
+    fn from_int(value: Int) -> Str
+}

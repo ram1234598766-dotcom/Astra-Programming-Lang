@@ -1861,6 +1861,18 @@ impl<'a> Checker<'a> {
                     }
                 }
                 Item::Extern(declaration) => {
+                    let is_builtin = declaration.library.starts_with("AstraBuiltin.");
+                    let builtin_namespace = declaration
+                        .library
+                        .strip_prefix("AstraBuiltin.")
+                        .unwrap_or("");
+                    if is_builtin && declaration.link.is_some() {
+                        self.err(
+                            "E2062",
+                            "compiler built-in declarations cannot specify a native library path",
+                            declaration.span,
+                        );
+                    }
                     for external in &declaration.functions {
                         let parameters = external
                             .parameters
@@ -1871,14 +1883,15 @@ impl<'a> Checker<'a> {
                             .return_type
                             .as_ref()
                             .map_or(Type::None, |ty| self.ty(ty));
-                        for (parameter, parameter_type) in
-                            external.parameters.iter().zip(&parameters)
-                        {
-                            if !matches!(
-                                parameter_type,
-                                Type::Int | Type::Float | Type::Bool | Type::Error
-                            ) {
-                                self.err(
+                        if !is_builtin {
+                            for (parameter, parameter_type) in
+                                external.parameters.iter().zip(&parameters)
+                            {
+                                if !matches!(
+                                    parameter_type,
+                                    Type::Int | Type::Float | Type::Bool | Type::Error
+                                ) {
+                                    self.err(
                                     "E2060",
                                     format!(
                                         "C ABI parameter '{}' has unsupported type {}; supported parameter types are Int, Float, and Bool",
@@ -1887,13 +1900,13 @@ impl<'a> Checker<'a> {
                                     ),
                                     parameter.span,
                                 );
+                                }
                             }
-                        }
-                        if !matches!(
-                            result,
-                            Type::Int | Type::Float | Type::Bool | Type::None | Type::Error
-                        ) {
-                            self.err(
+                            if !matches!(
+                                result,
+                                Type::Int | Type::Float | Type::Bool | Type::None | Type::Error
+                            ) {
+                                self.err(
                                 "E2061",
                                 format!(
                                     "C ABI function '{}' has unsupported result type {}; supported results are Int, Float, Bool, and Unit",
@@ -1902,15 +1915,26 @@ impl<'a> Checker<'a> {
                                 ),
                                 external.span,
                             );
+                            }
                         }
                         let inout_parameters = vec![false; parameters.len()];
-                        let uses = BTreeSet::from(["native".to_string()]);
+                        let uses = if is_builtin {
+                            if builtin_namespace == "prelude"
+                                && matches!(external.name.as_str(), "print" | "println")
+                            {
+                                BTreeSet::from(["io.write".to_string()])
+                            } else {
+                                BTreeSet::new()
+                            }
+                        } else {
+                            BTreeSet::from(["native".to_string()])
+                        };
                         let ty = Type::Function {
                             parameters,
                             inout_parameters: inout_parameters.clone(),
                             result: Box::new(result),
                             uses: uses.clone(),
-                            unsafe_call: true,
+                            unsafe_call: !is_builtin,
                             generic_parameters: Vec::new(),
                             generic_bounds: BTreeMap::new(),
                         };
@@ -1920,7 +1944,7 @@ impl<'a> Checker<'a> {
                                 external.name.clone(),
                                 FunctionInfo {
                                     ty,
-                                    unsafe_call: true,
+                                    unsafe_call: !is_builtin,
                                     inout_parameters,
                                     uses,
                                     generic_parameters: BTreeSet::new(),

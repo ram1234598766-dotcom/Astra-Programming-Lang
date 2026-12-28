@@ -1,0 +1,5 @@
+pub extern "AstraBuiltin.json" {
+    fn parse(source: Str) -> Str
+    fn stringify(source: Str) -> Str
+    fn is_valid(source: Str) -> Bool
+}

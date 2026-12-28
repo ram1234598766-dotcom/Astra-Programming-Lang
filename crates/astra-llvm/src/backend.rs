@@ -263,6 +263,11 @@ fn compile_module<'ctx>(
     functions.insert("llvm.trap".to_owned(), trap);
 
     for (name, external) in &program.external_functions {
+        if external.abi.starts_with("AstraBuiltin.") {
+            return Err(CodegenError::Unsupported(format!(
+                "VM-only standard-library intrinsic '{name}' is not supported by the scalar native backend"
+            )));
+        }
         let parameters = external
             .parameters
             .iter()
@@ -2279,5 +2284,27 @@ mod tests {
         assert!(ir.contains("declare void @reset()"), "{ir}");
         assert!(ir.contains("zext i1"), "{ir}");
         assert!(ir.contains("trunc i8"), "{ir}");
+    }
+
+    #[test]
+    fn rejects_vm_only_standard_library_builtins_explicitly() {
+        let builtin = ExternalFunction {
+            abi: "AstraBuiltin.text".to_owned(),
+            library: None,
+            symbol: "trim".to_owned(),
+            parameters: vec![IrType::Str],
+            result: IrType::Str,
+        };
+        let program = Program {
+            external_functions: BTreeMap::from([("text_trim".to_owned(), builtin)]),
+            ..Program::default()
+        };
+        let error = emit_ir(&program).unwrap_err();
+        assert!(
+            error
+                .to_string()
+                .contains("VM-only standard-library intrinsic")
+        );
+        assert!(error.to_string().contains("scalar native backend"));
     }
 }

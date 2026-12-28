@@ -1,116 +1,85 @@
 # Phase 6 Plan — Standard Library and FFI
 
-**Status:** Owner-approved implementation plan (D037, 2026-12-28).
-**Base:** `main` at `f2c4c3e` (Phase 6 plan and ABI contract merged).
-**Architecture gate:** `ARCHITECTURE.md` section 13, Phase 6 - Stdlib/FFI.
+**Status:** Implementation in progress; not yet accepted or released.
+**Architecture gate:** ARCHITECTURE.md, section 13 (Phase 6 — Stdlib/FFI).
+**Owner decision:** D037 approved on 2026-12-28.
+**Implementation base:** Phase 5 release `v0.0.3`, followed by the merged Phase 6 FFI implementation PR #64.
 
-## 1. Current baseline
+## 1. Phase 6 outcome
 
-- The workspace contains syntax, diagnostics, semantic analysis, typed IR, VM, CLI, and an opt-in scalar LLVM backend. There is no `std/` tree or standard-library crate yet.
-- The parser and AST already represent `extern` blocks and external function declarations. Semantic analysis records the `native` capability and an unsafe-call requirement for declared foreign functions.
-- The current FFI boundary is not executable: ABI validation, VM foreign-call dispatch, dynamic library loading, and external symbol lowering/linking are not implemented as a complete feature.
-- The LLVM backend currently accepts a limited scalar IR subset. Its ordinary direct-call table contains Astra functions and runtime diagnostics; this is not yet a general foreign-linking implementation.
-- Python imports are parsed, but Python symbol signatures and a Python runtime bridge are explicitly deferred. Python remains optional and is not required for Phase 6 acceptance.
+Deliver a small, documented standard-library foundation and a deliberately narrow C FFI slice. Prove the VM path with a game and a data-processing program, and prove interpreter/native C FFI parity for the approved scalar ABI.
 
-## 2. Proposed Phase 6 outcome
+Do not attempt to implement every v1 standard-library module or every C ABI feature in this phase.
 
-Deliver a small, documented, testable standard-library foundation and a deliberately narrow C FFI slice. Do not attempt to implement every v1 module in `SPEC.md` during this phase.
+## 2. Approved FFI contract (D037)
 
-### Standard-library modules proposed for this phase
+- The interpreter bridge uses optional `libffi` 5.3.0 with vendored `libffi-sys`, loaded through `libloading` 0.8.9.
+- The bridge is isolated in `astra-ffi` and disabled in default builds. VM-only programs do not require the bridge.
+- Supported C ABI parameters are `Int` (signed 64-bit), `Float` (IEEE-754 64-bit), and `Bool` (8-bit C integer representation). `Unit` is permitted only as a result.
+- `Ptr` is not supported because Astra does not yet define a source-level pointer type.
+- Strings, collections, records, enums, closures, generics, variadics, callbacks, and aggregate-by-value signatures are rejected.
+- Foreign calls require `unsafe` and the `native` capability. Unsupported signatures are rejected before execution/code generation.
+- No Astra panic or foreign exception may unwind across the C ABI boundary.
+- Interpreter FFI validation covers Windows x64 and Linux x64. macOS validation is deferred; it is not claimed as supported in this phase.
+- The LLVM backend lowers the approved scalar C external calls. The Phase 6 native FFI proof is run on the LLVM 23 Linux CI runner.
 
-1. `prelude` — stable core names and basic result/option helpers, with no implicit host privileges.
-2. `text` — UTF-8 string operations and parsing/formatting helpers.
-3. `collections` — documented wrappers/helpers for the existing List/Map/Set/Tuple subset.
-4. `json` — deterministic JSON parse/serialize for supported primitive, list, map, record, and enum values; reject unsupported values explicitly.
-5. `csv` — CSV parsing/serialization with quoted-field, newline, and malformed-input tests.
-6. `math` and `time` — deterministic numeric helpers and a small host-time API with explicit effects.
-7. `testing` and `log` — assertion/test helpers and structured, capability-aware logging.
-8. `files` — only after the host interface and `files.read` / `files.write` effect checks are wired end to end.
+## 3. Standard-library foundation
 
-The first standard library may use narrow, documented VM host intrinsics where pure Astra implementations are not practical. Intrinsics must be registered centrally, have explicit signatures/effects, and be unavailable in `comptime` unless they are pure and fuel-bounded. Do not add arbitrary process, environment, network, database, DOM, or AI access as part of this phase.
+The CLI embeds the following modules under `crates/astra-cli/stdlib/`:
 
-### Required proof programs
+- `std.prelude`: `print`, `println` (both require the `io.write` capability).
+- `std.text`: `trim`, `split`, `join`, `len`, `includes`, `to_int`, `from_int`.
+- `std.csv`: `parse`, `stringify`, including quoted fields, doubled quotes, embedded newlines, and CRLF handling.
+- `std.json`: `parse`, `stringify`, `is_valid`. JSON is represented as canonical JSON text (`Str`) in this phase; dynamic JSON values and field mutation are deferred.
+- `std.math`: checked integer `abs`, `min`, `max`, and `clamp`.
 
-- **Game proof:** a deterministic terminal/grid game (for example, tic-tac-toe) using collections, text input/output, and game-state logic. Keep the first proof independent of an unselected graphics/windowing dependency; graphics packaging is an unresolved separate decision in `SPEC.md` §20.
-- **Data proof:** read or consume a fixture, parse CSV/JSON, validate and transform records, then serialize deterministic output. The proof must include malformed-input and error-path tests.
-- Both proofs must run in the VM. The scalar native backend must run the supported FFI proof and any standard-library subset that it can lower; unsupported native constructs must be rejected with explicit diagnostics rather than silently falling back.
+The compiler-reserved `AstraBuiltin.*` ABI is distinct from C FFI. These built-ins execute in the VM and do not require `unsafe` or `native`. The LLVM backend rejects them with an explicit VM-only diagnostic rather than emitting unresolved external symbols.
 
-## 3. FFI contract proposal (owner decision required)
+The CLI currently loads these embedded `std.*` modules. Custom aliases and user-defined source-file module loading are deferred. The modules do not expose arbitrary filesystem, process, environment, network, database, browser, or AI access.
 
-### Source-level declaration
+See `docs/PHASE6-STDLIB.md` for API signatures, semantics, examples, and limitations.
 
-Retain the existing `extern "C" link "library" { ... }` syntax and existing requirement that every foreign call is both inside `unsafe { ... }` and covered by the `native` capability. Add ABI validation before either backend accepts a declaration.
+## 4. Required proof programs
 
-### Initial ABI-safe type set
+- **Game proof:** `examples/phase6-grid-game.astra` — deterministic tic-tac-toe sequence using lists, loops, text joining, and console output. It runs in the VM and has a test block.
+- **Data proof:** `examples/phase6-data-processing.astra` — CSV parse/serialize, text normalization, integer conversion, JSON validation/canonicalization, and test blocks for valid and malformed data.
+- **Native FFI proof:** the Phase 6 validation workflow builds a small C fixture, exercises the approved scalar ABI through the interpreter, emits a native object, links it with the fixture, and compares VM/native results.
 
-- Parameters/results: `Int` as signed 64-bit integer, `Float` as IEEE-754 64-bit, `Bool` as a documented fixed-width C-compatible integer representation, and `Unit` only as a result.
-- `Ptr` is not present in the current language type system and is therefore excluded. Do not introduce pointer values in this phase; opaque pointer support requires a separate language and ownership decision.
-- Reject `Str`, collections, records, enums, closures, generic types, variadics, callbacks, and aggregate-by-value signatures until each has an explicit ABI and lifetime contract.
-- Validate arity, parameter/result types, calling convention, symbol name, link name, and target availability. No unwinding or Astra panic may cross the C ABI boundary.
-- Native FFI is unavailable to WebAssembly unless a separate explicit wasm import contract is designed.
+The default workspace validation workflow runs both VM proof programs and their test blocks.
 
-### Interpreter bridge choice
+## 5. Implementation sequence and current progress
 
-`SPEC.md` §20.3 recommends a libffi-style bridge behind an optional native FFI feature, while explicitly requiring owner approval before adding a substantial dependency. The architecture also permits generated typed wrapper thunks as a fallback.
-
-**Approved decision D037 (owner approval 2026-12-28):** use the optional `libffi` 5.3.0 bridge with vendored `libffi-sys`, loaded through `libloading` 0.8.9. The bridge is isolated in `astra-ffi` and disabled in default builds. The supported interpreter validation matrix currently covers Windows x64 and Linux x64; macOS is deferred until its build and loader path can be tested. The initial ABI set is `Int` (signed 64-bit), `Float` (IEEE-754 64-bit), and `Bool` (8-bit C integer); `Unit` is permitted only as a return type. `Ptr` is excluded because the language does not currently define that type. Strings, collections, records, enums, closures, generics, variadics, callbacks, and aggregate-by-value signatures are rejected. No exception or panic may unwind across the C ABI boundary.
-
-
-The owner approved D037 on 2026-12-28. Implementation is authorized within the scope and constraints above; concrete dependency selection remains gated on packaging and licensing evidence.
-
-## Implementation progress
-
-- [x] D037 owner decision recorded in `DECISIONS.md` and this plan.
-- [x] Semantic C ABI signature validation added: `Int`, `Float`, and `Bool` parameters; `Int`, `Float`, `Bool`, and implicit `Unit` results only.
-- [x] IR preserves external ABI/library/symbol/signature metadata and independently rejects unsupported types.
-- [x] LLVM backend declares external symbols and marshals Astra `Bool` (`i1`) to/from the approved C ABI `uint8_t` representation (`i8`).
-- [x] VM runtime dispatch and optional interpreter bridge, gated by `native-ffi`; default builds return an actionable error.
-- [x] Interpreter FFI dynamic-library tests passed on Windows x64 and Linux x64; macOS validation is deferred.
-- [ ] Native object linking and end-to-end native backend FFI execution.
-- [ ] Standard-library foundation and game/data proof programs.
-
-## 4. Staged implementation sequence
-
-1. **Contracts and diagnostics:** finalize ABI mapping, symbol/link metadata, capability checks, and explicit unsupported-type diagnostics; add semantic and IR negative tests.
-2. **Native backend:** lower foreign declarations to external LLVM symbols for the approved scalar subset; link proof binaries on the supported hosted CI target and verify VM/native observable parity.
-3. **Interpreter bridge:** implement the approved optional bridge behind a Cargo feature; test missing-library, missing-symbol, bad-signature, return-value, and runtime-failure cases. Keep unsafe code isolated and documented.
-4. **Stdlib foundation:** add module loading/built-in registration, public signatures/effects/docs, and unit/source tests for the approved modules.
-5. **Proof programs:** add the game and data proofs, fixture-driven regression tests, and run them through `astra check`, `astra test`, and `astra run`.
-6. **Acceptance audit:** run full workspace validation, strict Clippy, formatting, proof programs, native FFI CI, credential scan, and cross-platform checks available in CI. Record actual platform coverage; do not claim untested platforms.
-
-## 5. Security and reliability constraints
-
-- `unsafe` and `native` remain mandatory at every call site; aliases/function values must not erase either requirement.
-- Never pass Astra-owned strings/collections/records across the C boundary in this phase.
-- Never allow a Rust panic, Astra panic, or foreign exception to unwind across the ABI boundary.
-- Do not execute package build scripts or dependency code to discover native libraries.
-- Interpreter FFI requires an explicit absolute library path; do not search arbitrary writable directories or silently load a different library.
-- Default interpreter builds must not acquire a mandatory native FFI dependency.
-- `comptime` cannot invoke FFI, filesystem, clock, random, process, environment, or network host operations.
-- Standard-library APIs must state their capabilities and target availability; capabilities are guardrails, not a sandbox.
+1. **Architecture and ABI decision:** complete. D037 is recorded and approved.
+2. **C ABI semantic validation and interpreter bridge:** merged in PR #64. The bridge is optional and isolated.
+3. **Native LLVM C FFI lowering and parity proof:** merged in PR #64; CI covers the scalar C ABI proof on LLVM 23 Linux.
+4. **Standard-library built-in registration and VM dispatch:** implemented locally; module loading, semantic imports, IR lowering, VM dispatch, and explicit LLVM rejection are covered by tests.
+5. **Game and data proof programs:** implemented locally; both run in the VM and their test blocks pass locally.
+6. **CI, full workspace audit, documentation, and acceptance report:** in progress.
 
 ## 6. Acceptance checklist
 
-- [x] Owner approved D037 ABI type set and optional interpreter bridge strategy on 2026-12-28.
-- [x] Semantic analysis rejects unsupported C ABI parameter/result types before lowering (E2060/E2061); IR/backend metadata and target checks remain in progress.
-- [ ] Native LLVM external calls pass VM/native differential tests for all supported scalar types.
-- [x] Interpreter FFI tests pass with the optional bridge on the supported Windows x64 and Linux x64 host matrix.
-- [ ] Default builds and VM-only programs run without the FFI bridge installed.
-- [ ] Standard-library modules have public API docs and tests for each exported function.
-- [ ] Game proof passes in VM and test runner.
-- [ ] Data proof passes in VM and test runner, including malformed data.
-- [ ] Formatting, workspace check/tests, strict Clippy, whitespace, and credential scans pass.
-- [ ] Phase 6 acceptance report documents actual OS/target coverage and all remaining limitations.
+- [x] Owner approves D037 ABI boundary and optional interpreter bridge.
+- [x] ABI declarations are type-checked and unsupported C signatures are rejected.
+- [x] Native LLVM external calls support the approved scalar types and pass the native FFI proof.
+- [x] Interpreter FFI tests pass on Windows x64 and Linux x64.
+- [x] Default VM-only builds run without installing the optional FFI bridge.
+- [x] Standard-library modules have documented signatures and integration coverage for their exported functions.
+- [x] Game proof runs in the VM and its test block passes locally.
+- [x] Data proof runs in the VM and its test blocks pass locally; malformed CSV/JSON runtime paths are covered by tests.
+- [ ] Phase 6 proof programs pass in GitHub Actions.
+- [ ] Full workspace tests, strict Clippy, formatting, whitespace checks, and credential scan pass on the final PR head.
+- [ ] `docs/PHASE6-ACCEPTANCE.md` records final CI evidence, supported targets, and remaining limitations.
+- [ ] README, STATUS, and CHANGELOG accurately describe the completed phase and release.
 
-## 7. Explicit non-goals
+## 7. Explicit limitations and non-goals
 
-- Full v1 standard-library surface in one phase.
-- Python embedding or Python package imports.
-- Graphics/windowing library selection and graphical game distribution.
-- WebAssembly FFI, arbitrary C structs/unions, variadic functions, callbacks, pointer dereference, or general memory ownership transfer.
-- Full native backend support for the entire language.
-- Package manager, concurrency scheduler, browser I/O, or AI APIs.
+- Standard-library built-ins are VM-only in Phase 6; LLVM rejects them explicitly.
+- JSON parsing/canonicalization returns JSON text, not a structured `Json` runtime value.
+- No source-file module loader for user-defined modules; only the embedded `std.*` modules are loaded by the CLI.
+- No custom aliases for the initial embedded modules.
+- No filesystem/time/network/process/environment/database/browser/AI APIs.
+- No Python embedding, package manager, concurrency scheduler, graphics/windowing dependency, or full v1 standard library.
+- No WebAssembly FFI, arbitrary C structs/unions, variadics, callbacks, pointer dereference, or general memory ownership transfer.
+- macOS FFI validation is deferred pending a tested runner and loader path.
 
----
-
-**Owner decision:** D037 approved on 2026-12-28. Implementation is authorized within the scope and constraints above; concrete dependency selection remains gated on packaging and licensing evidence.
+Phase 6 is not complete until the final PR checks pass, the acceptance report and release documentation are merged, and the preview release is published.
