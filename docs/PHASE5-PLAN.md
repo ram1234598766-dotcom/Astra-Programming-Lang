@@ -134,3 +134,18 @@ Phase 5 is not complete until all of the following are demonstrated:
 ## 7. Approval record and remaining engineering gates
 
 D002, D035, and D036 were approved by the project owner on 2026-12-28. PR #52 merged task-local COW. PR #53 merged the approved Shared/Weak design. The current branch implements the initial host/runtime Shared/Weak and quiescent collector core. Source-level lowering and broader stress/latency acceptance remain open; concurrent collector safety is not claimed.
+
+## Execution status update — 2026-12-28
+
+This section supersedes the proposal-only and approval-prerequisite wording above. The project owner approved D002, D035, and D036 on 2026-12-28.
+
+- **Baseline and workload matrix:** complete. The original deep-copy baseline and post-COW measurements are recorded in docs/PHASE5-BASELINE.md. The identical VM workload harness now covers scalar loops, closure calls, List clone/read/mutate, Map lookup/insert/iteration, Set membership/iteration, Tuple access, and nested collection mutation at pre-COW and post-COW revisions. Raw samples and medians are retained.
+- **Task-local COW:** complete and merged in PR #52. Ordinary collection values use task-local Rc-backed COW storage; nested and clone-isolation tests pass.
+- **Shared/Weak runtime:** complete and merged in PRs #53 and #54. D036's Send + Sync host representation, strong/weak ownership, graph edge accounting, versioned updates, and bounded quiescent collector are implemented.
+- **Source integration:** complete and merged in PRs #55 through #58. Source syntax supports Shared(value), get, set, update(callback), downgrade, and Weak.upgrade. CLI tests cover callback captures and update conflicts.
+- **Cycle-collector measurement:** complete and merged in PR #59. The release benchmark records five raw ring-cycle samples at 16, 256, 1,024, and 4,096 nodes, including examined/reclaimed counters.
+- **Memory diagnostics:** focused Miri run passed all 20 Shared/Weak host-runtime tests using nightly 1.103.0 on x86_64-pc-windows-msvc. Three repeated debug and three repeated release stress passes also passed all 20 tests.
+- **Workspace quality:** 615 workspace tests pass; formatting, workspace check, strict Clippy for astra-sema/astra-vm/astra-cli, whitespace checks, credential scanning, and hosted workspace plus LLVM-native CI pass.
+- **Boundaries:** collection remains quiescent-only. Cross-task collector safety is not claimed and remains deferred until Phase 8 supplies a scheduler-wide barrier. Source-level explicit strong-handle release is not exposed; stale weak-upgrade behavior is covered by host-runtime tests. Allocation-byte counters remain estimates.
+
+The current acceptance matrix is docs/PHASE5-ACCEPTANCE.md. All implementation and quality gates for the approved Phase 5 scope pass; owner acceptance and the v0.0.3 preview release remain the final administrative steps.

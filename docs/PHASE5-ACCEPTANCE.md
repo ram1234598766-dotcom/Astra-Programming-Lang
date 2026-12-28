@@ -9,7 +9,7 @@
 |---|---|---|
 | Architecture approvals | Pass | D002, D035, and D036 approved; implementation follows the task-local COW and quiescent Shared/Weak graph design. |
 | Task-local COW semantics | Pass | Clone isolation and nested mutation regression tests pass. Rc<T> is confined to task-local collection values. |
-| COW performance evidence | Pass | docs/PHASE5-BASELINE.md records before/after five-sample measurements at 16, 1,024, and 65,536 elements. Clone-only becomes size-independent; clone-then-mutate still pays for detach. |
+| COW performance evidence | Pass | docs/PHASE5-BASELINE.md records before/after five-sample measurements at 16, 1,024, and 65,536 elements plus the full scalar/closure/List/Map/Set/Tuple/nested VM workload matrix. Collection-heavy operations improve materially; focused scalar/closure follow-up confirms no repeatable regression. |
 | Shared/Weak ownership | Pass | Strong/weak ownership, last-strong behavior, weak non-ownership, nested edges, stale weak handles, arena drop, and Send + Sync handle types are covered by host-runtime tests. |
 | Cycle collector correctness | Pass for tested shapes | Self, two-node, long branching, rooted/unrooted, mixed components, nested edges, budget deferral, repeated collection, and panic-unwind paths are covered. Collection requires a quiescent safe point. |
 | Source-language integration | Pass for current API | Shared(value), get, set, update, downgrade, and Weak.upgrade lower through semantic analysis, typed IR, and VM bytecode. CLI tests cover callback captures and update-version conflicts. |
