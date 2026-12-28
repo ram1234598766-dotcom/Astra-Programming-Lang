@@ -12,7 +12,7 @@
   <img src="https://img.shields.io/badge/implementation-Rust-orange" alt="Implemented in Rust" />
   <img src="https://img.shields.io/badge/edition-2024-blue" alt="Rust edition 2024" />
   <img src="https://img.shields.io/badge/license-MIT-green" alt="MIT license" />
-  <img src="https://img.shields.io/badge/status-Phase%204%20prototype-yellow" alt="Phase 4 prototype" />
+  <img src="https://img.shields.io/badge/status-Phase%205%20runtime%20prototype-yellow" alt="Phase 5 runtime prototype" />
 </p>
 
 Astra is an evolving general-purpose language project. Its Rust workspace currently contains a UTF-8-aware lexer and parser, static semantic analysis, typed intermediate representation (IR), bytecode compiler, bounded virtual machine (VM), and a command-line interface (CLI).
@@ -56,11 +56,15 @@ Astra is an evolving general-purpose language project. Its Rust workspace curren
 | **Minimum Rust version** | 1.85 |
 | **Workspace version** | 0.1.0 (development) |
 | **License** | MIT |
-| **Current milestone** | Phase 4 accepted: optional scalar LLVM backend and VM/native parity |
+| **Current milestone** | Phase 5 in progress: task-local COW merged; Shared/Weak host runtime and quiescent cycle collector implemented, stress acceptance underway |
 | **Current executable path** | Source → parser → semantic checker → typed IR → bytecode → VM |
 | **Optional native path** | Typed IR → `astra-llvm` → verified LLVM IR or host-native object file (Int/Bool/Float scalar subset, `if`, `while`, integer-range `for`, nested `break`/`continue`, checked signed arithmetic, guarded division/remainder) |
 
 ## Project status
+## Phase 5 runtime status
+
+The approved Phase 5 ownership contract is recorded in [the implementation plan](docs/PHASE5-PLAN.md), [the pre/post-COW baseline](docs/PHASE5-BASELINE.md), and [the D036 Shared/Weak runtime design](docs/PHASE5-SHARED-DESIGN.md). Task-local COW is merged. Shared/Weak host runtime and the bounded quiescent collector are implemented on the active Phase 5 branch; source-level lowering, broader graph stress tests, and final acceptance remain open.
+
 ## Phase 4 readiness
 
 See [the Phase 4 LLVM readiness report](docs/PHASE4-READINESS-REPORT.md) for accepted scope, verified features, CI evidence, reproduction commands, and remaining limitations. Under owner-approved [decision D034](DECISIONS.md), native assertion and arithmetic failures match the VM's error category/message, primary source location, and exit status for the covered cases. Native call-frame reporting remains outside the accepted scalar backend scope.
@@ -69,13 +73,14 @@ See [the Phase 4 LLVM readiness report](docs/PHASE4-READINESS-REPORT.md) for acc
 <details open>
 <summary><strong>Current milestone and verified snapshot</strong></summary>
 
-**Phase 4 was accepted on 2026-12-20 for the documented scalar LLVM backend under D034. Phase 3 was accepted on 2026-12-19.** The LLVM backend now lowers statement-level `if`, `while`, and integer-range `for` loops, including nested `break` and `continue`; signed integer addition, subtraction, multiplication, and negation are checked using widened arithmetic. Integer `//` and `%` guard zero divisors and signed overflow; `/` returns Float for Int operands and guards Int/Float zero divisors, including negative zero. Native Float lowering has VM/native proofs for arithmetic, comparisons, unary negation, Float function arguments/returns, and Float remainder. Source-level parity proofs now cover conditional branches, short-circuiting, range loops, while-loop control flow, and valid negative integer arithmetic. Native assertion and checked-arithmetic failures now use the versioned `RuntimeFailureAbiV1` reporting path when source metadata is available. Differential CI compares VM/native exit status, error category/message, and primary source location across the covered assertion, overflow, and division-by-zero cases. Native call-frame reporting remains a documented limitation. The current implementation includes:
+**Phase 4 was accepted on 2026-12-20 for the documented scalar LLVM backend under D034. Phase 3 was accepted on 2026-12-19. Phase 5 is now in progress under approved D002/D035/D036.** The LLVM backend now lowers statement-level `if`, `while`, and integer-range `for` loops, including nested `break` and `continue`; signed integer addition, subtraction, multiplication, and negation are checked using widened arithmetic. Integer `//` and `%` guard zero divisors and signed overflow; `/` returns Float for Int operands and guards Int/Float zero divisors, including negative zero. Native Float lowering has VM/native proofs for arithmetic, comparisons, unary negation, Float function arguments/returns, and Float remainder. Source-level parity proofs now cover conditional branches, short-circuiting, range loops, while-loop control flow, and valid negative integer arithmetic. Native assertion and checked-arithmetic failures now use the versioned `RuntimeFailureAbiV1` reporting path when source metadata is available. Differential CI compares VM/native exit status, error category/message, and primary source location across the covered assertion, overflow, and division-by-zero cases. Native call-frame reporting remains a documented limitation. The current implementation includes:
 
 - Seven active workspace crates: diagnostics, syntax, semantic analysis, IR, VM, CLI, and the optional LLVM backend.
 - A typed IR and stack-bytecode interpreter for a growing language subset.
 - `astra check`, `astra run`, `astra test`, and `astra repl` CLI workflows; optional `astra build` emits verified LLVM IR (`.ll`) or a host-native object file (`.o`) for the supported Int, Bool, and Float scalar subset.
 - Compile-time evaluation for pure literal/operator expressions.
 - Runtime support for collections, tuples, closures, records, enums, optionals, fallible values, string interpolation, lexical `defer`, and deterministic sets within the documented subset.
+- Host-facing Shared/Weak runtime values with snapshot reads, graph-accounted mutation, version-checked updates, weak upgrades, and bounded quiescent cycle collection. Source-language Shared/Weak lowering remains in progress.
 - Source-mapped runtime diagnostics and structured expected-error causes.
 - A bounded VM with instruction, stack, depth, collection-element, and estimated allocation-byte budgets.
 
@@ -503,7 +508,7 @@ See [DECISIONS.md](DECISIONS.md) for the exact contracts and approval history. T
 | [Decision log](DECISIONS.md) | Approved and proposed language/runtime decisions with rationale |
 | [Phase 5 plan](docs/PHASE5-PLAN.md) | Approved ownership architecture, staged implementation, and acceptance criteria |
 | [Phase 5 baseline](docs/PHASE5-BASELINE.md) | Pre/post-COW clone measurements and benchmark environment |
-| [Shared/Weak design](docs/PHASE5-SHARED-DESIGN.md) | Proposed node, weak-handle, graph-edge, and safe-point collector contract (D036) |
+| [Shared/Weak design](docs/PHASE5-SHARED-DESIGN.md) | Approved D036 node, weak-handle, graph-edge, and safe-point collector contract plus implementation status |
 | [Changelog](CHANGELOG.md) | Chronological implementation changes |
 | [Examples](examples/) | Runnable source examples and feature proofs |
 | [License](LICENSE) | MIT license text |

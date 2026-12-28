@@ -200,7 +200,7 @@ From highest to lowest:
 
 `let` introduces an immutable binding. It cannot be reassigned, and value collections bound by it cannot be mutated through that binding. `var` introduces a mutable binding that can be reassigned and can mutate its value collections. `const` is a compile-time constant evaluated without capabilities.
 
-A `let` binding that contains a handle fixes which handle the name refers to; it does not freeze the handle's internal state. For example, `let hits = Shared(0)` permits `hits.update(...)` because the `Shared` handle itself provides synchronized interior mutation.
+A `let` binding that contains a handle fixes which handle the name refers to; it does not freeze the handle's internal state. The intended source API is `Shared(value)` with `get`, `set`, `update`, and `downgrade`, plus `Weak.upgrade`. **Current implementation boundary:** the Phase 5 `SharedArena` / `SharedHandle` / `WeakHandle` API is currently exposed to Rust hosts; source-level constructor and member-call lowering is not yet in the executable Astra subset and must be diagnosed as unsupported until its IR/VM integration is complete.
 
 **Proposed clarification:** names may be shadowed in nested scopes but not duplicated in the same scope. A variable is visible from its declaration to the end of its lexical scope. Declarations at module scope are order-independent.
 
@@ -291,7 +291,7 @@ Lists, maps, sets, tuples, and records behave as values with copy-on-write stora
 
 Reference counting is automatic. Ordinary local value containers use non-atomic reference counts when confined to one task. Explicit shared handles such as `Shared<T>` and concurrency handles use thread-safe atomic ownership. Immutable values sent across task boundaries are copied/frozen into a task-safe representation; non-thread-safe mutable aliases cannot cross task boundaries.
 
-Cycles are only permitted through `Shared` references. The runtime provides `Weak<T>` and a cycle collector for `Shared` graphs. **Risk:** cycle collection is a significant runtime feature and must be tested for correctness and latency before it is declared complete.
+Cycles are only permitted through `Shared` references. The Phase 5 host runtime provides `Shared<T>`, `Weak<T>`, and a bounded safe-point cycle collector for Shared graphs. Collection is quiescent/single-threaded; concurrent collection requires a scheduler-wide barrier and stress tests in Phase 8. Source-level construction and method dispatch remain outside the current executable subset. **Risk:** cycle collection is a significant runtime feature and must pass broader graph, latency, and failure-path tests before Phase 5 is declared complete.
 
 Buffers may be mutated in place when uniquely owned. Runtime tests must verify that copy-on-write mutations do not change other values and that all allocations are released at test exit where the test's ownership scope permits it.
 
