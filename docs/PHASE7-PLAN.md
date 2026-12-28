@@ -1,6 +1,6 @@
 # Phase 7 plan proposal - package manager
 
-**Status:** Proposal only. Phase 7 implementation is not authorized until the project owner reviews and approves proposed decisions D038-D040. No package-manager code is included in this proposal.
+**Status:** Architecture approved by the project owner on 2026-12-28 (D038-D040). Implementation is authorized within the scope and security boundaries below.
 
 ## Goal
 
@@ -14,7 +14,7 @@ Deliver a reproducible, secure, Git-backed dependency manager that resolves dire
 
 ## Proposed architecture decisions
 
-### D038 - package identity and version resolution (proposed)
+### D038 - package identity and version resolution (approved 2026-12-28)
 
 - Package identity is `(canonical package name, major version)`. The package's major version participates in module and nominal type identity.
 - A dependency alias is explicit in the manifest. Two major versions of one package may coexist only under distinct aliases; values and types from those majors are never silently unified.
@@ -22,7 +22,7 @@ Deliver a reproducible, secure, Git-backed dependency manager that resolves dire
 - If constraints have no common version, report the full dependency path and conflicting constraints. Dependency cycles are rejected with a cycle path.
 - A package's declared `name` and `version` in `astra.toml` must match the selected Git tag's semantic version and canonical identity.
 
-### D039 - Git source, lockfile, and reproducible cache (proposed)
+### D039 - Git source, lockfile, and reproducible cache (approved 2026-12-28)
 
 - Phase 7 initially supports Git sources only. The documented shorthand is `github:owner/repo@v1.2.0`; a full HTTPS Git URL is also accepted. A version requirement may be exact or a supported SemVer range.
 - `astra add` resolves a tag to a full commit SHA. `astra.lock` records package name, alias, major/version, source URL, selected tag/ref, full commit SHA, canonical SHA-256 content-tree hash, dependency edges, and approved capabilities.
@@ -32,7 +32,7 @@ Deliver a reproducible, secure, Git-backed dependency manager that resolves dire
 - If a locked tag no longer points to the recorded commit, or the content hash differs, installation fails with an integrity diagnostic. Only an explicit `astra update` may change the lock.
 - The initial transport uses the system Git client with hooks disabled, submodules disabled, and no credential values written to logs or lockfiles. Missing Git produces an actionable diagnostic. Credential access is limited to the process environment/approved Git credential helper; no token is requested in chat or persisted by Astra.
 
-### D040 - install security and capability approval (proposed)
+### D040 - install security and capability approval (approved 2026-12-28)
 
 - Installation is data-only. No package code, build script, task, bundled executable, or dependency-provided command runs during resolution, download, extraction, or installation.
 - Reject symlinks, submodules/gitlinks, absolute paths, parent-directory traversal, special files, invalid UTF-8 paths, excessive file counts, and archives/trees exceeding configured compressed or expanded size limits.
@@ -100,6 +100,6 @@ Package imports use the declared dependency alias (`use textkit.parser`). Packag
 - No package hook or build script executes. Capability approval and update escalation are tested; `astra audit` reports transitive origins.
 - Formatting, workspace tests, strict Clippy, credential scan, and Windows/Linux CI pass. Network-dependent tests are separated from deterministic local fixture tests.
 
-## Owner review required
+## Owner approval
 
-Approve or request changes to D038 (package identity/resolution), D039 (Git source/lock/cache), and D040 (installation security/capabilities). Phase 7 implementation must not begin until these contracts are approved. This proposal deliberately does not change `SPEC.md` or claim that a package manager exists.
+The project owner approved D038, D039, and D040 on 2026-12-28. Phase 7 implementation is authorized for the scope above. This approval does not authorize package scripts, build hooks, arbitrary install-time execution, a public registry, or automatic network access during compilation. The language-level manifest/import contract and crate implementation must still pass the documented acceptance and security gates.
