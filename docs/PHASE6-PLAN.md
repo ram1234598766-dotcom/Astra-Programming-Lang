@@ -1,6 +1,6 @@
 # Phase 6 Plan — Standard Library and FFI
 
-**Status:** Implementation in progress; not yet accepted or released.
+**Status:** Accepted on 2026-12-28; v0.0.4 Windows x64 preview publication follows the acceptance-documentation merge.
 **Architecture gate:** ARCHITECTURE.md, section 13 (Phase 6 — Stdlib/FFI).
 **Owner decision:** D037 approved on 2026-12-28.
 **Implementation base:** Phase 5 release `v0.0.3`, followed by the merged Phase 6 FFI implementation PR #64.
@@ -52,9 +52,9 @@ The default workspace validation workflow runs both VM proof programs and their 
 1. **Architecture and ABI decision:** complete. D037 is recorded and approved.
 2. **C ABI semantic validation and interpreter bridge:** merged in PR #64. The bridge is optional and isolated.
 3. **Native LLVM C FFI lowering and parity proof:** merged in PR #64; CI covers the scalar C ABI proof on LLVM 23 Linux.
-4. **Standard-library built-in registration and VM dispatch:** implemented locally; module loading, semantic imports, IR lowering, VM dispatch, and explicit LLVM rejection are covered by tests.
-5. **Game and data proof programs:** implemented locally; both run in the VM and their test blocks pass locally.
-6. **CI, full workspace audit, documentation, and acceptance report:** in progress.
+4. **Standard-library built-in registration and VM dispatch:** merged in PR #65; module loading, semantic imports, IR lowering, VM dispatch, and explicit LLVM rejection are covered by tests.
+5. **Game and data proof programs:** merged in PR #65; both run in the VM and their test blocks pass locally and in GitHub Actions.
+6. **CI, full workspace audit, documentation, and acceptance report:** complete; all required jobs passed on PR #65 and post-merge `main`.
 
 ## 6. Acceptance checklist
 
@@ -66,10 +66,10 @@ The default workspace validation workflow runs both VM proof programs and their 
 - [x] Standard-library modules have documented signatures and integration coverage for their exported functions.
 - [x] Game proof runs in the VM and its test block passes locally.
 - [x] Data proof runs in the VM and its test blocks pass locally; malformed CSV/JSON runtime paths are covered by tests.
-- [ ] Phase 6 proof programs pass in GitHub Actions.
-- [ ] Full workspace tests, strict Clippy, formatting, whitespace checks, and credential scan pass on the final PR head.
-- [ ] `docs/PHASE6-ACCEPTANCE.md` records final CI evidence, supported targets, and remaining limitations.
-- [ ] README, STATUS, and CHANGELOG accurately describe the completed phase and release.
+- [x] Phase 6 proof programs pass in GitHub Actions.
+- [x] Full workspace tests, strict Clippy (including the LLVM feature job), formatting, whitespace checks, and credential scan pass on the final PR head.
+- [x] `docs/PHASE6-ACCEPTANCE.md` records final CI evidence, supported targets, and remaining limitations.
+- [x] README, STATUS, and CHANGELOG record the accepted Phase 6 scope and v0.0.4 preview release.
 
 ## 7. Explicit limitations and non-goals
 
@@ -82,4 +82,4 @@ The default workspace validation workflow runs both VM proof programs and their 
 - No WebAssembly FFI, arbitrary C structs/unions, variadics, callbacks, pointer dereference, or general memory ownership transfer.
 - macOS FFI validation is deferred pending a tested runner and loader path.
 
-Phase 6 is not complete until the final PR checks pass, the acceptance report and release documentation are merged, and the preview release is published.
+Phase 6 acceptance gates passed on the final PR head and post-merge main. The v0.0.4 preview release is the final publication step for this accepted scope.

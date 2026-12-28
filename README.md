@@ -12,13 +12,13 @@
   <img src="https://img.shields.io/badge/implementation-Rust-orange" alt="Implemented in Rust" />
   <img src="https://img.shields.io/badge/edition-2024-blue" alt="Rust edition 2024" />
   <img src="https://img.shields.io/badge/license-MIT-green" alt="MIT license" />
-  <img src="https://img.shields.io/badge/status-Phase%206%20in%20progress-yellow" alt="Phase 6 in progress" />
+  <img src="https://img.shields.io/badge/status-Phase%206%20accepted-brightgreen" alt="Phase 6 accepted" />
 </p>
 
 Astra is an evolving general-purpose language project. Its Rust workspace currently contains a UTF-8-aware lexer and parser, static semantic analysis, typed intermediate representation (IR), bytecode compiler, bounded virtual machine (VM), and a command-line interface (CLI).
 
 > [!IMPORTANT]
-> **Astra is a development-stage language, not a finished production compiler.** Phases 1–4 are accepted for their documented scopes. Phase 4 accepts an opt-in LLVM backend for a limited Int/Bool/Float scalar subset with native control flow, checked arithmetic, and VM/native runtime-diagnostic parity. The VM and native backend remain prototypes; do not assume every construct accepted by semantic analysis can already execute.
+> **Astra is a development-stage language, not a finished production compiler.** Phases 1-6 are accepted for their documented scopes. Phase 4 accepts an opt-in LLVM backend for a limited Int/Bool/Float scalar subset with native control flow, checked arithmetic, and VM/native runtime-diagnostic parity. The VM and native backend remain prototypes; do not assume every construct accepted by semantic analysis can already execute.
 
 ---
 
@@ -37,6 +37,7 @@ Astra is an evolving general-purpose language project. Its Rust workspace curren
 - [Examples gallery](#examples-gallery)
 - [CLI reference](#cli-reference)
 - [Standard-library foundation](#standard-library-foundation)
+- [Phase 6 acceptance](docs/PHASE6-ACCEPTANCE.md)
 - [Build, test, and contribute](#build-test-and-contribute)
 - [Known limitations](#known-limitations)
 - [Roadmap and design decisions](#roadmap-and-design-decisions)
@@ -57,11 +58,15 @@ Astra is an evolving general-purpose language project. Its Rust workspace curren
 | **Minimum Rust version** | 1.85 |
 | **Workspace version** | 0.1.0 (development) |
 | **License** | MIT |
-| **Current milestone** | Phase 5 accepted; Phase 6 standard-library and FFI work in progress |
+| **Current milestone** | Phase 6 accepted; v0.0.4 Windows x64 preview |
 | **Current executable path** | Source → parser → semantic checker → typed IR → bytecode → VM |
 | **Optional native path** | Typed IR → `astra-llvm` → verified LLVM IR or host-native object file (Int/Bool/Float scalar subset, `if`, `while`, integer-range `for`, nested `break`/`continue`, checked signed arithmetic, guarded division/remainder) |
 
 ## Project status
+## Phase 6 accepted status
+
+Phase 6 was accepted on 2026-12-28 under D037. It adds an optional scalar C FFI bridge validated on Windows x64 and Linux x64, LLVM-native object/fixture linking and VM parity on the LLVM 23.1.8 Linux runner, and five embedded VM standard-library modules (`std.prelude`, `std.text`, `std.csv`, `std.json`, `std.math`). See the [Phase 6 acceptance report](docs/PHASE6-ACCEPTANCE.md), [standard-library reference](docs/PHASE6-STDLIB.md), and [v0.0.4 preview release](https://github.com/ram1234598766-dotcom/Astra-Programming-Lang/releases/tag/v0.0.4). The release CLI does not bundle LLVM or the optional FFI bridge. macOS FFI, custom module aliases, user-defined module-file loading, structured JSON values, and broader native/stdlib coverage remain deferred.
+
 ## Phase 5 runtime status
 
 The approved Phase 5 ownership contract is recorded in [the implementation plan](docs/PHASE5-PLAN.md), [the pre/post-COW baseline](docs/PHASE5-BASELINE.md), and [the D036 Shared/Weak runtime design](docs/PHASE5-SHARED-DESIGN.md). Task-local COW is merged. Shared/Weak host runtime and the bounded quiescent collector are implemented. Source-level Shared(value), Shared.get(), Shared.set(), Shared.downgrade(), and Weak.upgrade() are now implemented through typed IR and VM bytecode. Shared.update(callback) now invokes typed source closures through the VM with version-checked commit semantics; all approved-scope acceptance gates passed, including Miri; Phase 5 was accepted by the project owner and the v0.0.3 Windows x64 preview is published. See the [acceptance audit](docs/PHASE5-ACCEPTANCE.md) and [v0.0.3 release](https://github.com/ram1234598766-dotcom/Astra-Programming-Lang/releases/tag/v0.0.3).
@@ -74,7 +79,7 @@ See [the Phase 4 LLVM readiness report](docs/PHASE4-READINESS-REPORT.md) for acc
 <details open>
 <summary><strong>Current milestone and verified snapshot</strong></summary>
 
-**Phase 4 was accepted on 2026-12-20 for the documented scalar LLVM backend under D034. Phase 3 was accepted on 2026-12-19. Phase 5 was accepted on 2026-12-28 under approved D002/D035/D036; preview release [v0.0.3](https://github.com/ram1234598766-dotcom/Astra-Programming-Lang/releases/tag/v0.0.3) is published with a verified Windows x64 archive and SHA256 manifest.** The LLVM backend now lowers statement-level `if`, `while`, and integer-range `for` loops, including nested `break` and `continue`; signed integer addition, subtraction, multiplication, and negation are checked using widened arithmetic. Integer `//` and `%` guard zero divisors and signed overflow; `/` returns Float for Int operands and guards Int/Float zero divisors, including negative zero. Native Float lowering has VM/native proofs for arithmetic, comparisons, unary negation, Float function arguments/returns, and Float remainder. Source-level parity proofs now cover conditional branches, short-circuiting, range loops, while-loop control flow, and valid negative integer arithmetic. Native assertion and checked-arithmetic failures now use the versioned `RuntimeFailureAbiV1` reporting path when source metadata is available. Differential CI compares VM/native exit status, error category/message, and primary source location across the covered assertion, overflow, and division-by-zero cases. Native call-frame reporting remains a documented limitation. The current implementation includes:
+**Phase 6 was accepted on 2026-12-28 under D037; see [the Phase 6 acceptance report](docs/PHASE6-ACCEPTANCE.md) and [v0.0.4 preview release](https://github.com/ram1234598766-dotcom/Astra-Programming-Lang/releases/tag/v0.0.4). Phase 4 was accepted on 2026-12-20 for the documented scalar LLVM backend under D034. Phase 3 was accepted on 2026-12-19. Phase 5 was accepted on 2026-12-28 under approved D002/D035/D036; preview release [v0.0.3](https://github.com/ram1234598766-dotcom/Astra-Programming-Lang/releases/tag/v0.0.3) is published with a verified Windows x64 archive and SHA256 manifest.** The LLVM backend now lowers statement-level `if`, `while`, and integer-range `for` loops, including nested `break` and `continue`; signed integer addition, subtraction, multiplication, and negation are checked using widened arithmetic. Integer `//` and `%` guard zero divisors and signed overflow; `/` returns Float for Int operands and guards Int/Float zero divisors, including negative zero. Native Float lowering has VM/native proofs for arithmetic, comparisons, unary negation, Float function arguments/returns, and Float remainder. Source-level parity proofs now cover conditional branches, short-circuiting, range loops, while-loop control flow, and valid negative integer arithmetic. Native assertion and checked-arithmetic failures now use the versioned `RuntimeFailureAbiV1` reporting path when source metadata is available. Differential CI compares VM/native exit status, error category/message, and primary source location across the covered assertion, overflow, and division-by-zero cases. Native call-frame reporting remains a documented limitation. The current implementation includes:
 
 - Seven active workspace crates: diagnostics, syntax, semantic analysis, IR, VM, CLI, and the optional LLVM backend.
 - A typed IR and stack-bytecode interpreter for a growing language subset.
@@ -103,7 +108,8 @@ The table distinguishes implemented foundations from the narrower executable VM 
 | Static semantics | Name/scope resolution, type checking, inference, generics, traits, effects, exhaustiveness |
 | Project imports | Public declarations, aliases, and transitive public re-exports for the supported module-map API |
 | Intermediate representation | Typed lowering and source-aware IR for the executable subset |
-| Runtime | Stack bytecode and bounded interpreter |
+| Runtime | Stack bytecode and bounded interpreter with Phase 6 stdlib intrinsics |
+| Standard library | Embedded prelude, text, CSV, JSON-text, and integer math modules; see the Phase 6 API reference |
 | CLI | Check, run, test, REPL, and opt-in LLVM IR build command |
 | Compile-time evaluation | Restricted pure literal/operator expressions with a fuel limit |
 | Diagnostics | Structured compile-time errors and source-mapped runtime locations/call stacks |
@@ -465,7 +471,7 @@ Please include the behavior you expect, a minimal Astra example, actual output, 
 
 - **Not every semantically valid construct executes.** The IR/VM supports a deliberate subset; semantic support is broader.
 - **Native backend is early.** The optional LLVM crate lowers only a limited scalar IR subset (Int, Bool, and Float), including statement-level `if`, `while`, integer-range `for`, nested `break`/`continue`, and guarded signed arithmetic. The CLI does not yet link executables itself; Clang 23.1.8 links proof objects in CI. Native assertion and checked-arithmetic failures now report VM-compatible diagnostics through `RuntimeFailureAbiV1` when source metadata is available. Native call-frame reporting remains unimplemented in this scalar backend slice, and only the primary failure location is reported. Broad language coverage and comprehensive VM/native differential tests remain in progress.
-- **No complete standard library or package manager.** Python imports are parsed but do not yet resolve to callable library signatures or a runtime bridge.
+- **No complete v1 standard library or package manager.** The Phase 6 embedded prelude, text, CSV, JSON-text, and integer-math modules are the current documented foundation; the remaining modules and user-defined module loading are planned. Python imports are parsed but do not yet resolve to callable library signatures or a runtime bridge.
 - **No production concurrency runtime.** Scheduler, channels, task execution, and full ownership model remain future work.
 - **No LSP yet.** Editor protocol integration is planned, not an implemented workspace crate.
 - **Closures are limited.** `inout` closure parameters and effect-bearing function types are outside the executable subset; context-free lambda parameters need explicit types.
@@ -491,7 +497,7 @@ Astra is developed in explicit phases and recorded decisions rather than silentl
 | Phase 3 | Typed IR, bytecode VM, compile-time evaluation, CLI | Accepted by owner 2026-12-19 |
 | Phase 4 | LLVM native scalar backend with VM/native differential tests | Accepted for documented scope |
 | Phase 5 | Runtime ownership, cycle collection, measured optimisation | Architecture approved; implementation in progress |
-| Later phases | Standard library/FFI, packages, concurrency, WebAssembly, AI/Python/LSP | Planned |
+| Later phases | Extended standard library, packages, concurrency, WebAssembly, AI/Python/LSP | Planned |
 
 Approved compiler/backend decision D005 pins LLVM 23.1.8 with Inkwell 0.11.0 (`llvm23-1`). The approved runtime decisions include D002 and D015–D035 (D035 approves the collector architecture direction; implementation mechanics remain subject to validation). Highlights:
 
