@@ -1,7 +1,10 @@
 //! Shared command pipeline for the Astra CLI.
 use astra_diagnostics::{Diagnostic, SourceFile};
 use astra_sema::{check, check_project};
-use astra_syntax::ast::{Item, Module};
+use astra_syntax::ast::{
+    Block, EnumPayload, Expr, FieldDecl, Function, FunctionSignature, GenericParameter, Item,
+    Module, Parameter, Pattern, Statement, StringPart, TypeKind, TypeSyntax,
+};
 use astra_syntax::parse;
 use astra_vm::{Vm, compile};
 use std::collections::{BTreeMap, BTreeSet};
@@ -16,6 +19,7 @@ pub struct PreparedProgram {
 struct LoadedModule {
     module: Module,
     canonical_functions: Vec<(String, String)>,
+    canonical_nominal_types: Vec<(String, String)>,
 }
 
 /// A VM-ready set of named source test blocks.
@@ -37,6 +41,7 @@ pub fn prepare_tests(source_name: &str, source: &str) -> Result<PreparedTests, V
     let loaded = load_module(source_name, &parsed.module)?;
     let mut test_module = loaded.module;
     let canonical_functions = loaded.canonical_functions;
+    let canonical_nominal_types = loaded.canonical_nominal_types;
     let mut tests = Vec::new();
     for item in &mut test_module.items {
         if let astra_syntax::ast::Item::Test(test) = item {
@@ -56,7 +61,11 @@ pub fn prepare_tests(source_name: &str, source: &str) -> Result<PreparedTests, V
         }
     }
 
-    let lowered = astra_ir::lower_with_canonical_functions(&test_module, &canonical_functions);
+    let lowered = astra_ir::lower_with_canonical_symbols(
+        &test_module,
+        &canonical_functions,
+        &canonical_nominal_types,
+    );
     if !lowered.diagnostics.is_empty() {
         return Err(lowered.diagnostics);
     }
@@ -80,7 +89,12 @@ pub fn prepare(source_name: &str, source: &str) -> Result<PreparedProgram, Vec<D
     let loaded = load_module(source_name, &parsed.module)?;
     let module = loaded.module;
     let canonical_functions = loaded.canonical_functions;
-    let lowered = astra_ir::lower_with_canonical_functions(&module, &canonical_functions);
+    let canonical_nominal_types = loaded.canonical_nominal_types;
+    let lowered = astra_ir::lower_with_canonical_symbols(
+        &module,
+        &canonical_functions,
+        &canonical_nominal_types,
+    );
     diagnostics.extend(lowered.diagnostics);
     if !diagnostics.is_empty() {
         return Err(diagnostics);
@@ -123,7 +137,19 @@ fn load_module(source_name: &str, root: &Module) -> Result<LoadedModule, Vec<Dia
     let mut modules = BTreeMap::from([("main".to_owned(), root.clone())]);
     let mut imported = Vec::new();
     let mut canonical_functions = Vec::new();
+    let mut canonical_nominal_types = Vec::new();
+    let mut package_type_renames = BTreeMap::<String, BTreeMap<String, String>>::new();
+    let mut qualified_type_renames = BTreeMap::<String, String>::new();
     let mut seen = BTreeSet::new();
+    let mut reserved_nominal_names = root
+        .items
+        .iter()
+        .filter_map(|item| match item {
+            Item::Type(declaration) => Some(declaration.name.clone()),
+            Item::Enum(declaration) => Some(declaration.name.clone()),
+            _ => None,
+        })
+        .collect::<BTreeSet<_>>();
 
     for item in &root.items {
         let Item::Use(declaration) = item else {
@@ -348,31 +374,61 @@ fn load_module(source_name: &str, root: &Module) -> Result<LoadedModule, Vec<Dia
             if !parsed.diagnostics.is_empty() {
                 return Err(parsed.diagnostics);
             }
-            if parsed.module.items.len() != 1
-                || !matches!(parsed.module.items.first(), Some(Item::Function(function)) if function.is_public)
-            {
+            let public_functions = parsed
+                .module
+                .items
+                .iter()
+                .filter_map(|item| match item {
+                    Item::Function(function) if function.is_public => Some(function),
+                    _ => None,
+                })
+                .collect::<Vec<_>>();
+            let unsupported_item = parsed.module.items.iter().any(|item| {
+                !matches!(item, Item::Type(_) | Item::Enum(_) | Item::Function(_))
+                    || matches!(item, Item::Function(function) if !function.is_public)
+            });
+            if public_functions.len() != 1 || unsupported_item {
                 return Err(vec![Diagnostic::error(
                     "E4020",
                     format!(
-                        "package '{package_alias}' must currently expose exactly one public function in src/lib.astra; package types, helpers, and nested imports are not yet supported"
+                        "package '{package_alias}' must expose exactly one public function plus record/enum declarations in src/lib.astra; helpers, traits, impls, constants, and nested imports are not yet supported"
                     ),
                     declaration.span,
                 )]);
             }
             let default_alias = declaration.module_path.last().cloned().unwrap_or_default();
             let alias = declaration.alias.clone().unwrap_or(default_alias);
-            let Item::Function(package_function) = &parsed.module.items[0] else {
-                return Err(vec![Diagnostic::error(
-                    "E4020",
-                    "package root module must expose one public function",
-                    declaration.span,
-                )]);
-            };
+            let package_function = public_functions[0];
             let canonical_id = format!(
                 "pkg:{}@{}::lib::{}",
                 package.name, locked_version.major, package_function.name
             );
             canonical_functions.push((format!("{alias}_{}", package_function.name), canonical_id));
+            let mut type_renames = BTreeMap::new();
+            for item in &parsed.module.items {
+                let local_name = match item {
+                    Item::Type(declaration) => declaration.name.as_str(),
+                    Item::Enum(declaration) => declaration.name.as_str(),
+                    _ => continue,
+                };
+                let mut linked_name = format!("__astra_pkg_{alias}_{local_name}");
+                while reserved_nominal_names.contains(&linked_name) {
+                    linked_name.push('_');
+                }
+                reserved_nominal_names.insert(linked_name.clone());
+                type_renames.insert(local_name.to_owned(), linked_name.clone());
+                qualified_type_renames.insert(format!("{alias}.{local_name}"), linked_name.clone());
+                canonical_nominal_types.push((
+                    linked_name,
+                    format!(
+                        "pkg:{}@{}::lib::{}",
+                        package.name, locked_version.major, local_name
+                    ),
+                ));
+            }
+            if !type_renames.is_empty() {
+                package_type_renames.insert(alias.clone(), type_renames);
+            }
             if !seen.insert(module_name.clone()) {
                 return Err(vec![Diagnostic::error(
                     "E4021",
@@ -424,6 +480,7 @@ fn load_module(source_name: &str, root: &Module) -> Result<LoadedModule, Vec<Dia
         return Ok(LoadedModule {
             module: root.clone(),
             canonical_functions,
+            canonical_nominal_types,
         });
     }
 
@@ -439,8 +496,12 @@ fn load_module(source_name: &str, root: &Module) -> Result<LoadedModule, Vec<Dia
     }
 
     let mut combined = root.clone();
+    rename_module_types(&mut combined, &BTreeMap::new(), &qualified_type_renames);
     combined.items.retain(|item| !matches!(item, Item::Use(_)));
     for (alias, mut module) in imported {
+        if let Some(renames) = package_type_renames.get(&alias) {
+            rename_module_types(&mut module, renames, &BTreeMap::new());
+        }
         for mut item in module.items.drain(..) {
             if let Item::Function(function) = &mut item {
                 function.name = format!("{alias}_{}", function.name);
@@ -458,7 +519,395 @@ fn load_module(source_name: &str, root: &Module) -> Result<LoadedModule, Vec<Dia
     Ok(LoadedModule {
         module: combined,
         canonical_functions,
+        canonical_nominal_types,
     })
+}
+fn rename_module_types(
+    module: &mut Module,
+    local_names: &BTreeMap<String, String>,
+    qualified_names: &BTreeMap<String, String>,
+) {
+    for item in &mut module.items {
+        match item {
+            Item::Function(function) => {
+                rename_function_types(function, local_names, qualified_names);
+            }
+            Item::Constant(constant) => {
+                if let Some(annotation) = &mut constant.annotation {
+                    rename_type_syntax(annotation, local_names, qualified_names);
+                }
+                rename_expr_types(&mut constant.value, local_names, qualified_names);
+            }
+            Item::Type(declaration) => {
+                if let Some(linked) = local_names.get(&declaration.name) {
+                    declaration.name.clone_from(linked);
+                }
+                rename_generic_types(&mut declaration.generics, local_names, qualified_names);
+                for field in &mut declaration.fields {
+                    rename_field_types(field, local_names, qualified_names);
+                }
+            }
+            Item::Enum(declaration) => {
+                if let Some(linked) = local_names.get(&declaration.name) {
+                    declaration.name.clone_from(linked);
+                }
+                rename_generic_types(&mut declaration.generics, local_names, qualified_names);
+                for variant in &mut declaration.variants {
+                    for payload in &mut variant.payload {
+                        match payload {
+                            EnumPayload::Named(field) => {
+                                rename_field_types(field, local_names, qualified_names);
+                            }
+                            EnumPayload::Positional(ty) => {
+                                rename_type_syntax(ty, local_names, qualified_names);
+                            }
+                        }
+                    }
+                }
+            }
+            Item::Trait(declaration) => {
+                rename_generic_types(&mut declaration.generics, local_names, qualified_names);
+                for signature in &mut declaration.functions {
+                    rename_signature_types(signature, local_names, qualified_names);
+                }
+            }
+            Item::Impl(declaration) => {
+                rename_generic_types(&mut declaration.generics, local_names, qualified_names);
+                for argument in &mut declaration.trait_arguments {
+                    rename_type_syntax(argument, local_names, qualified_names);
+                }
+                rename_type_syntax(&mut declaration.target, local_names, qualified_names);
+                for method in &mut declaration.methods {
+                    rename_function_types(method, local_names, qualified_names);
+                }
+            }
+            Item::Extern(declaration) => {
+                for function in &mut declaration.functions {
+                    for parameter in &mut function.parameters {
+                        rename_type_syntax(&mut parameter.ty, local_names, qualified_names);
+                    }
+                    if let Some(result) = &mut function.return_type {
+                        rename_type_syntax(result, local_names, qualified_names);
+                    }
+                }
+            }
+            Item::Test(test) => rename_block_types(&mut test.body, local_names, qualified_names),
+            Item::Use(_) => {}
+        }
+    }
+}
+
+fn rename_generic_types(
+    generics: &mut [GenericParameter],
+    local_names: &BTreeMap<String, String>,
+    qualified_names: &BTreeMap<String, String>,
+) {
+    for generic in generics {
+        for bound in &mut generic.bounds {
+            for argument in &mut bound.arguments {
+                rename_type_syntax(argument, local_names, qualified_names);
+            }
+        }
+    }
+}
+
+fn rename_signature_types(
+    signature: &mut FunctionSignature,
+    local_names: &BTreeMap<String, String>,
+    qualified_names: &BTreeMap<String, String>,
+) {
+    rename_generic_types(&mut signature.generics, local_names, qualified_names);
+    for parameter in &mut signature.parameters {
+        rename_parameter_types(parameter, local_names, qualified_names);
+    }
+    if let Some(result) = &mut signature.return_type {
+        rename_type_syntax(result, local_names, qualified_names);
+    }
+}
+
+fn rename_function_types(
+    function: &mut Function,
+    local_names: &BTreeMap<String, String>,
+    qualified_names: &BTreeMap<String, String>,
+) {
+    rename_generic_types(&mut function.generics, local_names, qualified_names);
+    for parameter in &mut function.parameters {
+        rename_parameter_types(parameter, local_names, qualified_names);
+    }
+    if let Some(result) = &mut function.return_type {
+        rename_type_syntax(result, local_names, qualified_names);
+    }
+    rename_block_types(&mut function.body, local_names, qualified_names);
+}
+
+fn rename_parameter_types(
+    parameter: &mut Parameter,
+    local_names: &BTreeMap<String, String>,
+    qualified_names: &BTreeMap<String, String>,
+) {
+    rename_type_syntax(&mut parameter.ty, local_names, qualified_names);
+    if let Some(default) = &mut parameter.default {
+        rename_expr_types(default, local_names, qualified_names);
+    }
+}
+
+fn rename_field_types(
+    field: &mut FieldDecl,
+    local_names: &BTreeMap<String, String>,
+    qualified_names: &BTreeMap<String, String>,
+) {
+    rename_type_syntax(&mut field.ty, local_names, qualified_names);
+    if let Some(default) = &mut field.default {
+        rename_expr_types(default, local_names, qualified_names);
+    }
+}
+
+fn rename_type_syntax(
+    ty: &mut TypeSyntax,
+    local_names: &BTreeMap<String, String>,
+    qualified_names: &BTreeMap<String, String>,
+) {
+    match &mut ty.kind {
+        TypeKind::Named { name, arguments } => {
+            if let Some(linked) = local_names.get(name).or_else(|| qualified_names.get(name)) {
+                name.clone_from(linked);
+            }
+            for argument in arguments {
+                rename_type_syntax(argument, local_names, qualified_names);
+            }
+        }
+        TypeKind::DynamicTrait { name } => {
+            if let Some(linked) = local_names.get(name).or_else(|| qualified_names.get(name)) {
+                name.clone_from(linked);
+            }
+        }
+        TypeKind::Tuple(items) => {
+            for item in items {
+                rename_type_syntax(item, local_names, qualified_names);
+            }
+        }
+        TypeKind::Function {
+            parameters, result, ..
+        } => {
+            for parameter in parameters {
+                rename_type_syntax(parameter, local_names, qualified_names);
+            }
+            rename_type_syntax(result, local_names, qualified_names);
+        }
+    }
+}
+
+fn rename_block_types(
+    block: &mut Block,
+    local_names: &BTreeMap<String, String>,
+    qualified_names: &BTreeMap<String, String>,
+) {
+    for statement in &mut block.statements {
+        match statement {
+            Statement::Let {
+                annotation, value, ..
+            } => {
+                if let Some(annotation) = annotation {
+                    rename_type_syntax(annotation, local_names, qualified_names);
+                }
+                rename_expr_types(value, local_names, qualified_names);
+            }
+            Statement::Return { value, .. } => {
+                if let Some(value) = value {
+                    rename_expr_types(value, local_names, qualified_names);
+                }
+            }
+            Statement::Fail { value, .. }
+            | Statement::Defer { value, .. }
+            | Statement::Expression { value, .. } => {
+                rename_expr_types(value, local_names, qualified_names);
+            }
+            Statement::Assert { condition, .. } => {
+                rename_expr_types(condition, local_names, qualified_names);
+            }
+            Statement::Assignment { target, value, .. } => {
+                rename_expr_types(target, local_names, qualified_names);
+                rename_expr_types(value, local_names, qualified_names);
+            }
+            Statement::For { iterable, body, .. } => {
+                rename_expr_types(iterable, local_names, qualified_names);
+                rename_block_types(body, local_names, qualified_names);
+            }
+            Statement::While {
+                condition, body, ..
+            } => {
+                rename_expr_types(condition, local_names, qualified_names);
+                rename_block_types(body, local_names, qualified_names);
+            }
+            Statement::Scope { body, .. } => {
+                rename_block_types(body, local_names, qualified_names);
+            }
+            Statement::Break { .. } | Statement::Continue { .. } => {}
+        }
+    }
+    if let Some(tail) = &mut block.tail {
+        rename_expr_types(tail, local_names, qualified_names);
+    }
+}
+
+fn rename_pattern_types(pattern: &mut Pattern) {
+    match pattern {
+        Pattern::Variant { arguments, .. }
+        | Pattern::Tuple {
+            items: arguments, ..
+        } => {
+            for argument in arguments {
+                rename_pattern_types(argument);
+            }
+        }
+        Pattern::Wildcard { .. }
+        | Pattern::Binding { .. }
+        | Pattern::Integer { .. }
+        | Pattern::Float { .. }
+        | Pattern::String { .. }
+        | Pattern::Boolean { .. }
+        | Pattern::None { .. } => {}
+    }
+}
+
+#[allow(clippy::too_many_lines)] // Keep the exhaustive AST expression visitor explicit.
+fn rename_expr_types(
+    expression: &mut Expr,
+    local_names: &BTreeMap<String, String>,
+    qualified_names: &BTreeMap<String, String>,
+) {
+    match expression {
+        Expr::InterpolatedString { parts, .. } => {
+            for part in parts {
+                if let StringPart::Expression(value) = part {
+                    rename_expr_types(value, local_names, qualified_names);
+                }
+            }
+        }
+        Expr::List { items, .. } | Expr::Tuple { items, .. } => {
+            for item in items {
+                rename_expr_types(item, local_names, qualified_names);
+            }
+        }
+        Expr::Map { entries, .. } => {
+            for (key, value) in entries {
+                rename_expr_types(key, local_names, qualified_names);
+                rename_expr_types(value, local_names, qualified_names);
+            }
+        }
+        Expr::Group { value, .. }
+        | Expr::Unary { value, .. }
+        | Expr::Not { value, .. }
+        | Expr::Propagate { value, .. } => {
+            rename_expr_types(value, local_names, qualified_names);
+        }
+        Expr::Binary { left, right, .. } => {
+            rename_expr_types(left, local_names, qualified_names);
+            rename_expr_types(right, local_names, qualified_names);
+        }
+        Expr::Call {
+            callee, arguments, ..
+        } => {
+            if let Expr::Name { value, .. } = callee.as_mut() {
+                if let Some(linked) = local_names.get(value) {
+                    value.clone_from(linked);
+                }
+            }
+            rename_expr_types(callee, local_names, qualified_names);
+            for argument in arguments {
+                rename_expr_types(&mut argument.value, local_names, qualified_names);
+            }
+        }
+        Expr::Member { base, name, span } => {
+            rename_expr_types(base, local_names, qualified_names);
+            let qualified_replacement = if let Expr::Name { value, .. } = base.as_ref() {
+                qualified_names.get(&format!("{value}.{name}")).cloned()
+            } else {
+                None
+            };
+            if let Some(linked) = qualified_replacement {
+                *expression = Expr::Name {
+                    value: linked,
+                    span: *span,
+                };
+                return;
+            }
+            if let Expr::Name { value, .. } = base.as_mut() {
+                if let Some(linked) = local_names.get(value) {
+                    value.clone_from(linked);
+                }
+            }
+        }
+        Expr::Index { base, index, .. } => {
+            rename_expr_types(base, local_names, qualified_names);
+            rename_expr_types(index, local_names, qualified_names);
+        }
+        Expr::Catch { value, handler, .. } => {
+            rename_expr_types(value, local_names, qualified_names);
+            rename_block_types(handler, local_names, qualified_names);
+        }
+        Expr::Lambda {
+            parameters, body, ..
+        } => {
+            for parameter in parameters {
+                if let Some(ty) = &mut parameter.ty {
+                    rename_type_syntax(ty, local_names, qualified_names);
+                }
+            }
+            rename_expr_types(body, local_names, qualified_names);
+        }
+        Expr::If {
+            condition,
+            then_block,
+            else_branch,
+            ..
+        } => {
+            rename_expr_types(condition, local_names, qualified_names);
+            rename_block_types(then_block, local_names, qualified_names);
+            if let Some(branch) = else_branch {
+                rename_expr_types(branch, local_names, qualified_names);
+            }
+        }
+        Expr::Match { subject, arms, .. } => {
+            rename_expr_types(subject, local_names, qualified_names);
+            for arm in arms {
+                rename_pattern_types(&mut arm.pattern);
+                if let Some(guard) = &mut arm.guard {
+                    rename_expr_types(guard, local_names, qualified_names);
+                }
+                rename_expr_types(&mut arm.value, local_names, qualified_names);
+            }
+        }
+        Expr::Parallel { limit, tasks, .. } => {
+            if let Some(limit) = limit {
+                rename_expr_types(limit, local_names, qualified_names);
+            }
+            for task in tasks {
+                rename_expr_types(task, local_names, qualified_names);
+            }
+        }
+        Expr::ParallelFor {
+            limit,
+            iterable,
+            body,
+            ..
+        } => {
+            if let Some(limit) = limit {
+                rename_expr_types(limit, local_names, qualified_names);
+            }
+            rename_expr_types(iterable, local_names, qualified_names);
+            rename_block_types(body, local_names, qualified_names);
+        }
+        Expr::Unsafe { body, .. } | Expr::Comptime { body, .. } | Expr::Block(body) => {
+            rename_block_types(body, local_names, qualified_names);
+        }
+        Expr::Name { .. }
+        | Expr::Integer { .. }
+        | Expr::Float { .. }
+        | Expr::String { .. }
+        | Expr::Boolean { .. }
+        | Expr::None { .. } => {}
+    }
 }
 #[cfg(test)]
 mod tests {
@@ -703,6 +1152,91 @@ fn main() -> Str { json.parse("not-json") }"#;
         std::fs::remove_dir_all(root).unwrap();
     }
 
+    #[test]
+    fn locked_package_public_records_and_enums_link_with_canonical_runtime_ids() {
+        use astra_pkg::TreeEntry;
+        use std::time::{SystemTime, UNIX_EPOCH};
+
+        let nonce = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let root = std::env::temp_dir().join(format!(
+            "astra-package-types-{}-{nonce}",
+            std::process::id()
+        ));
+        let install = root.join(".astra/packages/calc");
+        std::fs::create_dir_all(install.join("src")).unwrap();
+        let package_source = b"pub type Point { x: Int }\npub enum Status { Ready(Point), Failed }\npub fn make_point() -> Point { Point(x: 42) }";
+        let package_manifest = b"[package]\nname = \"calc\"\nversion = \"1.0.0\"\n";
+        std::fs::write(install.join("src/lib.astra"), package_source).unwrap();
+        std::fs::write(install.join("astra.toml"), package_manifest).unwrap();
+        let hash = astra_pkg::canonical_tree_sha256(&[
+            TreeEntry {
+                path: "astra.toml".to_owned(),
+                mode: 0o100_644,
+                bytes: package_manifest.to_vec(),
+            },
+            TreeEntry {
+                path: "src/lib.astra".to_owned(),
+                mode: 0o100_644,
+                bytes: package_source.to_vec(),
+            },
+        ])
+        .unwrap();
+        std::fs::write(
+            root.join("astra.toml"),
+            "[package]\nname = \"sample-app\"\nversion = \"0.1.0\"\n\n[dependencies.calc]\ngit = \"https://github.com/example/calc.git\"\nversion = \"^1.0\"\n",
+        )
+        .unwrap();
+        std::fs::write(
+            root.join("astra.lock"),
+            format!(
+                "lock_version = 1\n\n[[packages]]\nname = \"calc\"\nalias = \"calc\"\nversion = \"1.0.0\"\nsource = \"https://github.com/example/calc.git\"\ntag = \"v1.0.0\"\ncommit = \"{}\"\ntree_sha256 = \"{}\"\n",
+                "a".repeat(40),
+                hash
+            ),
+        )
+        .unwrap();
+
+        let source_path = root.join("main.astra");
+        let source = r"
+type __astra_pkg_geometry_Point { y: Int }
+use calc as geometry
+fn main() -> Int {
+    let point: geometry.Point = geometry.Point(x: 42)
+    let generated: geometry.Point = geometry.make_point()
+    let status: geometry.Status = geometry.Status.Ready(point)
+    match status {
+        Ready(value) => value.x + generated.x,
+        Failed => 0,
+    }
+}
+";
+        let prepared = prepare(source_path.to_str().unwrap(), source).unwrap();
+        assert_eq!(prepared.vm.run("main", vec![]).unwrap(), Value::Int(84));
+        assert_eq!(
+            prepared
+                .ir
+                .canonical_nominal_types
+                .get("__astra_pkg_geometry_Point_"),
+            Some(&"pkg:calc@1::lib::Point".to_owned())
+        );
+        assert_eq!(
+            prepared
+                .ir
+                .canonical_nominal_types
+                .get("__astra_pkg_geometry_Status"),
+            Some(&"pkg:calc@1::lib::Status".to_owned())
+        );
+        assert_eq!(
+            prepared.ir.functions["geometry_make_point"]
+                .canonical_id
+                .as_deref(),
+            Some("pkg:calc@1::lib::make_point")
+        );
+        std::fs::remove_dir_all(root).unwrap();
+    }
     #[test]
     fn locked_package_linker_rejects_tampered_installs() {
         use astra_pkg::TreeEntry;
