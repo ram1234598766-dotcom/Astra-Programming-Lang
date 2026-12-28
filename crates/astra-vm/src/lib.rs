@@ -339,9 +339,13 @@ pub struct BytecodeFunction {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct BytecodeProgram {
     pub functions: BTreeMap<String, BytecodeFunction>,
+    /// Local source/linker names mapped to canonical package function IDs.
+    pub function_aliases: BTreeMap<String, String>,
     pub external_functions: BTreeMap<String, astra_ir::ExternalFunction>,
     pub enums: BTreeMap<String, BTreeMap<String, astra_ir::EnumVariantInfo>>,
     pub records: BTreeMap<String, astra_ir::RecordInfo>,
+    /// Canonical nominal identities retained from typed IR.
+    pub canonical_nominal_types: BTreeMap<String, String>,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -401,12 +405,19 @@ pub fn compile(program: &IrProgram) -> BytecodeProgram {
         enums: program.enums.clone(),
         external_functions: program.external_functions.clone(),
         records: program.records.clone(),
+        canonical_nominal_types: program.canonical_nominal_types.clone(),
         ..BytecodeProgram::default()
     };
     for function in program.functions.values() {
+        let key = function.canonical_id.as_deref().unwrap_or(&function.name);
         output
             .functions
-            .insert(function.name.clone(), compile_function(function));
+            .insert(key.to_owned(), compile_function(function));
+        if key != function.name {
+            output
+                .function_aliases
+                .insert(function.name.clone(), key.to_owned());
+        }
     }
     output
 }
@@ -1561,6 +1572,12 @@ fn execute_external(
     }
 }
 impl Vm {
+    fn resolve_function_name<'a>(&'a self, name: &'a str) -> &'a str {
+        self.program
+            .function_aliases
+            .get(name)
+            .map_or(name, String::as_str)
+    }
     #[must_use]
     pub fn new(program: BytecodeProgram) -> Self {
         Self {
@@ -1733,7 +1750,7 @@ impl Vm {
             } else {
                 self.program
                     .functions
-                    .get(name)
+                    .get(self.resolve_function_name(name))
                     .ok_or_else(|| VmError::new(format!("unknown function '{name}'")))?
             };
             validate_arguments(
@@ -2659,8 +2676,8 @@ impl Vm {
             Ok(Err(error)) => {
                 // Runtime failures must not bypass lexical cleanup. Preserve the
                 // original failure even if a deferred expression also fails.
-                if let Some(function) =
-                    function_override.or_else(|| self.program.functions.get(name))
+                if let Some(function) = function_override
+                    .or_else(|| self.program.functions.get(self.resolve_function_name(name)))
                 {
                     let pending_scopes = std::mem::take(&mut scopes);
                     let _ = self.run_deferred_scopes(
@@ -2684,8 +2701,8 @@ impl Vm {
             Err(original_panic) => {
                 // Host panics remain panics, not recoverable VM errors. Drain every
                 // active lexical scope, ignoring secondary cleanup panics.
-                if let Some(function) =
-                    function_override.or_else(|| self.program.functions.get(name))
+                if let Some(function) = function_override
+                    .or_else(|| self.program.functions.get(self.resolve_function_name(name)))
                 {
                     let pending_scopes = std::mem::take(&mut scopes);
                     let _ = catch_unwind(AssertUnwindSafe(|| {
@@ -6040,6 +6057,53 @@ fn main() -> Int {
                 .unwrap_err()
                 .0
                 .contains("overflowed Int")
+        );
+    }
+    #[test]
+    fn canonical_function_dispatch_uses_identity_after_alias_translation() {
+        let parsed = astra_syntax::parse(
+            "fn calc_answer() -> Int { 42 }\nfn main() -> Int { calc_answer() }",
+        );
+        assert!(parsed.diagnostics.is_empty(), "{:?}", parsed.diagnostics);
+        let lowered = astra_ir::lower_with_canonical_functions(
+            &parsed.module,
+            &[(
+                "calc_answer".to_owned(),
+                "pkg:calc@1::lib::answer".to_owned(),
+            )],
+        );
+        assert!(lowered.diagnostics.is_empty(), "{:?}", lowered.diagnostics);
+        let bytecode = compile(&lowered.program);
+        assert!(bytecode.functions.contains_key("pkg:calc@1::lib::answer"));
+        assert!(!bytecode.functions.contains_key("calc_answer"));
+        assert_eq!(
+            bytecode
+                .function_aliases
+                .get("calc_answer")
+                .map(String::as_str),
+            Some("pkg:calc@1::lib::answer")
+        );
+        assert_eq!(
+            Vm::new(bytecode).run("main", vec![]).unwrap(),
+            Value::Int(42)
+        );
+    }
+    #[test]
+    fn canonical_nominal_type_ids_survive_vm_compilation() {
+        let parsed = astra_syntax::parse("type Point { x: Int }\nfn main() -> Int { 0 }");
+        assert!(parsed.diagnostics.is_empty(), "{:?}", parsed.diagnostics);
+        let lowered = astra_ir::lower_with_canonical_nominal_types(
+            &parsed.module,
+            &[("Point".to_owned(), "pkg:geo@1::lib::Point".to_owned())],
+        );
+        assert!(lowered.diagnostics.is_empty(), "{:?}", lowered.diagnostics);
+        let bytecode = compile(&lowered.program);
+        assert_eq!(
+            bytecode
+                .canonical_nominal_types
+                .get("Point")
+                .map(String::as_str),
+            Some("pkg:geo@1::lib::Point")
         );
     }
 }

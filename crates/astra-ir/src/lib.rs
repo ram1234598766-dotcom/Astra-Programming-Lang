@@ -318,6 +318,8 @@ pub struct Program {
     pub external_functions: BTreeMap<String, ExternalFunction>,
     pub enums: BTreeMap<String, BTreeMap<String, EnumVariantInfo>>,
     pub records: BTreeMap<String, RecordInfo>,
+    /// Local nominal type names mapped to canonical package identities.
+    pub canonical_nominal_types: BTreeMap<String, String>,
 }
 #[derive(Clone, Debug, Default)]
 pub struct LowerResult {
@@ -330,10 +332,40 @@ struct Signature {
     result: IrType,
 }
 
-/// Lower a module and attach stable canonical identities to selected linked functions.
-///
-/// `local_name` is the source-alias bridge used by current call lowering. `canonical_id`
-/// is independent of that alias and is the identity retained by the package-aware linker.
+/// Lower a module and attach stable canonical identities to selected nominal types.
+#[must_use]
+pub fn lower_with_canonical_nominal_types(
+    module: &Module,
+    bindings: &[(String, String)],
+) -> LowerResult {
+    let mut output = lower(module);
+    let mut canonical_ids = BTreeSet::new();
+    for (local_name, canonical_id) in bindings {
+        if !canonical_ids.insert(canonical_id.clone()) {
+            output.diagnostics.push(Diagnostic::error(
+                "E3015",
+                format!("duplicate canonical nominal type identity '{canonical_id}'"),
+                Span::default(),
+            ));
+            continue;
+        }
+        if !output.program.records.contains_key(local_name)
+            && !output.program.enums.contains_key(local_name)
+        {
+            output.diagnostics.push(Diagnostic::error(
+                "E3016",
+                format!("canonical nominal type binding refers to missing type '{local_name}'"),
+                Span::default(),
+            ));
+            continue;
+        }
+        output
+            .program
+            .canonical_nominal_types
+            .insert(local_name.clone(), canonical_id.clone());
+    }
+    output
+}
 #[must_use]
 pub fn lower_with_canonical_functions(
     module: &Module,
@@ -6159,6 +6191,57 @@ mod tests {
         assert_ne!(
             lowered.program.functions["v1"].canonical_id,
             lowered.program.functions["v2"].canonical_id
+        );
+    }
+    #[test]
+    fn canonical_nominal_type_ids_are_package_and_major_aware() {
+        let parsed = parse("type Point { x: Int }\nenum Color { Red }");
+        assert!(parsed.diagnostics.is_empty(), "{:?}", parsed.diagnostics);
+        let lowered = lower_with_canonical_nominal_types(
+            &parsed.module,
+            &[
+                ("Point".to_owned(), "pkg:geo@1::lib::Point".to_owned()),
+                ("Color".to_owned(), "pkg:geo@2::lib::Color".to_owned()),
+            ],
+        );
+        assert!(lowered.diagnostics.is_empty(), "{:?}", lowered.diagnostics);
+        assert_eq!(
+            lowered.program.canonical_nominal_types["Point"],
+            "pkg:geo@1::lib::Point"
+        );
+        assert_eq!(
+            lowered.program.canonical_nominal_types["Color"],
+            "pkg:geo@2::lib::Color"
+        );
+        assert_ne!(
+            lowered.program.canonical_nominal_types["Point"],
+            lowered.program.canonical_nominal_types["Color"]
+        );
+    }
+
+    #[test]
+    fn canonical_nominal_type_ids_reject_duplicate_and_missing_bindings() {
+        let parsed = parse("type Point { x: Int }");
+        assert!(parsed.diagnostics.is_empty(), "{:?}", parsed.diagnostics);
+        let lowered = lower_with_canonical_nominal_types(
+            &parsed.module,
+            &[
+                ("Point".to_owned(), "pkg:geo@1::lib::Point".to_owned()),
+                ("Missing".to_owned(), "pkg:geo@1::lib::Missing".to_owned()),
+                ("Point".to_owned(), "pkg:geo@1::lib::Point".to_owned()),
+            ],
+        );
+        assert!(
+            lowered
+                .diagnostics
+                .iter()
+                .any(|diagnostic| diagnostic.code == "E3015")
+        );
+        assert!(
+            lowered
+                .diagnostics
+                .iter()
+                .any(|diagnostic| diagnostic.code == "E3016")
         );
     }
 }
