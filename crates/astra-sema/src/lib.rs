@@ -1871,6 +1871,38 @@ impl<'a> Checker<'a> {
                             .return_type
                             .as_ref()
                             .map_or(Type::None, |ty| self.ty(ty));
+                        for (parameter, parameter_type) in
+                            external.parameters.iter().zip(&parameters)
+                        {
+                            if !matches!(
+                                parameter_type,
+                                Type::Int | Type::Float | Type::Bool | Type::Error
+                            ) {
+                                self.err(
+                                    "E2060",
+                                    format!(
+                                        "C ABI parameter '{}' has unsupported type {}; supported parameter types are Int, Float, and Bool",
+                                        parameter.name,
+                                        parameter_type.display_name()
+                                    ),
+                                    parameter.span,
+                                );
+                            }
+                        }
+                        if !matches!(
+                            result,
+                            Type::Int | Type::Float | Type::Bool | Type::None | Type::Error
+                        ) {
+                            self.err(
+                                "E2061",
+                                format!(
+                                    "C ABI function '{}' has unsupported result type {}; supported results are Int, Float, Bool, and Unit",
+                                    external.name,
+                                    result.display_name()
+                                ),
+                                external.span,
+                            );
+                        }
                         let inout_parameters = vec![false; parameters.len()];
                         let uses = BTreeSet::from(["native".to_string()]);
                         let ty = Type::Function {
@@ -5299,6 +5331,37 @@ mod tests {
     #[test]
     fn accepts_typed_arithmetic() {
         let r = run("fn add(a: Int, b: Int) -> Int { a + b }\nfn main() -> Int { add(2, 3) }");
+        assert!(!r.has_errors(), "{:?}", r.diagnostics);
+    }
+
+    #[test]
+    fn rejects_non_abi_safe_external_parameter_types() {
+        let r = run(
+            "extern \"C\" link \"sample\" { fn consume(value: Str) -> Int }\nfn main() -> Int uses native { unsafe { consume(\"x\") } }",
+        );
+        assert!(
+            r.diagnostics
+                .iter()
+                .any(|diagnostic| diagnostic.code == "E2060")
+        );
+    }
+
+    #[test]
+    fn rejects_non_abi_safe_external_result_types() {
+        let r = run(
+            "extern \"C\" link \"sample\" { fn produce() -> Str }\nfn main() uses native { unsafe { produce() } }",
+        );
+        assert!(
+            r.diagnostics
+                .iter()
+                .any(|diagnostic| diagnostic.code == "E2061")
+        );
+    }
+
+    #[test]
+    fn accepts_scalar_c_abi_parameters_and_unit_results() {
+        let r =
+            run("extern \"C\" link \"sample\" { fn mix(a: Int, b: Float, c: Bool) fn reset() }");
         assert!(!r.has_errors(), "{:?}", r.diagnostics);
     }
 
