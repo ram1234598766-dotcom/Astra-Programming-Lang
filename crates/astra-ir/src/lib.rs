@@ -120,6 +120,10 @@ pub enum IrExprKind {
         shared: Box<TypedExpr>,
         value: Box<TypedExpr>,
     },
+    SharedUpdate {
+        shared: Box<TypedExpr>,
+        update: Box<TypedExpr>,
+    },
     SharedDowngrade(Box<TypedExpr>),
     WeakUpgrade(Box<TypedExpr>),
     SetInsert {
@@ -4313,7 +4317,10 @@ impl Builder<'_> {
                     }
                 }
                 if let Expr::Member { base, name, .. } = callee.as_ref() {
-                    if matches!(name.as_str(), "get" | "set" | "downgrade" | "upgrade") {
+                    if matches!(
+                        name.as_str(),
+                        "get" | "set" | "update" | "downgrade" | "upgrade"
+                    ) {
                         let receiver = self.expression(base)?;
                         match (receiver.ty.clone(), name.as_str()) {
                             (IrType::Shared(inner), "get") => {
@@ -4346,6 +4353,32 @@ impl Builder<'_> {
                                     kind: IrExprKind::SharedSet {
                                         shared: Box::new(receiver),
                                         value: Box::new(value),
+                                    },
+                                    ty: IrType::Unit,
+                                    span,
+                                });
+                            }
+                            (IrType::Shared(inner), "update") => {
+                                if arguments.len() != 1 || arguments[0].name.is_some() {
+                                    self.diagnostics.push(Diagnostic::error(
+                                        "E3006",
+                                        "Shared.update expects exactly one positional callback",
+                                        span,
+                                    ));
+                                    return None;
+                                }
+                                let callback_type = IrType::Function {
+                                    parameters: vec![inner.as_ref().clone()],
+                                    result: inner.clone(),
+                                };
+                                let callback = self.expression_expected(
+                                    &arguments[0].value,
+                                    Some(&callback_type),
+                                )?;
+                                return Some(TypedExpr {
+                                    kind: IrExprKind::SharedUpdate {
+                                        shared: Box::new(receiver),
+                                        update: Box::new(callback),
                                     },
                                     ty: IrType::Unit,
                                     span,

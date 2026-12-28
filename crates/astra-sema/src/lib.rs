@@ -3090,6 +3090,26 @@ impl<'a> Checker<'a> {
                 },
                 Some(Vec::new()),
             ),
+            Type::Shared(inner) if name == "update" => (
+                Type::Function {
+                    parameters: vec![Type::Function {
+                        parameters: vec![inner.as_ref().clone()],
+                        inout_parameters: vec![false],
+                        result: inner.clone(),
+                        uses: BTreeSet::new(),
+                        unsafe_call: false,
+                        generic_parameters: Vec::new(),
+                        generic_bounds: BTreeMap::new(),
+                    }],
+                    inout_parameters: vec![false],
+                    result: Box::new(Type::Tuple(Vec::new())),
+                    uses: BTreeSet::new(),
+                    unsafe_call: false,
+                    generic_parameters: Vec::new(),
+                    generic_bounds: BTreeMap::new(),
+                },
+                Some(vec![false]),
+            ),
             Type::Shared(inner) if name == "downgrade" => (
                 Type::Function {
                     parameters: Vec::new(),
