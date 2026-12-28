@@ -1,0 +1,105 @@
+# Phase 7 plan proposal - package manager
+
+**Status:** Architecture approved by the project owner on 2026-12-28 (D038-D040). Implementation is authorized within the scope and security boundaries below.
+
+## Goal
+
+Deliver a reproducible, secure, Git-backed dependency manager that resolves direct and transitive Astra packages, installs only verified source files, and makes package capabilities visible and explicitly approved. Integrate package aliases with Astra module identity without weakening type identity across major versions.
+
+## Scope and non-goals
+
+**In scope:** `astra.toml`, deterministic `astra.lock`, GitHub/Git source specifications, SemVer resolution, transitive dependency graph and cycle diagnostics, content-addressed cache, locked/offline installation, package module aliases, capability audit/approval, and archive/tree security tests.
+
+**Not in scope for Phase 7:** a public package registry, package publishing website, package build scripts, automatic dependency task execution, prebuilt native binaries, Python/AI plugin installation, arbitrary install hooks, or automatic network access while compiling a package. Registry and publishing workflows can be considered after the Git-backed client is proven.
+
+## Proposed architecture decisions
+
+### D038 - package identity and version resolution (approved 2026-12-28)
+
+- Package identity is `(canonical package name, major version)`. The package's major version participates in module and nominal type identity.
+- A dependency alias is explicit in the manifest. Two major versions of one package may coexist only under distinct aliases; values and types from those majors are never silently unified.
+- Resolve one version per package-major identity. Intersect all semver constraints in the graph and select the highest compatible stable version. Pre-release tags are considered only when a constraint explicitly requests a pre-release.
+- If constraints have no common version, report the full dependency path and conflicting constraints. Dependency cycles are rejected with a cycle path.
+- A package's declared `name` and `version` in `astra.toml` must match the selected Git tag's semantic version and canonical identity.
+
+### D039 - Git source, lockfile, and reproducible cache (approved 2026-12-28)
+
+- Phase 7 initially supports Git sources only. The documented shorthand is `github:owner/repo@v1.2.0`; a full HTTPS Git URL is also accepted. A version requirement may be exact or a supported SemVer range.
+- `astra add` resolves a tag to a full commit SHA. `astra.lock` records package name, alias, major/version, source URL, selected tag/ref, full commit SHA, canonical SHA-256 content-tree hash, dependency edges, and approved capabilities.
+- The lockfile is deterministic, sorted, committed to version control, and is the authority for `astra install --locked` and offline installs.
+- The content hash is computed from a canonical, sorted representation of installed paths, file modes, lengths, and bytes; timestamps and host filesystem enumeration order are excluded.
+- A shared content-addressed cache stores verified package trees. Project installation materializes the locked tree under `.astra/packages/<alias>` without executing package code.
+- If a locked tag no longer points to the recorded commit, or the content hash differs, installation fails with an integrity diagnostic. Only an explicit `astra update` may change the lock.
+- The initial transport uses the system Git client with hooks disabled, submodules disabled, and no credential values written to logs or lockfiles. Missing Git produces an actionable diagnostic. Credential access is limited to the process environment/approved Git credential helper; no token is requested in chat or persisted by Astra.
+
+### D040 - install security and capability approval (approved 2026-12-28)
+
+- Installation is data-only. No package code, build script, task, bundled executable, or dependency-provided command runs during resolution, download, extraction, or installation.
+- Reject symlinks, submodules/gitlinks, absolute paths, parent-directory traversal, special files, invalid UTF-8 paths, excessive file counts, and archives/trees exceeding configured compressed or expanded size limits.
+- Verify commit identity and canonical content hash on every install, including cache hits. Extract into a temporary directory, validate completely, then atomically promote the verified tree into the cache/project directory.
+- Each package declares its required capabilities in `astra.toml`. `astra add`/`install` displays the complete transitive capability set and requires explicit user approval. `astra.lock` records approved capabilities. An update that adds or broadens capabilities requires renewed approval; `astra audit` lists package, alias, transitive origin, and capabilities.
+- `--locked` never changes the manifest or lockfile. `--offline` never attempts network access and fails clearly when an exact locked tree is absent from cache.
+
+## Proposed manifest and lockfile shape
+
+Illustrative manifest (exact TOML field names remain subject to approval):
+
+```toml
+[package]
+name = "sample-app"
+version = "0.1.0"
+edition = "2024"
+
+[package.capabilities]
+# The package's own declared host requirements.
+required = ["files.read"]
+
+[dependencies]
+textkit = { git = "https://github.com/example/textkit.git", version = "^1.2" }
+legacy_text = { package = "textkit", git = "https://github.com/example/textkit.git", version = "^2.0" }
+```
+
+The lockfile is generated, not hand-edited. It records exact refs, commits, canonical content hashes, transitive dependency identities, and capability approvals. The package manager validates unknown fields and unsupported schema versions rather than silently ignoring them.
+
+## CLI proposal
+
+| Command | Intended behaviour |
+|---|---|
+| `astra add <spec>` | Resolve a source/version, add a manifest dependency, update the lock, and show capability requirements for approval. |
+| `astra remove <alias>` | Remove the direct dependency and re-resolve the graph. |
+| `astra install [--locked] [--offline]` | Materialize the locked dependency graph after integrity and capability checks. |
+| `astra update [alias]` | Explicitly refresh selected or all compatible versions and rewrite the lock. |
+| `astra tree` | Print the resolved dependency graph, aliases, versions, and source refs. |
+| `astra audit` | List direct/transitive package capabilities and any unapproved additions. |
+
+Package imports use the declared dependency alias (`use textkit.parser`). Package module paths are resolved relative to a validated package root; `pub` declarations alone are visible to dependents. The package identity is retained in type identity so two major versions cannot exchange nominal types accidentally.
+
+## Crate and integration boundaries
+
+- Add a dedicated `astra-pkg` crate for manifest/lock parsing, SemVer solving, graph validation, Git transport, cache, integrity, and safe extraction.
+- Keep CLI orchestration in `astra-cli`; do not place package resolution or extraction logic in the parser, semantic checker, VM, or LLVM backend.
+- Reuse `astra-diagnostics` for stable package error codes and source spans. Keep network/Git operations outside compiler checking and `comptime`.
+- Integrate package module resolution only after the resolver produces a validated, immutable package graph and canonical module identities.
+
+## Staged implementation
+
+1. **Schema and diagnostics:** approve D038-D040; add `astra-pkg` manifest/lock models and validation with golden fixtures.
+2. **Resolver:** implement SemVer/tag selection, package-major identities, aliases, transitive graph, conflict and cycle diagnostics using local fixture Git repositories.
+3. **Transport and cache:** resolve full commits, create canonical tree hashes, cache verified trees, and implement locked/offline install.
+4. **Security:** reject unsafe tree entries and size abuse; test tag movement, commit/hash mismatch, interrupted extraction, cache corruption, and capability escalation.
+5. **CLI and module integration:** implement add/remove/install/update/tree/audit; resolve `use <alias>.<module>` through the validated package graph.
+6. **Acceptance:** prove reproducible installs on Windows and Linux, a real Git dependency with a transitive dependency, offline locked installation, and the full security suite; update docs and publish the phase preview only after all CI gates pass.
+
+## Acceptance gates
+
+- A real Git package and at least one transitive dependency install reproducibly on Windows x64 and Linux x64; a clean install reproduces the same lock and content hashes.
+- `astra install --locked --offline` succeeds from a populated cache and never accesses the network; missing cache entries fail without modifying the lock.
+- Exact tags and SemVer ranges resolve deterministically; incompatible constraints, cycles, duplicate aliases, and implicit cross-major type use produce actionable diagnostics.
+- Moved tags, changed content, cache corruption, and hash mismatches are detected before package code can be compiled or run.
+- Security tests cover traversal, absolute paths, symlinks, gitlinks/submodules, special files, oversized trees, too many files, interrupted extraction, and unsafe archive entries.
+- No package hook or build script executes. Capability approval and update escalation are tested; `astra audit` reports transitive origins.
+- Formatting, workspace tests, strict Clippy, credential scan, and Windows/Linux CI pass. Network-dependent tests are separated from deterministic local fixture tests.
+
+## Owner approval
+
+The project owner approved D038, D039, and D040 on 2026-12-28. Phase 7 implementation is authorized for the scope above. This approval does not authorize package scripts, build hooks, arbitrary install-time execution, a public registry, or automatic network access during compilation. The language-level manifest/import contract and crate implementation must still pass the documented acceptance and security gates.
