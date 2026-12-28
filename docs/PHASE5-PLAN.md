@@ -8,16 +8,16 @@
 
 Phase 5 should turn the current VM's basic collection lifetime accounting into a principled ownership implementation, establish a safe `Shared<T>` / `Weak<T>` runtime contract, and improve performance only where repeatable measurements identify a bottleneck.
 
-This proposal does not claim that copy-on-write storage, shared handles, weak references, cycle collection, or an optimiser already exist. It does not expand the language syntax, implement task scheduling, add FFI, or broaden the Phase 4 LLVM backend. Concurrency semantics beyond the ownership boundary needed for safe handles remain in Phase 8.
+This plan records the implementation status of task-local COW and the initial Shared/Weak host runtime. It does not claim that source-level Shared/Weak lowering or concurrent cycle collection exists. It does not implement task scheduling, add FFI, or broaden the Phase 4 LLVM backend. Concurrency semantics beyond the host-handle ownership boundary remain in Phase 8.
 
 ## 2. Current baseline discovered in `main`
 
-The Phase 4 `main` checkout has the following relevant properties:
+The original Phase 4 `main` baseline had the following relevant properties:
 
 - `astra-vm::Value` stores lists, maps, sets, and tuples in `Tracked<T>` wrappers around owned `Vec` / `BTreeMap` / `BTreeSet` values.
 - Cloning `Tracked<T>` clones the underlying collection value. The wrapper's `Arc<AtomicIsize>` is an allocation-lifetime counter; it is not shared collection storage and does not provide copy-on-write semantics.
 - `VmRunStats` reports instructions, admitted collection elements, live collection-container counts, and estimated allocation bytes. The byte estimate is intentionally not allocator-exact.
-- `Shared` and `Weak` are recognised in a small semantic built-in-name set, but there is no corresponding `Shared` / `Weak` VM value representation or executable implementation in `astra-vm`.
+- `Shared` and `Weak` were recognised in a small semantic built-in-name set but initially had no executable VM representation. The current Phase 5 branch now adds a host-facing runtime representation; source-language lowering is still pending.
 - The architecture already recommends two ownership domains: task-local non-atomic COW values, and atomic cross-task handles. It also says ordinary values must not require global tracing and that the concrete `Shared` collector algorithm must be reviewed before implementation.
 
 These observations are the starting point, not a performance result. The initial pre/post-COW measurements are recorded in [PHASE5-BASELINE.md](PHASE5-BASELINE.md); broader workload coverage remains a Phase 5 task.
@@ -37,7 +37,7 @@ The project owner approved D002 as documented in `DECISIONS.md` on 2026-12-28. T
 
 **Approved direction:** keep cycle tracking isolated to `Shared` allocations. Ordinary lists/maps/sets/tuples and records must not enter a global tracing heap merely because they are copied.
 
-The design review must settle these invariants before code is written:
+The approved D036 implementation must preserve these invariants:
 
 - Every shared allocation has a stable identity and generation so stale weak handles cannot upgrade after reclamation or slot reuse.
 - Strong and weak ownership are distinct. Weak references do not keep payloads alive; upgrade succeeds only while a live strong owner exists.
@@ -55,7 +55,7 @@ Candidate algorithms to compare in the D035 review:
 | Arc-style atomic strong/weak counts plus a registry and trial deletion | Reuses familiar atomic ownership mechanics | Internal Arc edges can keep cycles alive; collection races with concurrent clone/drop unless all relevant operations participate in a synchronization protocol |
 | Whole-heap tracing | Conceptually simple reachability model | Violates the architecture preference that ordinary values avoid global tracing and broadens the collector's root set substantially |
 
-The project owner approved the separate Shared graph/arena direction on 2026-12-28. The implementation still must specify and test the exact node representation, synchronization mechanism, root definition, and collection trigger; approval of the architecture does not waive those engineering proofs.
+The project owner approved the separate Shared graph/arena direction and the detailed D036 node, payload, synchronization, root, and collection protocol on 2026-12-28. Approval does not waive the remaining stress-test and acceptance evidence.
 
 ## 4. Implementation sequence and stage status
 
@@ -69,7 +69,7 @@ The project owner approved the separate Shared graph/arena direction on 2026-12-
 
 ### 5.2 Task-local copy-on-write containers
 
-**Status:** Initial implementation complete in the Phase 5 working branch. `Tracked<T>` uses task-local `Rc<T>` storage, clones share the backing value, and mutable access detaches through `Rc::make_mut`. Direct, nested, map, set, and tuple COW isolation tests pass; full workspace validation passed locally; hosted CI is pending.
+**Status:** Merged to `main` in PR #52 (commit `ee2a763bc5a2650d1be298611ac5e9435a2265ad`). `Tracked<T>` uses task-local `Rc<T>` storage, clones share the backing value, and mutable access detaches through `Rc::make_mut`. Direct, nested, map, set, and tuple COW isolation tests pass; hosted workspace and LLVM-native checks passed.
 
 This stage replaces deep-copy-on-clone collection storage with a non-atomic shared backing representation appropriate to the single-task VM. Mutation must pass through one audited uniqueness/detach boundary. Preserve value semantics for every existing operation, including nested values, iteration snapshots, equality, and allocation-budget failures.
 
@@ -77,11 +77,11 @@ Do not expose a local COW pointer through host APIs or allow it to cross task bo
 
 ### 5.3 Shared and Weak values
 
-With the D035 architecture direction approved, implement Shared/Weak only after the concrete D036 node, payload, edge-accounting, and safe-point protocol is approved. See [the D036 design proposal](PHASE5-SHARED-DESIGN.md). Keep language-visible APIs aligned with `SPEC.md`; reject unsupported payload or transfer cases explicitly rather than accepting placeholder values.
+**Status:** Initial host/runtime core implemented in `crates/astra-vm/src/shared.rs`; D036 is approved and its implementation contract is recorded in [the D036 design](PHASE5-SHARED-DESIGN.md). `Value::Shared` and `Value::Weak`, a Send+Sync `SharedValue` mirror, `SharedArena`, strong/weak handles, snapshot reads, graph-accounted replacement, version-checked updates, downgrade/upgrade, and explicit closure rejection are present. Source-level `Shared(value)` / `Weak<T>` constructor and member-call lowering are not yet connected to the executable AST/IR/VM path.
 
 ### 5.4 Cycle collector
 
-Implement the approved algorithm with isolated graph metadata, safe-point rules, explicit collection statistics, and a configurable work budget. A failed or deferred collection must leave all still-reachable values valid. Collection must be idempotent and safe to invoke repeatedly.
+**Status:** Initial quiescent host/runtime collector implemented. It uses explicit incoming/outgoing graph metadata, checked external-root accounting, an all-or-defer node+edge budget, dead-node marking, payload detachment outside the graph lock, and arena-drop cycle cleanup. Fifteen focused tests currently pass. Longer/branching randomized graphs, panic/unwind paths, repeated stress runs, and collection-latency measurements remain before acceptance.
 
 ### 5.5 Measured optimisation
 
@@ -133,4 +133,4 @@ Phase 5 is not complete until all of the following are demonstrated:
 
 ## 7. Approval record and remaining engineering gates
 
-D002 and the D035 architecture direction were approved by the project owner on 2026-12-28. Implementation proceeds in the sequence above. Exact graph/synchronization mechanics remain subject to code review, stress tests, and the Phase 5 acceptance boundary; no concurrent collector-safety claim is permitted without evidence.
+D002, D035, and D036 were approved by the project owner on 2026-12-28. PR #52 merged task-local COW. PR #53 merged the approved Shared/Weak design. The current branch implements the initial host/runtime Shared/Weak and quiescent collector core. Source-level lowering and broader stress/latency acceptance remain open; concurrent collector safety is not claimed.

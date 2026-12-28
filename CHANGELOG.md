@@ -6,14 +6,15 @@ The project is in pre-release development. Changes remain under **Unreleased** u
 
 ## [Unreleased]
 
-### Phase 5 ownership architecture approval and task-local COW
+### Phase 5 Shared/Weak runtime and cycle-collection core
 
-- The project owner approved D002 and the D035 separate Shared graph/arena cycle-collection direction on 2026-12-28; exact collector mechanics remain subject to implementation proofs and review.
-- Added `docs/PHASE5-PLAN.md` with the approved ownership contract, staged COW/Shared/Weak/cycle-collection sequence, benchmark methodology, and acceptance criteria.
-- Added proposed D036 in `docs/PHASE5-SHARED-DESIGN.md`, specifying a thread-safe SharedValue payload boundary, graph-edge accounting, weak-upgrade rules, and a quiescent safe-point collector. D036 requires owner approval before Shared/Weak implementation.
-- Added `docs/PHASE5-BASELINE.md` and a dependency-free ownership microbenchmark. Five optimized Windows runs compare pre/post-COW clone and clone-then-mutate paths; medians, ranges, and reproduction details are recorded.
-- Implemented task-local COW for tracked VM collections with direct, nested, map, set, and tuple value-isolation tests. `astra-vm` passes 152 tests. Shared/Weak representation and cycle collection remain unimplemented.
-
+- D036 was approved by the project owner on 2026-12-28. The approved contract uses a separate `Send + Sync` `SharedValue` mirror with owned collection payloads, `Arc` strong edges, `Weak` weak edges, monotonic slot/generation node identities, explicit incoming/outgoing graph-edge accounting, and quiescent safe-point trial deletion.
+- Added `crates/astra-vm/src/shared.rs` and explicit `Value::Shared` / `Value::Weak` variants. The host/runtime API supports arena creation, `share`, snapshot `get`, graph-accounted `set`, version-checked `update` with explicit conflict errors, `downgrade`, `upgrade`, and bounded all-or-defer `collect_cycles`.
+- The collector checks root counts with checked arithmetic, prunes stale acyclic nodes before rebuilding incoming counts, computes the surviving graph before reclaiming, marks unreachable cycles dead, detaches payloads, and drops detached payloads outside the graph lock. Arena destruction also breaks residual cycles.
+- Closures are rejected at the Shared payload boundary; task-local `Rc` collections never enter Shared nodes. Collection remains quiescent/single-threaded; concurrent collection is not claimed and requires the Phase 8 scheduler barrier.
+- Added focused tests for self/two-node cycles, externally rooted cycles, weak handles, weak-edge non-ownership, nested composite edge counts, stale-parent edge cleanup, budget deferral, update conflicts, arena-drop cleanup, and `Send + Sync` handle types.
+- Fifteen focused Shared/Weak tests pass. The fresh full-workspace gate passed 604 tests; formatting, workspace check, strict Clippy for `astra-vm`, `astra-sema`, and `astra-cli`, and `git diff --check` passed. The ownership benchmark completed.
+- Source-language `Shared(value)` / `Weak<T>` lowering is not yet implemented; the new runtime API is currently host-facing. Phase 5 is not accepted until source integration, broader graph stress tests, and all acceptance gates are complete.
 ### Phase 3 and Phase 4 Windows x64 preview releases — 2026-12-20
 
 - Added tag-triggered Windows x64 preview publishing. Each release runs formatting and workspace tests, builds the default-feature CLI, packages `astra.exe` with README/LICENSE/CHANGELOG, and publishes a SHA-256 manifest.

@@ -470,6 +470,8 @@ fn print_value(value: Value) {
         Value::Map(values) => println!("{}", value_string(Value::Map(values))),
         Value::Set(values) => println!("{}", value_string(Value::Set(values))),
         Value::Tuple(values) => println!("{}", value_string(Value::Tuple(values))),
+        Value::Shared(handle) => println!("Shared({handle:?})"),
+        Value::Weak(handle) => println!("Weak({handle:?})"),
         Value::Closure(_) => println!("<closure>"),
     }
 }
@@ -557,6 +559,8 @@ fn value_string(value: Value) -> String {
                 .collect::<Vec<_>>()
                 .join(", ")
         ),
+        Value::Shared(handle) => format!("Shared({handle:?})"),
+        Value::Weak(handle) => format!("Weak({handle:?})"),
         Value::Closure(_) => "<closure>".into(),
     }
 }

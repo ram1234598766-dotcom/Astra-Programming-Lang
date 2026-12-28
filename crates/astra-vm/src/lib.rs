@@ -1,6 +1,10 @@
 //! Bytecode compiler and interpreter for Astra's initial Phase 3 subset.
+mod shared;
 use astra_diagnostics::Span;
 use astra_ir::{IrBinaryOp, IrExprKind, IrFunction, IrStatement, Program as IrProgram};
+pub use shared::{
+    CollectionError, CollectionResult, ShareError, SharedArena, SharedHandle, WeakHandle,
+};
 use std::{
     collections::{BTreeMap, BTreeSet},
     ops::{Deref, DerefMut},
@@ -161,6 +165,8 @@ pub enum Value {
     Map(Tracked<BTreeMap<MapKey, Value>>),
     Set(Tracked<BTreeSet<MapKey>>),
     Tuple(Tracked<Vec<Value>>),
+    Shared(SharedHandle),
+    Weak(WeakHandle),
     Closure(ClosureValue),
 }
 
