@@ -479,7 +479,8 @@ Astra is developed in explicit phases and recorded decisions rather than silentl
 | Phase 2 | Static semantic analysis for the documented subset | Accepted |
 | Phase 3 | Typed IR, bytecode VM, compile-time evaluation, CLI | Accepted by owner 2026-12-19 |
 | Phase 4 | LLVM native scalar backend with VM/native differential tests | Accepted for documented scope |
-| Later phases | WebAssembly, runtime/ownership, packages, standard library, LSP | Planned |
+| Phase 5 | Runtime ownership, cycle collection, measured optimisation | Proposal pending owner review |
+| Later phases | Standard library/FFI, packages, concurrency, WebAssembly, AI/Python/LSP | Planned |
 
 Approved compiler/backend decision D005 pins LLVM 23.1.8 with Inkwell 0.11.0 (`llvm23-1`). The approved runtime decisions currently include D015–D033. Highlights:
 
@@ -500,6 +501,7 @@ See [DECISIONS.md](DECISIONS.md) for the exact contracts and approval history. T
 | [Compiler architecture](ARCHITECTURE.md) | Design principles, pipeline, crate boundaries, future backends |
 | [Project status](STATUS.md) | Implemented features, validation snapshots, limitations, active work |
 | [Decision log](DECISIONS.md) | Approved and proposed language/runtime decisions with rationale |
+| [Phase 5 plan](docs/PHASE5-PLAN.md) | Proposed ownership, Shared/Weak cycle collection, benchmarks, and acceptance criteria |
 | [Changelog](CHANGELOG.md) | Chronological implementation changes |
 | [Examples](examples/) | Runnable source examples and feature proofs |
 | [License](LICENSE) | MIT license text |
