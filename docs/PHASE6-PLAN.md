@@ -1,7 +1,7 @@
 # Phase 6 Plan — Standard Library and FFI
 
-**Status:** Proposal for owner review; implementation is not yet authorized.
-**Base:** `main` at `60c33c1` (Phase 5 release documentation, v0.0.3).
+**Status:** Owner-approved implementation plan (D037, 2026-12-28).
+**Base:** `main` at `d11e2c7` (Phase 6 plan merged after Phase 5 v0.0.3).
 **Architecture gate:** `ARCHITECTURE.md` §13, Phase 6 — Stdlib/FFI.
 
 ## 1. Current baseline
@@ -44,7 +44,7 @@ Retain the existing `extern "C" link "library" { ... }` syntax and existing requ
 ### Initial ABI-safe type set
 
 - Parameters/results: `Int` as signed 64-bit integer, `Float` as IEEE-754 64-bit, `Bool` as a documented fixed-width C-compatible integer representation, and `Unit` only as a result.
-- `Ptr` may be supported only as an opaque pointer value; no dereference, pointer arithmetic, ownership transfer, or implicit conversion is included in the first slice.
+- `Ptr` is not present in the current language type system and is therefore excluded. Do not introduce pointer values in this phase; opaque pointer support requires a separate language and ownership decision.
 - Reject `Str`, collections, records, enums, closures, generic types, variadics, callbacks, and aggregate-by-value signatures until each has an explicit ABI and lifetime contract.
 - Validate arity, parameter/result types, calling convention, symbol name, link name, and target availability. No unwinding or Astra panic may cross the C ABI boundary.
 - Native FFI is unavailable to WebAssembly unless a separate explicit wasm import contract is designed.
@@ -53,11 +53,11 @@ Retain the existing `extern "C" link "library" { ... }` syntax and existing requ
 
 `SPEC.md` §20.3 recommends a libffi-style bridge behind an optional native FFI feature, while explicitly requiring owner approval before adding a substantial dependency. The architecture also permits generated typed wrapper thunks as a fallback.
 
-**Proposal D037:** approve a narrowly scoped libffi-style ABI bridge as an optional feature, isolated behind a small internal adapter and disabled in default builds. Keep the base `astra run` path independent of the bridge; when a program actually calls a foreign symbol without the optional feature, return an actionable runtime/build diagnostic. Before selecting a concrete crate/system package, perform a Windows/Linux/macOS packaging and licensing review. If reliable Windows distribution cannot be demonstrated without imposing a system dependency, use typed wrapper thunks for the supported fixed signatures instead.
+**Approved decision D037 (owner approval 2026-12-28):** implement a narrowly scoped libffi-style ABI bridge as an optional feature, isolated behind a small internal adapter and disabled in default builds. Keep the base `astra run` path independent of the bridge; when a program calls a foreign symbol without the optional feature, return an actionable runtime/build diagnostic. Perform Windows/Linux/macOS packaging and licensing review before selecting a concrete crate or system package. If reliable Windows distribution cannot be demonstrated without imposing a system dependency, use generated typed wrapper thunks for the supported fixed signatures. The initial ABI set is `Int` (signed 64-bit), `Float` (IEEE-754 64-bit), and `Bool` (canonical 8-bit C integer, 0 or 1); `Unit` is permitted only as a return type. `Ptr` is excluded because the language does not currently define that type. Strings, collections, records, enums, closures, generics, variadics, callbacks, and aggregate-by-value signatures are rejected. No exception or panic may unwind across the C ABI boundary.
 
-This proposal is not an approval to add a dependency. Owner approval is required for the ABI type set and bridge strategy before implementation.
+The owner approved D037 on 2026-12-28. Implementation is authorized within the scope and constraints above; concrete dependency selection remains gated on packaging and licensing evidence.
 
-## 4. Staged implementation sequence (after approval)
+## 4. Implementation progress`r`n`r`n- [x] D037 owner decision recorded in `DECISIONS.md` and this plan.`r`n- [x] Semantic C ABI signature validation added: `Int`, `Float`, and `Bool` parameters; `Int`, `Float`, `Bool`, and implicit `Unit` results only.`r`n- [x] Negative tests reject `Str` parameters and results; positive tests cover scalar parameters and unit results.`r`n- [ ] IR metadata, VM dispatch, and native external symbol lowering.`r`n- [ ] Optional interpreter bridge and packaging matrix.`r`n- [ ] Standard-library foundation and game/data proof programs.`r`n`r`n## 4. Staged implementation sequence (after approval)
 
 1. **Contracts and diagnostics:** finalize ABI mapping, symbol/link metadata, capability checks, and explicit unsupported-type diagnostics; add semantic and IR negative tests.
 2. **Native backend:** lower foreign declarations to external LLVM symbols for the approved scalar subset; link proof binaries on the supported hosted CI target and verify VM/native observable parity.
@@ -79,8 +79,8 @@ This proposal is not an approval to add a dependency. Owner approval is required
 
 ## 6. Acceptance checklist
 
-- [ ] Owner approves D037 ABI type set and interpreter bridge choice.
-- [ ] ABI declarations are type-checked and unsupported signatures are rejected before execution/codegen.
+- [x] Owner approved D037 ABI type set and optional interpreter bridge strategy on 2026-12-28.
+- [x] Semantic analysis rejects unsupported C ABI parameter/result types before lowering (E2060/E2061); IR/backend metadata and target checks remain in progress.
 - [ ] Native LLVM external calls pass VM/native differential tests for all supported scalar types.
 - [ ] Interpreter FFI tests pass with the optional bridge on the supported host matrix.
 - [ ] Default builds and VM-only programs run without the FFI bridge installed.
@@ -101,4 +101,4 @@ This proposal is not an approval to add a dependency. Owner approval is required
 
 ---
 
-**Owner review requested:** approve, amend, or reject the proposed D037 ABI boundary and interpreter bridge strategy. No FFI dependency or runtime implementation should be added until this gate is resolved.
+**Owner decision:** D037 approved on 2026-12-28. Implementation is authorized within the scope and constraints above; concrete dependency selection remains gated on packaging and licensing evidence.
