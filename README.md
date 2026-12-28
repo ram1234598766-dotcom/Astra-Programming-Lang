@@ -63,7 +63,7 @@ Astra is an evolving general-purpose language project. Its Rust workspace curren
 ## Project status
 ## Phase 5 runtime status
 
-The approved Phase 5 ownership contract is recorded in [the implementation plan](docs/PHASE5-PLAN.md), [the pre/post-COW baseline](docs/PHASE5-BASELINE.md), and [the D036 Shared/Weak runtime design](docs/PHASE5-SHARED-DESIGN.md). Task-local COW is merged. Shared/Weak host runtime and the bounded quiescent collector are implemented. The first source-level `Shared(value)` constructor now reaches VM bytecode; Shared member methods, Weak runtime values, broader graph stress tests, and final acceptance remain open.
+The approved Phase 5 ownership contract is recorded in [the implementation plan](docs/PHASE5-PLAN.md), [the pre/post-COW baseline](docs/PHASE5-BASELINE.md), and [the D036 Shared/Weak runtime design](docs/PHASE5-SHARED-DESIGN.md). Task-local COW is merged. Shared/Weak host runtime and the bounded quiescent collector are implemented. The first source-level `Shared(value)` constructor now reaches VM bytecode; `Shared.get()` now lowers from source and returns a snapshot. Mutating Shared methods, Weak runtime values, broader graph stress tests, and final acceptance remain open.
 
 ## Phase 4 readiness
 
@@ -80,7 +80,7 @@ See [the Phase 4 LLVM readiness report](docs/PHASE4-READINESS-REPORT.md) for acc
 - `astra check`, `astra run`, `astra test`, and `astra repl` CLI workflows; optional `astra build` emits verified LLVM IR (`.ll`) or a host-native object file (`.o`) for the supported Int, Bool, and Float scalar subset.
 - Compile-time evaluation for pure literal/operator expressions.
 - Runtime support for collections, tuples, closures, records, enums, optionals, fallible values, string interpolation, lexical `defer`, and deterministic sets within the documented subset.
-- Host-facing Shared/Weak runtime values with snapshot reads, graph-accounted mutation, version-checked updates, weak upgrades, and bounded quiescent cycle collection. Source-level `Shared(value)` construction now lowers through the VM; Shared member methods and Weak runtime values remain in progress.
+- Host-facing Shared/Weak runtime values with snapshot reads, graph-accounted mutation, version-checked updates, weak upgrades, and bounded quiescent cycle collection. Source-level `Shared(value)` construction now lowers through the VM; `Shared.get()` is now supported from source; mutating Shared methods and Weak runtime values remain in progress.
 - Source-mapped runtime diagnostics and structured expected-error causes.
 - A bounded VM with instruction, stack, depth, collection-element, and estimated allocation-byte budgets.
 

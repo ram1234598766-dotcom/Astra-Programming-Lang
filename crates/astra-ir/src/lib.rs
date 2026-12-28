@@ -115,6 +115,7 @@ pub enum IrExprKind {
     SetValues(Box<TypedExpr>),
     SetFromList(Box<TypedExpr>),
     SharedNew(Box<TypedExpr>),
+    SharedGet(Box<TypedExpr>),
     SetInsert {
         slot: usize,
         value: Box<TypedExpr>,
@@ -878,8 +879,6 @@ fn lower_type_with_substitution(
             && name != "Set"
             && name != "Shared"
             && name != "Weak"
-            && name != "Shared"
-            && name != "Weak"
         {
             let identity = format!(
                 "{}<{}>",
@@ -1580,8 +1579,6 @@ fn lower_type(
                 && name != "List"
                 && name != "Map"
                 && name != "Set"
-                && name != "Shared"
-                && name != "Weak"
                 && name != "Shared"
                 && name != "Weak" =>
         {
@@ -4307,6 +4304,27 @@ impl Builder<'_> {
                             ty,
                             span,
                         });
+                    }
+                }
+                if let Expr::Member { base, name, .. } = callee.as_ref() {
+                    if name == "get" {
+                        if !arguments.is_empty() {
+                            self.diagnostics.push(Diagnostic::error(
+                                "E3006",
+                                "Shared.get expects no arguments",
+                                span,
+                            ));
+                            return None;
+                        }
+                        let receiver = self.expression(base)?;
+                        if let IrType::Shared(inner) = &receiver.ty {
+                            let ty = inner.as_ref().clone();
+                            return Some(TypedExpr {
+                                kind: IrExprKind::SharedGet(Box::new(receiver)),
+                                ty,
+                                span,
+                            });
+                        }
                     }
                 }
                 if matches!(callee.as_ref(), Expr::Name { value, .. } if value == "Shared") {
