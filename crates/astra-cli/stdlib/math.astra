@@ -1,0 +1,6 @@
+pub extern "AstraBuiltin.math" {
+    fn abs(value: Int) -> Int
+    fn min(left: Int, right: Int) -> Int
+    fn max(left: Int, right: Int) -> Int
+    fn clamp(value: Int, minimum: Int, maximum: Int) -> Int
+}

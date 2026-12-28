@@ -15,6 +15,7 @@ astra-ffi = { path = "../astra-ffi" }
 astra-ir = { path = "../astra-ir" }
 astra-sema = { path = "../astra-sema" }
 astra-syntax = { path = "../astra-syntax" }
+serde_json = "1.0"
 
 [lints]
 workspace = true

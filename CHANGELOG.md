@@ -6,6 +6,14 @@ The project is in pre-release development. Changes remain under **Unreleased** u
 
 ## [Unreleased]
 
+### Phase 6 standard-library foundation
+
+- Added embedded `std.prelude`, `std.text`, `std.csv`, `std.json`, and `std.math` modules with a documented API reference in `docs/PHASE6-STDLIB.md`.
+- Added VM intrinsics for string operations, CSV parsing/serialization, deterministic JSON text validation/canonicalization, integer helpers, and standard output. `prelude.print` and `prelude.println` require the `io.write` capability.
+- Added deterministic grid-game and CSV/JSON data-processing VM proof programs with source-level tests, including malformed-data error paths.
+- The scalar LLVM backend now explicitly rejects VM-only `AstraBuiltin.*` intrinsics instead of declaring them as arbitrary native C symbols.
+- Phase 6 remains in progress: native FFI object-linking parity and broader cross-platform acceptance are still open.
+
 ## [v0.0.3] - 2026-12-28
 
 ### Phase 5 Shared/Weak runtime and cycle-collection core

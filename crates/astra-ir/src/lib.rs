@@ -606,6 +606,18 @@ pub fn lower(module: &Module) -> LowerResult {
     }
     for item in &module.items {
         if let Item::Extern(declaration) = item {
+            let is_builtin = declaration.library.starts_with("AstraBuiltin.");
+            if is_builtin && declaration.link.is_some() {
+                output.diagnostics.push(Diagnostic::error(
+                    "E3014",
+                    "compiler built-ins cannot specify a native library path",
+                    declaration.span,
+                ));
+            }
+            let builtin_namespace = declaration
+                .library
+                .strip_prefix("AstraBuiltin.")
+                .unwrap_or("");
             for external in &declaration.functions {
                 let Some(parameters) = external
                     .parameters
@@ -640,20 +652,40 @@ pub fn lower(module: &Module) -> LowerResult {
                     ));
                     continue;
                 };
-                let valid_parameters = parameters
-                    .iter()
-                    .all(|ty| matches!(ty, IrType::Int | IrType::Float | IrType::Bool));
-                let valid_result = matches!(
-                    result,
-                    IrType::Int | IrType::Float | IrType::Bool | IrType::Unit
-                );
-                if !valid_parameters || !valid_result {
-                    output.diagnostics.push(Diagnostic::error(
-                        "E3012",
-                        "C ABI supports only Int, Float, and Bool parameters and Int, Float, Bool, or Unit results",
-                        external.span,
-                    ));
-                    continue;
+                if is_builtin {
+                    let prefix = format!("{builtin_namespace}_");
+                    let Some(symbol) = external.name.strip_prefix(&prefix) else {
+                        output.diagnostics.push(Diagnostic::error(
+                            "E3014",
+                            format!("built-in function name '{}' must use the '{builtin_namespace}_' prefix after module linking", external.name),
+                            external.span,
+                        ));
+                        continue;
+                    };
+                    if !supported_builtin(builtin_namespace, symbol) {
+                        output.diagnostics.push(Diagnostic::error(
+                            "E3014",
+                            format!("unknown compiler built-in '{builtin_namespace}.{symbol}'"),
+                            external.span,
+                        ));
+                        continue;
+                    }
+                } else {
+                    let valid_parameters = parameters
+                        .iter()
+                        .all(|ty| matches!(ty, IrType::Int | IrType::Float | IrType::Bool));
+                    let valid_result = matches!(
+                        result,
+                        IrType::Int | IrType::Float | IrType::Bool | IrType::Unit
+                    );
+                    if !valid_parameters || !valid_result {
+                        output.diagnostics.push(Diagnostic::error(
+                            "E3012",
+                            "C ABI supports only Int, Float, and Bool parameters and Int, Float, Bool, or Unit results",
+                            external.span,
+                        ));
+                        continue;
+                    }
                 }
                 let signature = Signature {
                     parameters: parameters.clone(),
@@ -675,7 +707,15 @@ pub fn lower(module: &Module) -> LowerResult {
                     ExternalFunction {
                         abi: declaration.library.clone(),
                         library: declaration.link.clone(),
-                        symbol: external.name.clone(),
+                        symbol: if is_builtin {
+                            external
+                                .name
+                                .strip_prefix(&format!("{builtin_namespace}_"))
+                                .unwrap_or(&external.name)
+                                .to_owned()
+                        } else {
+                            external.name.clone()
+                        },
                         parameters,
                         result,
                     },
@@ -1646,6 +1686,19 @@ fn ensure_generic_enum_instance(
     }
 }
 
+fn supported_builtin(namespace: &str, symbol: &str) -> bool {
+    match namespace {
+        "prelude" => matches!(symbol, "print" | "println"),
+        "text" => matches!(
+            symbol,
+            "trim" | "split" | "join" | "len" | "includes" | "to_int" | "from_int"
+        ),
+        "csv" => matches!(symbol, "parse" | "stringify"),
+        "json" => matches!(symbol, "parse" | "stringify" | "is_valid"),
+        "math" => matches!(symbol, "abs" | "min" | "max" | "clamp"),
+        _ => false,
+    }
+}
 fn lower_type(
     t: &TypeSyntax,
     enums: &BTreeMap<String, BTreeMap<String, EnumVariantInfo>>,
@@ -1893,7 +1946,18 @@ fn collect_free_names_expr(
         Expr::Call {
             callee, arguments, ..
         } => {
-            collect_free_names_expr(callee, bound, free);
+            let is_module_call = matches!(
+                callee.as_ref(),
+                Expr::Member { base, .. }
+                    if matches!(
+                        base.as_ref(),
+                        Expr::Name { value, .. }
+                            if matches!(value.as_str(), "prelude" | "text" | "csv" | "json" | "math")
+                    )
+            );
+            if !is_module_call {
+                collect_free_names_expr(callee, bound, free);
+            }
             for argument in arguments {
                 collect_free_names_expr(&argument.value, bound, free);
             }
@@ -2394,6 +2458,13 @@ impl Builder<'_> {
                         Some(IrType::Function { result, .. }) => Some((**result).clone()),
                         _ => None,
                     }),
+                Expr::Member { base, name, .. } => match base.as_ref() {
+                    Expr::Name { value: alias, .. } => self
+                        .signatures
+                        .get(&format!("{alias}_{name}"))
+                        .map(|signature| signature.result.clone()),
+                    _ => None,
+                },
                 _ => None,
             },
             Expr::Index { base, .. } => match self.infer_expression_type(base)? {
@@ -2408,6 +2479,54 @@ impl Builder<'_> {
             },
             _ => None,
         }
+    }
+
+    fn lower_named_call(
+        &mut self,
+        name: &str,
+        arguments: &[astra_syntax::ast::Argument],
+        span: Span,
+    ) -> Option<(IrExprKind, IrType)> {
+        let Some(signature) = self.signatures.get(name).cloned() else {
+            self.diagnostics.push(Diagnostic::error(
+                "E3004",
+                format!("unknown function '{name}' in IR"),
+                span,
+            ));
+            return None;
+        };
+        if arguments.len() != signature.parameters.len() {
+            self.diagnostics.push(Diagnostic::error(
+                "E3006",
+                "wrong number of function arguments",
+                span,
+            ));
+            return None;
+        }
+        let lowered = arguments
+            .iter()
+            .zip(&signature.parameters)
+            .map(|(argument, expected)| self.expression_expected(&argument.value, Some(expected)))
+            .collect::<Option<Vec<_>>>()?;
+        if lowered
+            .iter()
+            .zip(&signature.parameters)
+            .any(|(argument, expected)| &argument.ty != expected)
+        {
+            self.diagnostics.push(Diagnostic::error(
+                "E3005",
+                "function argument type mismatch",
+                span,
+            ));
+            return None;
+        }
+        Some((
+            IrExprKind::Call {
+                function: name.to_owned(),
+                arguments: lowered,
+            },
+            signature.result,
+        ))
     }
 
     fn value_block(
@@ -4302,6 +4421,18 @@ impl Builder<'_> {
             Expr::Call {
                 callee, arguments, ..
             } => {
+                if let Expr::Member { base, name, .. } = callee.as_ref() {
+                    if let Expr::Name { value: alias, .. } = base.as_ref() {
+                        if !self.locals.contains_key(alias) {
+                            let qualified = format!("{alias}_{name}");
+                            if self.signatures.contains_key(&qualified) {
+                                let (kind, ty) =
+                                    self.lower_named_call(&qualified, arguments, span)?;
+                                return Some(TypedExpr { kind, ty, span });
+                            }
+                        }
+                    }
+                }
                 if let Expr::Member { base, name, .. } = callee.as_ref() {
                     if matches!(name.as_str(), "insert" | "contains" | "remove") {
                         let Expr::Name {
