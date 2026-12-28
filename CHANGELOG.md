@@ -6,6 +6,11 @@ The project is in pre-release development. Changes remain under **Unreleased** u
 
 ## [Unreleased]
 
+### Phase 5 architecture proposal
+
+- Added `docs/PHASE5-PLAN.md` with the documented Phase 5 gate, current VM ownership findings, a staged COW/Shared/Weak/cycle-collection plan, benchmark methodology, and measurable acceptance criteria.
+- Added proposed decision D035 for an isolated Shared graph collector. D002 remains proposed; neither ownership decision is treated as approved, and no Phase 5 runtime implementation is claimed.
+
 ### Phase 3 and Phase 4 Windows x64 preview releases — 2026-12-20
 
 - Added tag-triggered Windows x64 preview publishing. Each release runs formatting and workspace tests, builds the default-feature CLI, packages `astra.exe` with README/LICENSE/CHANGELOG, and publishes a SHA-256 manifest.
