@@ -60,6 +60,42 @@ fn package_validate_command_accepts_the_documented_manifest() {
 }
 
 #[test]
+fn package_resolve_writes_a_deterministic_lockfile_and_can_replace_it() {
+    let root = fixture_dir();
+    let manifest = root.join("astra.toml");
+    std::fs::write(
+        &manifest,
+        "[package]\nname = \"resolve-smoke\"\nversion = \"0.1.0\"\nedition = \"2024\"\n",
+    )
+    .unwrap();
+
+    let first = Command::new(env!("CARGO_BIN_EXE_astra"))
+        .args(["package", "resolve", manifest.to_str().unwrap()])
+        .output()
+        .unwrap();
+    assert!(
+        first.status.success(),
+        "{}",
+        String::from_utf8_lossy(&first.stderr)
+    );
+    let lock_path = root.join("astra.lock");
+    let first_lock = std::fs::read_to_string(&lock_path).unwrap();
+    assert!(first_lock.contains("lock_version = 1"));
+    assert!(first_lock.contains("packages = []"));
+
+    let second = Command::new(env!("CARGO_BIN_EXE_astra"))
+        .args(["package", "resolve", manifest.to_str().unwrap()])
+        .output()
+        .unwrap();
+    assert!(
+        second.status.success(),
+        "{}",
+        String::from_utf8_lossy(&second.stderr)
+    );
+    assert_eq!(std::fs::read_to_string(&lock_path).unwrap(), first_lock);
+    std::fs::remove_dir_all(root).unwrap();
+}
+#[test]
 fn package_audit_requires_explicit_approval_and_tree_displays_locked_packages() {
     let root = fixture_dir();
     let lock_path = root.join("astra.lock");

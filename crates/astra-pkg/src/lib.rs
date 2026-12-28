@@ -6,7 +6,7 @@
 use semver::{Version, VersionReq};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::io::Write;
 use std::path::{Component, Path, PathBuf};
 use std::process::{Command, Output};
@@ -281,28 +281,20 @@ impl Lockfile {
         let mut graph = BTreeMap::new();
         for package in &self.packages {
             let mut edges = Vec::new();
-            for (dependency_alias, dependency_version) in &package.dependencies {
+            for (dependency_alias, target_alias) in &package.dependencies {
                 validate_alias(dependency_alias)?;
-                Version::parse(dependency_version).map_err(|_| {
-                    PackageError::InvalidLockfile("invalid locked dependency version".into())
-                })?;
-                let Some(target) = self
+                validate_alias(target_alias)?;
+                let Some(_) = self
                     .packages
                     .iter()
-                    .find(|candidate| candidate.alias == *dependency_alias)
+                    .find(|candidate| candidate.alias == *target_alias)
                 else {
                     return Err(PackageError::InvalidLockfile(format!(
-                        "package '{}' references missing dependency alias '{}'",
-                        package.alias, dependency_alias
+                        "package '{}' dependency '{}' points to missing package alias '{}'",
+                        package.alias, dependency_alias, target_alias
                     )));
                 };
-                if target.version != *dependency_version {
-                    return Err(PackageError::InvalidLockfile(format!(
-                        "package '{}' locks dependency '{}' at {}, but the target is {}",
-                        package.alias, dependency_alias, dependency_version, target.version
-                    )));
-                }
-                edges.push(dependency_alias.clone());
+                edges.push(target_alias.clone());
             }
             graph.insert(package.alias.clone(), edges);
         }
@@ -523,7 +515,7 @@ pub fn resolve_version(
     });
     compatible.into_iter().next().ok_or_else(|| {
         PackageError::Resolution(format!(
-            "no stable version of '{}' major {} satisfies all constraints: {}",
+            "no version of '{}' major {} satisfies all constraints: {}",
             identity.name,
             identity.major,
             requirements
@@ -1581,6 +1573,451 @@ fn same_tree_content(expected: &[TreeEntry], actual: &[TreeEntry]) -> bool {
         .zip(actual.iter())
         .all(|(left, right)| left.path == right.path && left.bytes == right.bytes)
 }
+const MAX_RESOLUTION_ROUNDS: usize = 32;
+
+/// A package candidate whose manifest and immutable Git tree have been verified.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PackageCandidate {
+    pub source: String,
+    pub version: Version,
+    pub tag: String,
+    pub commit: String,
+    pub tree_sha256: String,
+    pub manifest: Manifest,
+}
+
+/// Supplies package candidates for a Git source and a set of version constraints.
+pub trait PackageCatalog {
+    /// Return candidates that satisfy at least one supplied requirement.
+    ///
+    /// # Errors
+    /// Returns an error when source metadata or candidate retrieval fails.
+    fn candidates(
+        &mut self,
+        source: &str,
+        requirements: &[VersionReq],
+    ) -> Result<Vec<PackageCandidate>, PackageError>;
+}
+
+/// Git-backed catalog that reads package manifests from exact tag trees without checkout.
+pub struct GitPackageCatalog {
+    temp_root: PathBuf,
+    loaded: BTreeMap<(String, String), PackageCandidate>,
+}
+
+impl GitPackageCatalog {
+    /// Create a catalog whose temporary bare repositories are placed under `temp_root`.
+    #[must_use]
+    pub fn new(temp_root: impl Into<PathBuf>) -> Self {
+        Self {
+            temp_root: temp_root.into(),
+            loaded: BTreeMap::new(),
+        }
+    }
+}
+
+impl PackageCatalog for GitPackageCatalog {
+    fn candidates(
+        &mut self,
+        source: &str,
+        requirements: &[VersionReq],
+    ) -> Result<Vec<PackageCandidate>, PackageError> {
+        let canonical_source = validate_git_source(source)?;
+        let tags = if let Some(pinned) = pinned_git_tag(source)? {
+            let version = Version::parse(pinned.strip_prefix('v').unwrap_or(&pinned))
+                .map_err(|error| PackageError::InvalidSource(error.to_string()))?;
+            vec![VersionCandidate {
+                version,
+                tag: pinned,
+            }]
+        } else {
+            list_git_tags(&canonical_source)?
+        };
+        let selected_tag = tags.into_iter().find(|candidate| {
+            requirements
+                .iter()
+                .all(|requirement| requirement.matches(&candidate.version))
+        });
+        if let Some(tag) = selected_tag {
+            let key = (canonical_source.clone(), tag.tag.clone());
+            if !self.loaded.contains_key(&key) {
+                let sequence = NEXT_TEMP_DIRECTORY.fetch_add(1, Ordering::Relaxed);
+                let repository = self.temp_root.join(format!(
+                    "resolve-{}-{}-{}-{sequence}",
+                    short_sha256(&canonical_source),
+                    short_sha256(&tag.tag),
+                    std::process::id()
+                ));
+                let result = (|| {
+                    let commit = fetch_git_tag(&canonical_source, &tag.tag, &repository)?;
+                    let entries = read_git_tree(&repository, &commit)?;
+                    let manifest_entry = entries
+                        .iter()
+                        .find(|entry| entry.path == "astra.toml")
+                        .ok_or_else(|| {
+                            PackageError::Resolution(format!(
+                                "Git tag '{}' from '{}' has no root astra.toml manifest",
+                                tag.tag, canonical_source
+                            ))
+                        })?;
+                    let manifest_text =
+                        std::str::from_utf8(&manifest_entry.bytes).map_err(|_| {
+                            PackageError::InvalidManifest(format!(
+                                "package manifest at tag '{}' is not UTF-8",
+                                tag.tag
+                            ))
+                        })?;
+                    let manifest = Manifest::parse(manifest_text)?;
+                    let manifest_version = Version::parse(&manifest.package.version)
+                        .map_err(|error| PackageError::InvalidManifest(error.to_string()))?;
+                    if manifest_version != tag.version {
+                        return Err(PackageError::Resolution(format!(
+                            "Git tag '{}' advertises {}, but its manifest declares {}",
+                            tag.tag, tag.version, manifest_version
+                        )));
+                    }
+                    let tree_sha256 = canonical_tree_sha256(&entries)?;
+                    Ok(PackageCandidate {
+                        source: canonical_source.clone(),
+                        version: tag.version.clone(),
+                        tag: tag.tag.clone(),
+                        commit,
+                        tree_sha256,
+                        manifest,
+                    })
+                })();
+                let _ = std::fs::remove_dir_all(&repository);
+                self.loaded.insert(key, result?);
+            }
+        }
+        let mut candidates = self
+            .loaded
+            .iter()
+            .filter(|((candidate_source, _), candidate)| {
+                candidate_source == &canonical_source
+                    && requirements
+                        .iter()
+                        .all(|requirement| requirement.matches(&candidate.version))
+            })
+            .map(|(_, candidate)| candidate.clone())
+            .collect::<Vec<_>>();
+        candidates.sort_by(|left, right| {
+            right
+                .version
+                .cmp(&left.version)
+                .then_with(|| left.tag.cmp(&right.tag))
+        });
+        Ok(candidates)
+    }
+}
+fn short_sha256(value: &str) -> String {
+    let digest = Sha256::digest(value.as_bytes());
+    hex::encode(&digest[..8])
+}
+
+#[derive(Clone)]
+struct PendingDependency {
+    parent: Option<PackageIdentity>,
+    parent_alias: Option<String>,
+    local_alias: String,
+    dependency: Dependency,
+    path: Vec<String>,
+}
+
+/// Resolve root and transitive dependencies to one version per package-major identity.
+///
+/// Root dependency aliases are preserved. Transitive aliases are namespaced by their first
+/// deterministic parent; repeated references to the same package-major identity share one lock entry.
+/// Different major versions may coexist under distinct aliases.
+///
+/// # Errors
+/// Returns an error for missing candidates, incompatible constraints, source disagreement,
+/// alias collisions, non-convergent graphs, or invalid dependency cycles.
+#[allow(clippy::too_many_lines)]
+pub fn resolve_graph<C: PackageCatalog>(
+    root: &Manifest,
+    catalog: &mut C,
+    approved_capabilities: &BTreeMap<String, BTreeSet<String>>,
+) -> Result<Lockfile, PackageError> {
+    root.validate()?;
+    let mut selected = BTreeMap::<PackageIdentity, PackageCandidate>::new();
+    let mut final_aliases = BTreeMap::<PackageIdentity, String>::new();
+    let mut final_edges = BTreeMap::<PackageIdentity, BTreeMap<String, String>>::new();
+
+    for round in 0..MAX_RESOLUTION_ROUNDS {
+        let mut requirements = BTreeMap::<PackageIdentity, Vec<VersionReq>>::new();
+        let mut constraint_paths = BTreeMap::<PackageIdentity, Vec<String>>::new();
+        let mut sources = BTreeMap::<PackageIdentity, String>::new();
+        let mut aliases = BTreeMap::<PackageIdentity, String>::new();
+        let mut used_aliases = BTreeMap::<String, PackageIdentity>::new();
+        let mut edges = BTreeMap::<PackageIdentity, BTreeMap<String, String>>::new();
+        let mut expanded = BTreeSet::<PackageIdentity>::new();
+        let mut queue = VecDeque::new();
+
+        for (alias, dependency) in &root.dependencies {
+            queue.push_back(PendingDependency {
+                parent: None,
+                parent_alias: None,
+                local_alias: alias.clone(),
+                dependency: dependency.clone(),
+                path: vec![root.package.name.clone(), alias.clone()],
+            });
+        }
+
+        while let Some(pending) = queue.pop_front() {
+            let requirement = VersionReq::parse(&pending.dependency.version).map_err(|error| {
+                PackageError::InvalidManifest(format!(
+                    "dependency '{}' has invalid version requirement: {error}",
+                    pending.local_alias
+                ))
+            })?;
+            let package_name = pending
+                .dependency
+                .package
+                .clone()
+                .unwrap_or_else(|| pending.local_alias.clone());
+            validate_package_name(&package_name)?;
+            let canonical_source = validate_git_source(&pending.dependency.git)?;
+            let candidates =
+                catalog.candidates(&pending.dependency.git, std::slice::from_ref(&requirement))?;
+            let candidate = choose_package_candidate(
+                &package_name,
+                None,
+                std::slice::from_ref(&requirement),
+                candidates,
+            )?;
+            if candidate.source != canonical_source {
+                return Err(PackageError::Resolution(format!(
+                    "catalog returned source '{}' for requested source '{}'",
+                    candidate.source, canonical_source
+                )));
+            }
+            let manifest_version = Version::parse(&candidate.manifest.package.version)
+                .map_err(|error| PackageError::InvalidManifest(error.to_string()))?;
+            if candidate.manifest.package.name != package_name
+                || manifest_version != candidate.version
+            {
+                return Err(PackageError::Resolution(format!(
+                    "candidate {} v{} does not match requested package '{}'",
+                    candidate.manifest.package.name, candidate.version, package_name
+                )));
+            }
+            let identity = PackageIdentity {
+                name: package_name,
+                major: candidate.version.major,
+            };
+            if let Some(existing_source) = sources.get(&identity) {
+                if existing_source != &pending.dependency.git {
+                    return Err(PackageError::Resolution(format!(
+                        "package '{} major {}' is referenced through different Git source selectors",
+                        identity.name, identity.major
+                    )));
+                }
+            } else {
+                sources.insert(identity.clone(), pending.dependency.git.clone());
+            }
+            requirements
+                .entry(identity.clone())
+                .or_default()
+                .push(requirement.clone());
+            constraint_paths
+                .entry(identity.clone())
+                .or_default()
+                .push(pending.path.join(" -> "));
+
+            let alias = if let Some(existing_alias) = aliases.get(&identity) {
+                if pending.parent.is_none() && existing_alias != &pending.local_alias {
+                    return Err(PackageError::Resolution(format!(
+                        "package '{} major {}' is declared with both root aliases '{}' and '{}'; use one alias per major version",
+                        identity.name, identity.major, existing_alias, pending.local_alias
+                    )));
+                }
+                existing_alias.clone()
+            } else {
+                let desired = if let Some(parent_alias) = &pending.parent_alias {
+                    generated_package_alias(parent_alias, &pending.local_alias, &used_aliases)
+                } else {
+                    pending.local_alias.clone()
+                };
+                if let Some(other_identity) = used_aliases.get(&desired) {
+                    if other_identity != &identity {
+                        return Err(PackageError::Resolution(format!(
+                            "package alias '{desired}' identifies more than one package-major identity"
+                        )));
+                    }
+                }
+                validate_alias(&desired)?;
+                used_aliases.insert(desired.clone(), identity.clone());
+                aliases.insert(identity.clone(), desired.clone());
+                desired
+            };
+
+            if let Some(parent) = &pending.parent {
+                edges
+                    .entry(parent.clone())
+                    .or_default()
+                    .insert(pending.local_alias.clone(), alias.clone());
+            }
+
+            let expansion = selected.get(&identity).unwrap_or(&candidate);
+            if expanded.insert(identity.clone()) {
+                for (child_alias, child_dependency) in &expansion.manifest.dependencies {
+                    let mut path = pending.path.clone();
+                    path.push(child_alias.clone());
+                    queue.push_back(PendingDependency {
+                        parent: Some(identity.clone()),
+                        parent_alias: Some(alias.clone()),
+                        local_alias: child_alias.clone(),
+                        dependency: child_dependency.clone(),
+                        path,
+                    });
+                }
+            }
+            if requirements.len() > MAX_PACKAGES {
+                return Err(PackageError::Resolution(
+                    "resolved dependency graph exceeds the package limit".into(),
+                ));
+            }
+        }
+
+        let mut next_selected = BTreeMap::new();
+        for (identity, constraints) in &requirements {
+            let source = sources.get(identity).ok_or_else(|| {
+                PackageError::Resolution("internal package source mapping is incomplete".into())
+            })?;
+            let candidates = catalog.candidates(source, constraints)?;
+            let candidate = choose_package_candidate(
+                &identity.name,
+                Some(identity.major),
+                constraints,
+                candidates,
+            )
+            .map_err(|error| {
+                let paths = constraint_paths.get(identity).map_or_else(
+                    || "unknown dependency path".into(),
+                    |paths| paths.join("; "),
+                );
+                PackageError::Resolution(format!("{error}; dependency paths: {paths}"))
+            })?;
+            next_selected.insert(identity.clone(), candidate);
+        }
+
+        if next_selected == selected {
+            final_aliases = aliases;
+            final_edges = edges;
+            selected = next_selected;
+            break;
+        }
+        selected = next_selected;
+        if round + 1 == MAX_RESOLUTION_ROUNDS {
+            return Err(PackageError::Resolution(
+                "dependency graph did not converge within the resolution-round limit".into(),
+            ));
+        }
+    }
+
+    let mut packages = Vec::with_capacity(selected.len());
+    for (identity, candidate) in selected {
+        let alias = final_aliases.get(&identity).ok_or_else(|| {
+            PackageError::Resolution(format!(
+                "resolved package '{} major {}' has no deterministic alias",
+                identity.name, identity.major
+            ))
+        })?;
+        let required_capabilities = candidate
+            .manifest
+            .package
+            .capabilities
+            .required
+            .iter()
+            .cloned()
+            .collect::<BTreeSet<_>>();
+        let approved = approved_capabilities
+            .get(alias)
+            .cloned()
+            .unwrap_or_default();
+        let dependencies = final_edges.remove(&identity).unwrap_or_default();
+        packages.push(LockedPackage {
+            name: identity.name,
+            alias: alias.clone(),
+            version: candidate.version.to_string(),
+            source: candidate.source,
+            tag: candidate.tag,
+            commit: candidate.commit,
+            tree_sha256: candidate.tree_sha256,
+            dependencies,
+            required_capabilities,
+            approved_capabilities: approved,
+        });
+    }
+    let lock = Lockfile {
+        lock_version: 1,
+        packages,
+    };
+    lock.validate()?;
+    Ok(lock)
+}
+
+fn choose_package_candidate(
+    package_name: &str,
+    major: Option<u64>,
+    requirements: &[VersionReq],
+    candidates: Vec<PackageCandidate>,
+) -> Result<PackageCandidate, PackageError> {
+    let mut compatible = candidates
+        .into_iter()
+        .filter(|candidate| {
+            candidate.manifest.package.name == package_name
+                && major.is_none_or(|major| candidate.version.major == major)
+                && requirements
+                    .iter()
+                    .all(|requirement| requirement.matches(&candidate.version))
+        })
+        .collect::<Vec<_>>();
+    compatible.sort_by(|left, right| {
+        right
+            .version
+            .cmp(&left.version)
+            .then_with(|| left.tag.cmp(&right.tag))
+    });
+    compatible.into_iter().next().ok_or_else(|| {
+        PackageError::Resolution(format!(
+            "no version of package '{package_name}' satisfies all constraints: {}",
+            requirements
+                .iter()
+                .map(ToString::to_string)
+                .collect::<Vec<_>>()
+                .join(", ")
+        ))
+    })
+}
+
+fn generated_package_alias(
+    parent_alias: &str,
+    local_alias: &str,
+    used: &BTreeMap<String, PackageIdentity>,
+) -> String {
+    let raw = format!("{parent_alias}__{local_alias}");
+    let base = if raw.len() <= 128 {
+        raw
+    } else {
+        let digest = short_sha256(&raw);
+        let keep = 128 - digest.len() - 2;
+        format!(
+            "{}__{digest}",
+            &parent_alias[..parent_alias.len().min(keep)]
+        )
+    };
+    let mut candidate = base.clone();
+    let mut suffix = 2_u32;
+    while used.contains_key(&candidate) {
+        let ending = format!("_{suffix}");
+        let keep = 128_usize.saturating_sub(ending.len());
+        candidate = format!("{}{ending}", &base[..base.len().min(keep)]);
+        suffix += 1;
+    }
+    candidate
+}
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1858,7 +2295,7 @@ text = { git = "github:astra/text-kit@v1.2.3", version = "^1.0" }
     fn lockfile_rejects_missing_dependency_aliases_and_cycles() {
         let mut app = locked_package("app", "1.0.0");
         app.name = "sample-app".into();
-        app.dependencies.insert("missing".into(), "1.0.0".into());
+        app.dependencies.insert("missing".into(), "missing".into());
         let missing = Lockfile {
             lock_version: 1,
             packages: vec![app.clone()],
@@ -1867,10 +2304,10 @@ text = { git = "github:astra/text-kit@v1.2.3", version = "^1.0" }
 
         let mut first = locked_package("first", "1.0.0");
         first.name = "first-lib".into();
-        first.dependencies.insert("second".into(), "1.0.0".into());
+        first.dependencies.insert("second".into(), "second".into());
         let mut second = locked_package("second", "1.0.0");
         second.name = "second-lib".into();
-        second.dependencies.insert("first".into(), "1.0.0".into());
+        second.dependencies.insert("first".into(), "first".into());
         let cycle = Lockfile {
             lock_version: 1,
             packages: vec![first, second],
@@ -2068,5 +2505,232 @@ text = { git = "github:owner/text@v2.0.0", version = "^1.2" }
         std::fs::write(installed.join("README.md"), b"modified").unwrap();
         assert!(install_locked_packages(&lock, &project, true).is_err());
         std::fs::remove_dir_all(project).unwrap();
+    }
+    #[derive(Default)]
+    struct FakeCatalog {
+        candidates: BTreeMap<String, Vec<PackageCandidate>>,
+    }
+
+    impl PackageCatalog for FakeCatalog {
+        fn candidates(
+            &mut self,
+            source: &str,
+            requirements: &[VersionReq],
+        ) -> Result<Vec<PackageCandidate>, PackageError> {
+            let source = validate_git_source(source)?;
+            Ok(self
+                .candidates
+                .get(&source)
+                .cloned()
+                .unwrap_or_default()
+                .into_iter()
+                .filter(|candidate| {
+                    requirements.is_empty()
+                        || requirements
+                            .iter()
+                            .any(|requirement| requirement.matches(&candidate.version))
+                })
+                .collect())
+        }
+    }
+
+    fn fake_candidate(
+        source: &str,
+        name: &str,
+        version: &str,
+        dependencies: &str,
+    ) -> PackageCandidate {
+        let manifest_source =
+            format!("[package]\nname = \"{name}\"\nversion = \"{version}\"\n{dependencies}");
+        let manifest = Manifest::parse(&manifest_source).unwrap();
+        let version = Version::parse(&manifest.package.version).unwrap();
+        PackageCandidate {
+            source: validate_git_source(source).unwrap(),
+            tag: format!("v{version}"),
+            commit: "a".repeat(40),
+            tree_sha256: "b".repeat(64),
+            version,
+            manifest,
+        }
+    }
+
+    #[test]
+    #[allow(clippy::too_many_lines)]
+    fn resolves_transitive_graph_with_intersections_and_side_by_side_majors() {
+        let core_source = "https://example.invalid/core.git";
+        let ui_source = "https://example.invalid/ui.git";
+        let util_source = "https://example.invalid/util.git";
+        let root = Manifest::parse(
+            r#"[package]
+name = "sample-app"
+version = "0.1.0"
+[dependencies]
+core = { package = "core-lib", git = "https://example.invalid/core.git", version = ">=1.0.0, <2.0.0" }
+core_v2 = { package = "core-lib", git = "https://example.invalid/core.git", version = "^2.0" }
+ui = { package = "ui-kit", git = "https://example.invalid/ui.git", version = "^1.0" }
+"#,
+        )
+        .unwrap();
+        let mut catalog = FakeCatalog::default();
+        catalog.candidates.insert(
+            core_source.into(),
+            vec![
+                fake_candidate(
+                    core_source,
+                    "core-lib",
+                    "1.1.0",
+                    "[dependencies]\nutil = { package = \"util-kit\", git = \"https://example.invalid/util.git\", version = \"^1.0\" }\n",
+                ),
+                fake_candidate(
+                    core_source,
+                    "core-lib",
+                    "1.3.0",
+                    "[dependencies]\nutil = { package = \"util-kit\", git = \"https://example.invalid/util.git\", version = \"^1.0\" }\n",
+                ),
+                fake_candidate(
+                    core_source,
+                    "core-lib",
+                    "1.4.0",
+                    "[dependencies]\nutil = { package = \"util-kit\", git = \"https://example.invalid/util.git\", version = \"^1.0\" }\n",
+                ),
+                fake_candidate(
+                    core_source,
+                    "core-lib",
+                    "2.1.0",
+                    "[dependencies]\nutil = { package = \"util-kit\", git = \"https://example.invalid/util.git\", version = \"^2.0\" }\n",
+                ),
+            ],
+        );
+        catalog.candidates.insert(
+            ui_source.into(),
+            vec![fake_candidate(
+                ui_source,
+                "ui-kit",
+                "1.0.0",
+                "[dependencies]\ncorelib = { package = \"core-lib\", git = \"https://example.invalid/core.git\", version = \">=1.2.0, <1.4.0\" }\n",
+            )],
+        );
+        catalog.candidates.insert(
+            util_source.into(),
+            vec![
+                fake_candidate(util_source, "util-kit", "1.4.0", ""),
+                fake_candidate(util_source, "util-kit", "2.2.0", ""),
+            ],
+        );
+
+        let lock = resolve_graph(&root, &mut catalog, &BTreeMap::new()).unwrap();
+        assert_eq!(lock.packages.len(), 5);
+        let core = lock
+            .packages
+            .iter()
+            .find(|package| package.alias == "core")
+            .unwrap();
+        assert_eq!(core.version, "1.3.0");
+        assert_eq!(
+            core.dependencies.get("util").map(String::as_str),
+            Some("core__util")
+        );
+        let core_v2 = lock
+            .packages
+            .iter()
+            .find(|package| package.alias == "core_v2")
+            .unwrap();
+        assert_eq!(core_v2.version, "2.1.0");
+        assert_eq!(
+            core_v2.dependencies.get("util").map(String::as_str),
+            Some("core_v2__util")
+        );
+        let ui = lock
+            .packages
+            .iter()
+            .find(|package| package.alias == "ui")
+            .unwrap();
+        assert_eq!(
+            ui.dependencies.get("corelib").map(String::as_str),
+            Some("core")
+        );
+        assert!(
+            lock.packages
+                .iter()
+                .any(|package| package.alias == "core__util" && package.version == "1.4.0")
+        );
+        assert!(
+            lock.packages
+                .iter()
+                .any(|package| package.alias == "core_v2__util" && package.version == "2.2.0")
+        );
+        lock.validate().unwrap();
+    }
+
+    #[test]
+    fn resolver_rejects_incompatible_constraints_for_one_package_major() {
+        let core_source = "https://example.invalid/core.git";
+        let ui_source = "https://example.invalid/ui.git";
+        let root = Manifest::parse(
+            r#"[package]
+name = "sample-app"
+version = "0.1.0"
+[dependencies]
+core = { package = "core-lib", git = "https://example.invalid/core.git", version = ">=1.0.0, <1.3.0" }
+ui = { package = "ui-kit", git = "https://example.invalid/ui.git", version = "^1.0" }
+"#,
+        )
+        .unwrap();
+        let mut catalog = FakeCatalog::default();
+        catalog.candidates.insert(
+            core_source.into(),
+            vec![
+                fake_candidate(core_source, "core-lib", "1.2.0", ""),
+                fake_candidate(core_source, "core-lib", "1.3.0", ""),
+            ],
+        );
+        catalog.candidates.insert(
+            ui_source.into(),
+            vec![fake_candidate(
+                ui_source,
+                "ui-kit",
+                "1.0.0",
+                "[dependencies]\ncorelib = { package = \"core-lib\", git = \"https://example.invalid/core.git\", version = \">=1.3.0, <1.4.0\" }\n",
+            )],
+        );
+        assert!(matches!(
+            resolve_graph(&root, &mut catalog, &BTreeMap::new()),
+            Err(PackageError::Resolution(message)) if message.contains("no version")
+                && message.contains("sample-app -> core")
+                && message.contains("sample-app -> ui -> corelib")
+        ));
+    }
+
+    #[test]
+    fn resolver_detects_transitive_cycles_before_returning_a_lockfile() {
+        let a_source = "https://example.invalid/a.git";
+        let b_source = "https://example.invalid/b.git";
+        let root = Manifest::parse(
+            "[package]\nname = \"sample-app\"\nversion = \"0.1.0\"\n[dependencies]\na = { package = \"package-a\", git = \"https://example.invalid/a.git\", version = \"^1.0\" }\n",
+        )
+        .unwrap();
+        let mut catalog = FakeCatalog::default();
+        catalog.candidates.insert(
+            a_source.into(),
+            vec![fake_candidate(
+                a_source,
+                "package-a",
+                "1.0.0",
+                "[dependencies]\nb = { package = \"package-b\", git = \"https://example.invalid/b.git\", version = \"^1.0\" }\n",
+            )],
+        );
+        catalog.candidates.insert(
+            b_source.into(),
+            vec![fake_candidate(
+                b_source,
+                "package-b",
+                "1.0.0",
+                "[dependencies]\na = { package = \"package-a\", git = \"https://example.invalid/a.git\", version = \"^1.0\" }\n",
+            )],
+        );
+        assert!(matches!(
+            resolve_graph(&root, &mut catalog, &BTreeMap::new()),
+            Err(PackageError::InvalidLockfile(message)) if message.contains("dependency cycle")
+        ));
     }
 }

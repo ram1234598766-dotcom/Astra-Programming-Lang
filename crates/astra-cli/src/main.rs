@@ -587,7 +587,7 @@ fn has_extra_argument(mut args: impl Iterator<Item = String>) -> bool {
 
 fn usage() {
     eprintln!(
-        "Astra 0.1 - interpreter-first compiler prototype\n\nUSAGE:\n  astra check <file.astra>\n  astra run <file.astra> [function]\n  astra test <file.astra> [filter]\n  astra build <file.astra> [output.ll|output.o] (requires astra-cli/native)\n  astra repl\n  astra package validate [astra.toml]\n  astra package tree [astra.lock]\n  astra package audit [astra.lock]\n  astra package install --locked [--offline] [astra.lock]"
+        "Astra 0.1 - interpreter-first compiler prototype\n\nUSAGE:\n  astra check <file.astra>\n  astra run <file.astra> [function]\n  astra test <file.astra> [filter]\n  astra build <file.astra> [output.ll|output.o] (requires astra-cli/native)\n  astra repl\n  astra package validate [astra.toml]\n  astra package resolve [astra.toml]\n  astra package tree [astra.lock]\n  astra package audit [astra.lock]\n  astra package install --locked [--offline] [astra.lock]"
     );
 }
 #[allow(clippy::too_many_lines)]
@@ -598,7 +598,7 @@ fn run_package_command(args: impl Iterator<Item = String>) {
         process::exit(2);
     };
     let default_path = match action.as_str() {
-        "validate" => "astra.toml",
+        "validate" | "resolve" => "astra.toml",
         "tree" | "audit" | "install" => "astra.lock",
         _ => {
             package_usage();
@@ -636,6 +636,105 @@ fn run_package_command(args: impl Iterator<Item = String>) {
         }
     };
     match action.as_str() {
+        "resolve" => {
+            let manifest = match astra_pkg::Manifest::parse(&source) {
+                Ok(manifest) => manifest,
+                Err(error) => {
+                    eprintln!("astra package: {error}");
+                    process::exit(1);
+                }
+            };
+            let project_root = std::path::Path::new(&path)
+                .parent()
+                .filter(|parent| !parent.as_os_str().is_empty())
+                .unwrap_or_else(|| std::path::Path::new("."));
+            let temp_root = project_root.join(".astra/tmp/resolve");
+            let mut catalog = astra_pkg::GitPackageCatalog::new(temp_root);
+            let mut lock = match astra_pkg::resolve_graph(
+                &manifest,
+                &mut catalog,
+                &std::collections::BTreeMap::new(),
+            ) {
+                Ok(lock) => lock,
+                Err(error) => {
+                    eprintln!("astra package: {error}");
+                    process::exit(1);
+                }
+            };
+            let mut unapproved = Vec::new();
+            for package in &mut lock.packages {
+                for capability in &package.required_capabilities {
+                    print!(
+                        "Approve capability '{capability}' required by package '{}' v{}? [y/N]: ",
+                        package.alias, package.version
+                    );
+                    if io::stdout().flush().is_err() {
+                        eprintln!("astra package: cannot flush capability approval prompt");
+                        process::exit(1);
+                    }
+                    let mut answer = String::new();
+                    if io::stdin().read_line(&mut answer).is_ok()
+                        && answer.trim().eq_ignore_ascii_case("y")
+                    {
+                        package.approved_capabilities.insert(capability.clone());
+                    } else {
+                        unapproved.push(format!("{}: {capability}", package.alias));
+                    }
+                }
+            }
+            let serialized = match lock.to_toml() {
+                Ok(serialized) => serialized,
+                Err(error) => {
+                    eprintln!("astra package: {error}");
+                    process::exit(1);
+                }
+            };
+            let lock_path = project_root.join("astra.lock");
+            if let Ok(metadata) = fs::symlink_metadata(&lock_path) {
+                if metadata.file_type().is_symlink() || !metadata.is_file() {
+                    eprintln!("astra package: refusing to replace a non-regular lockfile path");
+                    process::exit(1);
+                }
+            }
+            let temp_path = project_root.join(format!(".astra.lock.{}.tmp", process::id()));
+            let write_result = (|| -> io::Result<()> {
+                let mut file = fs::OpenOptions::new()
+                    .write(true)
+                    .create_new(true)
+                    .open(&temp_path)?;
+                file.write_all(serialized.as_bytes())?;
+                file.sync_all()?;
+                fs::rename(&temp_path, &lock_path)?;
+                Ok(())
+            })();
+            if let Err(error) = write_result {
+                let _ = fs::remove_file(&temp_path);
+                eprintln!(
+                    "astra package: cannot write {}: {error}",
+                    lock_path.display()
+                );
+                process::exit(1);
+            }
+            println!(
+                "resolved {} package(s); wrote {}",
+                lock.packages.len(),
+                lock_path.display()
+            );
+            if unapproved.is_empty() {
+                println!("all required package capabilities explicitly approved");
+            } else {
+                println!(
+                    "{} capability approval(s) still required:",
+                    unapproved.len()
+                );
+                for requirement in unapproved {
+                    println!("  {requirement}");
+                }
+                println!(
+                    "review with `astra package audit` and rerun `astra package resolve` to approve"
+                );
+            }
+        }
         "validate" => match astra_pkg::Manifest::parse(&source) {
             Ok(manifest) => {
                 println!(
@@ -669,8 +768,8 @@ fn run_package_command(args: impl Iterator<Item = String>) {
                 println!("Astra dependency lock (schema {})", lock.lock_version);
                 for package in lock.packages {
                     println!("{} v{} [{}]", package.alias, package.version, package.name);
-                    for (alias, version) in package.dependencies {
-                        println!("  -> {alias} v{version}");
+                    for (alias, target_alias) in package.dependencies {
+                        println!("  -> {alias} resolves to {target_alias}");
                     }
                 }
             }
@@ -744,7 +843,7 @@ fn run_package_command(args: impl Iterator<Item = String>) {
 
 fn package_usage() {
     eprintln!(
-        "USAGE:\n  astra package validate [astra.toml]\n  astra package tree [astra.lock]\n  astra package audit [astra.lock]\n  astra package install --locked [--offline] [astra.lock]"
+        "USAGE:\n  astra package validate [astra.toml]\n  astra package resolve [astra.toml]\n  astra package tree [astra.lock]\n  astra package audit [astra.lock]\n  astra package install --locked [--offline] [astra.lock]"
     );
 }
 #[cfg(test)]
