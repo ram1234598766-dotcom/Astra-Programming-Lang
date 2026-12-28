@@ -269,6 +269,9 @@ pub enum Instruction {
     SetFromList,
     MakeShared,
     SharedGet,
+    SharedSet,
+    SharedDowngrade,
+    WeakUpgrade,
     MakeSome,
     MakeFallibleOk,
     MakeFallibleErr,
@@ -905,6 +908,19 @@ fn compile_expr_with_spans(
         IrExprKind::SharedGet(value) => {
             compile_expr_with_spans(value, code, instruction_spans);
             code.push(Instruction::SharedGet);
+        }
+        IrExprKind::SharedSet { shared, value } => {
+            compile_expr_with_spans(shared, code, instruction_spans);
+            compile_expr_with_spans(value, code, instruction_spans);
+            code.push(Instruction::SharedSet);
+        }
+        IrExprKind::SharedDowngrade(value) => {
+            compile_expr_with_spans(value, code, instruction_spans);
+            code.push(Instruction::SharedDowngrade);
+        }
+        IrExprKind::WeakUpgrade(value) => {
+            compile_expr_with_spans(value, code, instruction_spans);
+            code.push(Instruction::WeakUpgrade);
         }
         IrExprKind::SharedNew(value) => {
             compile_expr_with_spans(value, code, instruction_spans);
@@ -1772,6 +1788,39 @@ impl Vm {
                                 .get()
                                 .map_err(|error| VmError::new(error.to_string()))?,
                         );
+                    }
+                    Instruction::SharedSet => {
+                        let value = pop(&mut stack)?;
+                        let shared = pop(&mut stack)?;
+                        let Value::Shared(handle) = shared else {
+                            return Err(VmError::new(
+                                "Shared.set receiver is not a Shared value".into(),
+                            ));
+                        };
+                        handle
+                            .set(value)
+                            .map_err(|error| VmError::new(error.to_string()))?;
+                        stack.push(Value::Unit);
+                    }
+                    Instruction::SharedDowngrade => {
+                        let shared = pop(&mut stack)?;
+                        let Value::Shared(handle) = shared else {
+                            return Err(VmError::new(
+                                "Shared.downgrade receiver is not a Shared value".into(),
+                            ));
+                        };
+                        stack.push(Value::Weak(handle.downgrade()));
+                    }
+                    Instruction::WeakUpgrade => {
+                        let weak = pop(&mut stack)?;
+                        let Value::Weak(handle) = weak else {
+                            return Err(VmError::new(
+                                "Weak.upgrade receiver is not a Weak value".into(),
+                            ));
+                        };
+                        stack.push(Value::Optional(
+                            handle.upgrade().map(|value| Box::new(Value::Shared(value))),
+                        ));
                     }
                     Instruction::MakeShared => {
                         let value = pop(&mut stack)?;

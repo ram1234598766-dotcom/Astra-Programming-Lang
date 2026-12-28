@@ -48,3 +48,41 @@ fn shared_get_returns_a_snapshot_in_the_vm() {
     );
     assert_eq!(String::from_utf8_lossy(&output.stdout).trim(), "42");
 }
+
+#[test]
+fn shared_set_replaces_the_payload_in_the_vm() {
+    let path = source_file(
+        "fn main() -> Int { let value: Shared<Int> = Shared(42)\n value.set(43)\n value.get() }\n",
+    );
+    let output = Command::new(env!("CARGO_BIN_EXE_astra"))
+        .arg("run")
+        .arg(&path)
+        .output()
+        .expect("run Astra CLI");
+    let _ = fs::remove_file(&path);
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(String::from_utf8_lossy(&output.stdout).trim(), "43");
+}
+
+#[test]
+fn weak_upgrade_returns_the_live_shared_value_in_the_vm() {
+    let path = source_file(
+        "fn main() -> Int { let value: Shared<Int> = Shared(42)\n let weak: Weak<Int> = value.downgrade()\n match weak.upgrade() { Some(strong) => strong.get(), none => 0 } }\n",
+    );
+    let output = Command::new(env!("CARGO_BIN_EXE_astra"))
+        .arg("run")
+        .arg(&path)
+        .output()
+        .expect("run Astra CLI");
+    let _ = fs::remove_file(&path);
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(String::from_utf8_lossy(&output.stdout).trim(), "42");
+}

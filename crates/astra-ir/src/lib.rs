@@ -116,6 +116,12 @@ pub enum IrExprKind {
     SetFromList(Box<TypedExpr>),
     SharedNew(Box<TypedExpr>),
     SharedGet(Box<TypedExpr>),
+    SharedSet {
+        shared: Box<TypedExpr>,
+        value: Box<TypedExpr>,
+    },
+    SharedDowngrade(Box<TypedExpr>),
+    WeakUpgrade(Box<TypedExpr>),
     SetInsert {
         slot: usize,
         value: Box<TypedExpr>,
@@ -4307,23 +4313,75 @@ impl Builder<'_> {
                     }
                 }
                 if let Expr::Member { base, name, .. } = callee.as_ref() {
-                    if name == "get" {
-                        if !arguments.is_empty() {
-                            self.diagnostics.push(Diagnostic::error(
-                                "E3006",
-                                "Shared.get expects no arguments",
-                                span,
-                            ));
-                            return None;
-                        }
+                    if matches!(name.as_str(), "get" | "set" | "downgrade" | "upgrade") {
                         let receiver = self.expression(base)?;
-                        if let IrType::Shared(inner) = &receiver.ty {
-                            let ty = inner.as_ref().clone();
-                            return Some(TypedExpr {
-                                kind: IrExprKind::SharedGet(Box::new(receiver)),
-                                ty,
-                                span,
-                            });
+                        match (receiver.ty.clone(), name.as_str()) {
+                            (IrType::Shared(inner), "get") => {
+                                if !arguments.is_empty() {
+                                    self.diagnostics.push(Diagnostic::error(
+                                        "E3006",
+                                        "Shared.get expects no arguments",
+                                        span,
+                                    ));
+                                    return None;
+                                }
+                                return Some(TypedExpr {
+                                    kind: IrExprKind::SharedGet(Box::new(receiver)),
+                                    ty: inner.as_ref().clone(),
+                                    span,
+                                });
+                            }
+                            (IrType::Shared(inner), "set") => {
+                                if arguments.len() != 1 || arguments[0].name.is_some() {
+                                    self.diagnostics.push(Diagnostic::error(
+                                        "E3006",
+                                        "Shared.set expects exactly one positional value",
+                                        span,
+                                    ));
+                                    return None;
+                                }
+                                let value =
+                                    self.expression_expected(&arguments[0].value, Some(&inner))?;
+                                return Some(TypedExpr {
+                                    kind: IrExprKind::SharedSet {
+                                        shared: Box::new(receiver),
+                                        value: Box::new(value),
+                                    },
+                                    ty: IrType::Unit,
+                                    span,
+                                });
+                            }
+                            (IrType::Shared(inner), "downgrade") => {
+                                if !arguments.is_empty() {
+                                    self.diagnostics.push(Diagnostic::error(
+                                        "E3006",
+                                        "Shared.downgrade expects no arguments",
+                                        span,
+                                    ));
+                                    return None;
+                                }
+                                return Some(TypedExpr {
+                                    kind: IrExprKind::SharedDowngrade(Box::new(receiver)),
+                                    ty: IrType::Weak(inner),
+                                    span,
+                                });
+                            }
+                            (IrType::Weak(inner), "upgrade") => {
+                                if !arguments.is_empty() {
+                                    self.diagnostics.push(Diagnostic::error(
+                                        "E3006",
+                                        "Weak.upgrade expects no arguments",
+                                        span,
+                                    ));
+                                    return None;
+                                }
+                                return Some(TypedExpr {
+                                    kind: IrExprKind::WeakUpgrade(Box::new(receiver)),
+                                    ty: IrType::Optional(Box::new(IrType::Shared(inner))),
+                                    span,
+                                });
+                            }
+                            _ => {}
                         }
                     }
                 }
