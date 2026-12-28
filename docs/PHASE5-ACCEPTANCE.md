@@ -1,7 +1,7 @@
 # Phase 5 acceptance audit
 
 **Audit date:** 2026-12-28  
-**Status:** All approved-scope acceptance gates pass; owner acceptance and preview release are the remaining administrative steps.
+**Status:** Accepted by the project owner; v0.0.3 Windows x64 preview published and archive checksum independently verified.
 
 ## Gate matrix
 
@@ -29,4 +29,4 @@
 
 ## Acceptance decision
 
-All implementation and quality gates for the approved Phase 5 scope now pass, including the focused Miri run. The documented limitations remain explicit non-goals or boundaries: no concurrent cycle collection before Phase 8, no source-level explicit strong-handle release, and no allocator-exact memory claims. Phase 5 is ready for owner acceptance and the v0.0.3 preview release.
+All implementation and quality gates for the approved Phase 5 scope pass, including the focused Miri run. The project owner accepted Phase 5 on 2026-12-28. The v0.0.3 Windows x64 preview was published from merged main commit 4bb57cd21ffea0923559a94ee789fb4394c1410e; the release workflow (run 52273448018) passed, and the downloaded archive SHA256 matched the published manifest. The documented limitations remain explicit boundaries: no concurrent cycle collection before Phase 8, no source-level explicit strong-handle release, and no allocator-exact memory claims.
