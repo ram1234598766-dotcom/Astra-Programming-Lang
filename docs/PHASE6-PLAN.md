@@ -63,8 +63,9 @@ The owner approved D037 on 2026-12-28. Implementation is authorized within the s
 - [x] Semantic C ABI signature validation added: `Int`, `Float`, and `Bool` parameters; `Int`, `Float`, `Bool`, and implicit `Unit` results only.
 - [x] IR preserves external ABI/library/symbol/signature metadata and independently rejects unsupported types.
 - [x] LLVM backend declares external symbols and marshals Astra `Bool` (`i1`) to/from the approved C ABI `uint8_t` representation (`i8`).
-- [ ] VM runtime dispatch and optional interpreter bridge.
-- [ ] Native object linking and end-to-end FFI test matrix.
+- [x] VM runtime dispatch and optional interpreter bridge, gated by `native-ffi`; default builds return an actionable error.
+- [x] Interpreter FFI dynamic-library tests and a Windows/Linux/macOS CI matrix are in place; awaiting CI results.
+- [ ] Native object linking and end-to-end native backend FFI execution.
 - [ ] Standard-library foundation and game/data proof programs.
 
 ## 4. Staged implementation sequence
@@ -82,7 +83,7 @@ The owner approved D037 on 2026-12-28. Implementation is authorized within the s
 - Never pass Astra-owned strings/collections/records across the C boundary in this phase.
 - Never allow a Rust panic, Astra panic, or foreign exception to unwind across the ABI boundary.
 - Do not execute package build scripts or dependency code to discover native libraries.
-- Library names and search paths must be explicit; do not search arbitrary writable directories or silently load a different library.
+- Interpreter FFI requires an explicit absolute library path; do not search arbitrary writable directories or silently load a different library.
 - Default interpreter builds must not acquire a mandatory native FFI dependency.
 - `comptime` cannot invoke FFI, filesystem, clock, random, process, environment, or network host operations.
 - Standard-library APIs must state their capabilities and target availability; capabilities are guardrails, not a sandbox.
@@ -92,7 +93,7 @@ The owner approved D037 on 2026-12-28. Implementation is authorized within the s
 - [x] Owner approved D037 ABI type set and optional interpreter bridge strategy on 2026-12-28.
 - [x] Semantic analysis rejects unsupported C ABI parameter/result types before lowering (E2060/E2061); IR/backend metadata and target checks remain in progress.
 - [ ] Native LLVM external calls pass VM/native differential tests for all supported scalar types.
-- [ ] Interpreter FFI tests pass with the optional bridge on the supported host matrix.
+- [ ] Interpreter FFI tests pass with the optional bridge on the supported host matrix (CI matrix added; awaiting GitHub results).
 - [ ] Default builds and VM-only programs run without the FFI bridge installed.
 - [ ] Standard-library modules have public API docs and tests for each exported function.
 - [ ] Game proof passes in VM and test runner.

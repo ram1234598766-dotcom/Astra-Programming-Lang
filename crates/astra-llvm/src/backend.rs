@@ -2,9 +2,7 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 use astra_diagnostics::SourceFile;
-use astra_ir::{
-    ExternalFunction, IrBinaryOp, IrExprKind, IrFunction, IrStatement, IrType, Program, TypedExpr,
-};
+use astra_ir::{IrBinaryOp, IrExprKind, IrFunction, IrStatement, IrType, Program, TypedExpr};
 use inkwell::{
     FloatPredicate, IntPredicate, OptimizationLevel,
     basic_block::BasicBlock,
@@ -1171,14 +1169,13 @@ fn compile_expression<'ctx>(
                 let value =
                     compile_expression(context, builder, argument, slots, functions, runtime)?;
                 let value = match (value, expected_type) {
-                    (BasicValueEnum::IntValue(actual), BasicTypeEnum::IntType(expected))
-                        if actual.get_type().get_bit_width() < expected.get_bit_width() =>
-                    {
-                        builder
-                            .build_int_z_extend(actual, expected, "ffi.bool.argument")
-                            .map_err(builder_error)?
-                            .into()
-                    }
+                    (
+                        BasicValueEnum::IntValue(actual),
+                        BasicMetadataTypeEnum::IntType(expected),
+                    ) if actual.get_type().get_bit_width() < expected.get_bit_width() => builder
+                        .build_int_z_extend(actual, expected, "ffi.bool.argument")
+                        .map_err(builder_error)?
+                        .into(),
                     (value, _) => value,
                 };
                 compiled_arguments.push(BasicMetadataValueEnum::from(value));

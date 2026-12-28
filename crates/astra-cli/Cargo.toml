@@ -12,6 +12,8 @@ path = "src/main.rs"
 [features]
 default = []
 native = ["dep:astra-llvm", "astra-llvm/llvm"]
+native-ffi = ["astra-vm/native-ffi"]
+
 
 [dependencies]
 astra-llvm = { path = "../astra-llvm", optional = true }

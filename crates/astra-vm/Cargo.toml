@@ -5,8 +5,13 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 
+[features]
+default = []
+native-ffi = ["astra-ffi/native-ffi"]
+
 [dependencies]
 astra-diagnostics = { path = "../astra-diagnostics" }
+astra-ffi = { path = "../astra-ffi" }
 astra-ir = { path = "../astra-ir" }
 astra-sema = { path = "../astra-sema" }
 astra-syntax = { path = "../astra-syntax" }

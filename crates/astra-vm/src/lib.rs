@@ -1,6 +1,7 @@
 //! Bytecode compiler and interpreter for Astra's initial Phase 3 subset.
 mod shared;
 use astra_diagnostics::Span;
+use astra_ffi::{AbiType, AbiValue};
 use astra_ir::{IrBinaryOp, IrExprKind, IrFunction, IrStatement, Program as IrProgram};
 pub use shared::{
     CollectionError, CollectionResult, ShareError, SharedArena, SharedHandle, WeakHandle,
@@ -337,6 +338,7 @@ pub struct BytecodeFunction {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct BytecodeProgram {
     pub functions: BTreeMap<String, BytecodeFunction>,
+    pub external_functions: BTreeMap<String, astra_ir::ExternalFunction>,
     pub enums: BTreeMap<String, BTreeMap<String, astra_ir::EnumVariantInfo>>,
     pub records: BTreeMap<String, astra_ir::RecordInfo>,
 }
@@ -396,6 +398,7 @@ impl std::error::Error for VmError {}
 pub fn compile(program: &IrProgram) -> BytecodeProgram {
     let mut output = BytecodeProgram {
         enums: program.enums.clone(),
+        external_functions: program.external_functions.clone(),
         records: program.records.clone(),
         ..BytecodeProgram::default()
     };
@@ -1108,6 +1111,94 @@ pub struct Vm {
     collection_element_limit: usize,
     allocation_byte_limit: usize,
 }
+fn execute_external(
+    external: &astra_ir::ExternalFunction,
+    arguments: Vec<Value>,
+) -> Result<Value, VmError> {
+    if external.abi != "C" {
+        return Err(VmError::new(format!(
+            "foreign function '{}' uses unsupported ABI '{}'; only the C ABI is supported",
+            external.symbol, external.abi
+        )));
+    }
+    let library = external.library.as_deref().ok_or_else(|| {
+        VmError::new(format!(
+            "foreign function '{}' has no explicit library path; declare it with `extern \"C\" link \"absolute-path\"`",
+            external.symbol
+        ))
+    })?;
+    if arguments.len() != external.parameters.len() {
+        return Err(VmError::new(format!(
+            "foreign function '{}' received {} arguments but expects {}",
+            external.symbol,
+            arguments.len(),
+            external.parameters.len()
+        )));
+    }
+    let parameter_types = external
+        .parameters
+        .iter()
+        .map(|ty| match ty {
+            astra_ir::IrType::Int => Ok(AbiType::Int),
+            astra_ir::IrType::Float => Ok(AbiType::Float),
+            astra_ir::IrType::Bool => Ok(AbiType::Bool),
+            other => Err(VmError::new(format!(
+                "foreign function '{}' has unsupported parameter type {other:?}",
+                external.symbol
+            ))),
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    let ffi_arguments = arguments
+        .into_iter()
+        .zip(&parameter_types)
+        .map(|(value, expected)| match (expected, value) {
+            (AbiType::Int, Value::Int(value)) => Ok(AbiValue::Int(value)),
+            (AbiType::Float, Value::Float(value)) => Ok(AbiValue::Float(value)),
+            (AbiType::Bool, Value::Bool(value)) => Ok(AbiValue::Bool(value)),
+            (_, _) => Err(VmError::new(format!(
+                "foreign function '{}' received an argument with an invalid runtime type",
+                external.symbol
+            ))),
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    let result_type = match external.result {
+        astra_ir::IrType::Int => AbiType::Int,
+        astra_ir::IrType::Float => AbiType::Float,
+        astra_ir::IrType::Bool => AbiType::Bool,
+        astra_ir::IrType::Unit => AbiType::Unit,
+        ref other => {
+            return Err(VmError::new(format!(
+                "foreign function '{}' has unsupported result type {other:?}",
+                external.symbol
+            )));
+        }
+    };
+    #[cfg(feature = "native-ffi")]
+    {
+        let result = astra_ffi::call(
+            std::path::Path::new(library),
+            &external.symbol,
+            &parameter_types,
+            result_type,
+            &ffi_arguments,
+        )
+        .map_err(VmError::new)?;
+        match result {
+            AbiValue::Int(value) => Ok(Value::Int(value)),
+            AbiValue::Float(value) => Ok(Value::Float(value)),
+            AbiValue::Bool(value) => Ok(Value::Bool(value)),
+            AbiValue::Unit => Ok(Value::Unit),
+        }
+    }
+    #[cfg(not(feature = "native-ffi"))]
+    {
+        let _ = (library, parameter_types, result_type, ffi_arguments);
+        Err(VmError::new(format!(
+            "foreign function '{}' requires Astra to be built with the optional `native-ffi` feature",
+            external.symbol
+        )))
+    }
+}
 impl Vm {
     #[must_use]
     pub fn new(program: BytecodeProgram) -> Self {
@@ -1261,6 +1352,14 @@ impl Vm {
         function_override: Option<&BytecodeFunction>,
         locals_override: Option<Vec<Value>>,
     ) -> Result<Value, VmError> {
+        if function_override.is_none() && depth >= self.call_limit {
+            return Err(VmError::new("maximum VM call depth exceeded".into()));
+        }
+        if function_override.is_none() {
+            if let Some(external) = self.program.external_functions.get(name) {
+                return execute_external(external, arguments);
+            }
+        }
         let mut current_span = None;
         let mut scopes: Vec<Vec<DeferredCode>> = vec![Vec::new()];
         let mut locals = Vec::new();
@@ -5437,6 +5536,90 @@ fn main() -> Int {
                 .unwrap_err()
                 .0
                 .contains("depth")
+        );
+    }
+    fn external_program(
+        symbol: &str,
+        library: String,
+        parameter_types: Vec<astra_ir::IrType>,
+        result_type: astra_ir::IrType,
+        arguments: Vec<Value>,
+    ) -> BytecodeProgram {
+        let argument_count = arguments.len();
+        let mut code = arguments
+            .into_iter()
+            .map(Instruction::Push)
+            .collect::<Vec<_>>();
+        code.push(Instruction::Call {
+            function: symbol.to_owned(),
+            arguments: argument_count,
+        });
+        code.push(Instruction::Return);
+        let function = BytecodeFunction {
+            name: "main".to_owned(),
+            parameter_types: Vec::new(),
+            result_type: result_type.clone(),
+            local_count: 0,
+            instruction_spans: vec![Span::default(); code.len()],
+            code,
+        };
+        BytecodeProgram {
+            functions: BTreeMap::from([("main".to_owned(), function)]),
+            external_functions: BTreeMap::from([(
+                symbol.to_owned(),
+                astra_ir::ExternalFunction {
+                    abi: "C".to_owned(),
+                    library: Some(library),
+                    symbol: symbol.to_owned(),
+                    parameters: parameter_types,
+                    result: result_type,
+                },
+            )]),
+            ..BytecodeProgram::default()
+        }
+    }
+
+    #[cfg(not(feature = "native-ffi"))]
+    #[test]
+    fn external_call_requires_optional_native_ffi_feature() {
+        let program = external_program(
+            "add",
+            "relative.dll".to_owned(),
+            vec![astra_ir::IrType::Int, astra_ir::IrType::Int],
+            astra_ir::IrType::Int,
+            vec![Value::Int(20), Value::Int(22)],
+        );
+        let error = Vm::new(program)
+            .run("main", Vec::new())
+            .expect_err("default VM must not silently execute FFI");
+        assert!(error.0.contains("optional `native-ffi` feature"));
+    }
+
+    #[cfg(feature = "native-ffi")]
+    #[test]
+    fn executes_scalar_external_calls_through_optional_native_ffi() {
+        let library = astra_ffi::test_fixture_path()
+            .to_string_lossy()
+            .into_owned();
+        let add = external_program(
+            "astra_ffi_add",
+            library.clone(),
+            vec![astra_ir::IrType::Int, astra_ir::IrType::Int],
+            astra_ir::IrType::Int,
+            vec![Value::Int(20), Value::Int(22)],
+        );
+        assert_eq!(Vm::new(add).run("main", Vec::new()), Ok(Value::Int(42)));
+
+        let bool_call = external_program(
+            "astra_ffi_bool",
+            library,
+            vec![astra_ir::IrType::Bool],
+            astra_ir::IrType::Bool,
+            vec![Value::Bool(true)],
+        );
+        assert_eq!(
+            Vm::new(bool_call).run("main", Vec::new()),
+            Ok(Value::Bool(true))
         );
     }
 }

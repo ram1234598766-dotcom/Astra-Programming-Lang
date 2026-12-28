@@ -8,6 +8,7 @@ members = [
     "crates/astra-vm",
     "crates/astra-cli",
     "crates/astra-llvm",
+    "crates/astra-ffi",
 ]
 
 [workspace.package]
@@ -17,7 +18,7 @@ rust-version = "1.85"
 license = "MIT"
 
 [workspace.lints.rust]
-unsafe_code = "forbid"
+unsafe_code = "deny"
 unused_must_use = "deny"
 
 [workspace.lints.clippy]

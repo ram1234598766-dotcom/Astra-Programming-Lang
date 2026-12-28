@@ -4260,6 +4260,26 @@ impl Builder<'_> {
                     },
                 )
             }
+            Expr::Unsafe { body, .. } => {
+                if !body.statements.is_empty() {
+                    self.diagnostics.push(Diagnostic::error(
+                        "E3013",
+                        "unsafe expression blocks in this IR subset must contain a tail expression and no statements",
+                        span,
+                    ));
+                    return None;
+                }
+                let Some(tail) = body.tail.as_ref() else {
+                    self.diagnostics.push(Diagnostic::error(
+                        "E3013",
+                        "unsafe expression block requires a tail expression in this IR subset",
+                        span,
+                    ));
+                    return None;
+                };
+                let value = self.expression_expected(tail, expected)?;
+                (value.kind, value.ty)
+            }
             Expr::Comptime { body, .. } => {
                 let Some(tail) = &body.tail else {
                     self.diagnostics.push(Diagnostic::error(
@@ -5889,5 +5909,21 @@ mod tests {
                 .any(|diagnostic| diagnostic.code == "E3012")
         );
         assert!(lowered.program.external_functions.is_empty());
+    }
+    #[test]
+    fn lowers_external_call_inside_unsafe_expression_block() {
+        let parsed = parse(
+            "extern \"C\" link \"sample\" { fn add(a: Int, b: Int) -> Int }\nfn main() -> Int uses native { unsafe { add(20, 22) } }",
+        );
+        assert!(parsed.diagnostics.is_empty(), "{:?}", parsed.diagnostics);
+        let lowered = lower(&parsed.module);
+        assert!(lowered.diagnostics.is_empty(), "{:?}", lowered.diagnostics);
+        let Some(IrStatement::Return {
+            value: Some(value), ..
+        }) = lowered.program.functions["main"].body.last()
+        else {
+            panic!("expected the unsafe FFI call to become main's return value");
+        };
+        assert!(matches!(value.kind, IrExprKind::Call { ref function, .. } if function == "add"));
     }
 }
