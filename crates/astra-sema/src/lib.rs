@@ -3078,6 +3078,42 @@ impl<'a> Checker<'a> {
                 },
                 Some(Vec::new()),
             ),
+            Type::Shared(inner) if name == "set" => (
+                Type::Function {
+                    parameters: vec![inner.as_ref().clone()],
+                    inout_parameters: Vec::new(),
+                    result: Box::new(Type::Tuple(Vec::new())),
+                    uses: BTreeSet::new(),
+                    unsafe_call: false,
+                    generic_parameters: Vec::new(),
+                    generic_bounds: BTreeMap::new(),
+                },
+                Some(Vec::new()),
+            ),
+            Type::Shared(inner) if name == "downgrade" => (
+                Type::Function {
+                    parameters: Vec::new(),
+                    inout_parameters: Vec::new(),
+                    result: Box::new(Type::Weak(inner.clone())),
+                    uses: BTreeSet::new(),
+                    unsafe_call: false,
+                    generic_parameters: Vec::new(),
+                    generic_bounds: BTreeMap::new(),
+                },
+                Some(Vec::new()),
+            ),
+            Type::Weak(inner) if name == "upgrade" => (
+                Type::Function {
+                    parameters: Vec::new(),
+                    inout_parameters: Vec::new(),
+                    result: Box::new(Type::Optional(Box::new(Type::Shared(inner.clone())))),
+                    uses: BTreeSet::new(),
+                    unsafe_call: false,
+                    generic_parameters: Vec::new(),
+                    generic_bounds: BTreeMap::new(),
+                },
+                Some(Vec::new()),
+            ),
             Type::DynamicTrait(ref trait_name) => {
                 let signature = self
                     .trait_methods
