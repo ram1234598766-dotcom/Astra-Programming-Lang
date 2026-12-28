@@ -1,6 +1,6 @@
-# Phase 5 Proposal: Runtime Ownership, Cycle Collection, and Measured Optimisation
+# Phase 5 Implementation Plan: Runtime Ownership, Cycle Collection, and Measured Optimisation
 
-**Status:** Proposal only; not approved for implementation.
+**Status:** Approved for implementation by the project owner on 2026-12-28.
 **Baseline:** Phase 4 accepted on 2026-12-20 under D034.
 **Architecture gate:** Phase 5 is the optimisation/cycle-collector milestone in `ARCHITECTURE.md` §13.
 
@@ -20,22 +20,22 @@ The Phase 4 `main` checkout has the following relevant properties:
 - `Shared` and `Weak` are recognised in a small semantic built-in-name set, but there is no corresponding `Shared` / `Weak` VM value representation or executable implementation in `astra-vm`.
 - The architecture already recommends two ownership domains: task-local non-atomic COW values, and atomic cross-task handles. It also says ordinary values must not require global tracing and that the concrete `Shared` collector algorithm must be reviewed before implementation.
 
-These observations are the starting point, not a performance result. Phase 5 must measure the baseline on a recorded machine/toolchain before claiming an improvement.
+These observations are the starting point, not a performance result. The initial pre/post-COW measurements are recorded in [PHASE5-BASELINE.md](PHASE5-BASELINE.md); broader workload coverage remains a Phase 5 task.
 
-## 3. Required owner decisions before runtime implementation
+## 3. Approved ownership contracts and implementation constraints
 
 ### D002 approval: ownership domains
 
-`DECISIONS.md` currently marks D002 as proposed. Phase 5 should not silently treat it as approved. The owner must explicitly approve or revise this contract:
+The project owner approved D002 as documented in `DECISIONS.md` on 2026-12-28. The implementation must preserve this contract:
 
 1. Ordinary task-local value containers use non-atomic reference counts and copy-on-write mutation.
 2. Mutation may reuse storage only when uniquely owned; otherwise it detaches before writing.
 3. `Shared<T>` and other explicitly cross-task handles use atomic ownership.
 4. A non-thread-safe local COW pointer never crosses a task boundary; immutable transfer uses a safe copied/frozen representation.
 
-### D035 proposal: Shared graph and cycle-collection contract
+### D035 approved direction: Shared graph and cycle-collection contract
 
-**Recommended direction:** keep cycle tracking isolated to `Shared` allocations. Ordinary lists/maps/sets/tuples and records must not enter a global tracing heap merely because they are copied.
+**Approved direction:** keep cycle tracking isolated to `Shared` allocations. Ordinary lists/maps/sets/tuples and records must not enter a global tracing heap merely because they are copied.
 
 The design review must settle these invariants before code is written:
 
@@ -55,9 +55,9 @@ Candidate algorithms to compare in the D035 review:
 | Arc-style atomic strong/weak counts plus a registry and trial deletion | Reuses familiar atomic ownership mechanics | Internal Arc edges can keep cycles alive; collection races with concurrent clone/drop unless all relevant operations participate in a synchronization protocol |
 | Whole-heap tracing | Conceptually simple reachability model | Violates the architecture preference that ordinary values avoid global tracing and broadens the collector's root set substantially |
 
-The recommendation is the separate Shared graph/arena approach, but the node representation, synchronization mechanism, root definition, and collection trigger remain owner-review items. No algorithm is approved by this proposal.
+The project owner approved the separate Shared graph/arena direction on 2026-12-28. The implementation still must specify and test the exact node representation, synchronization mechanism, root definition, and collection trigger; approval of the architecture does not waive those engineering proofs.
 
-## 4. Proposed implementation sequence
+## 4. Implementation sequence and stage status
 
 ### 5.1 Reproducible performance baseline
 
@@ -69,13 +69,15 @@ The recommendation is the separate Shared graph/arena approach, but the node rep
 
 ### 5.2 Task-local copy-on-write containers
 
-After D002 approval, replace deep-copy-on-clone collection storage with a non-atomic shared backing representation appropriate to the single-task VM. Mutation must pass through one audited uniqueness/detach boundary. Preserve value semantics for every existing operation, including nested values, iteration snapshots, equality, and allocation-budget failures.
+**Status:** Initial implementation complete in the Phase 5 working branch. `Tracked<T>` uses task-local `Rc<T>` storage, clones share the backing value, and mutable access detaches through `Rc::make_mut`. Direct, nested, map, set, and tuple COW isolation tests pass; full workspace validation passed locally; hosted CI is pending.
+
+This stage replaces deep-copy-on-clone collection storage with a non-atomic shared backing representation appropriate to the single-task VM. Mutation must pass through one audited uniqueness/detach boundary. Preserve value semantics for every existing operation, including nested values, iteration snapshots, equality, and allocation-budget failures.
 
 Do not expose a local COW pointer through host APIs or allow it to cross task boundaries. Keep the existing allocation-byte budget clearly labelled as an estimate unless allocator-level accounting is separately implemented.
 
 ### 5.3 Shared and Weak values
 
-After D035 approval, add the runtime representation and operations for strong handles, weak handles, downgrade, upgrade, mutation, and deterministic release. Keep language-visible APIs aligned with `SPEC.md`; reject unsupported payload or transfer cases explicitly rather than accepting placeholder values.
+With the D035 architecture direction approved, add the runtime representation and operations for strong handles, weak handles, downgrade, upgrade, mutation, and deterministic release. Keep language-visible APIs aligned with `SPEC.md`; reject unsupported payload or transfer cases explicitly rather than accepting placeholder values.
 
 ### 5.4 Cycle collector
 
@@ -129,6 +131,6 @@ Phase 5 is not complete until all of the following are demonstrated:
 - Claims of allocator-exact memory accounting unless a real allocator/accounting layer is added and validated.
 - Performance claims without reproducible before/after evidence.
 
-## 7. Review request
+## 7. Approval record and remaining engineering gates
 
-Before implementation, the project owner should review and approve/revise D002 and the proposed D035 collector contract, particularly the graph representation, safe-point synchronization, weak-handle generation rules, and collection work budget. Once those contracts are settled, implementation can proceed in the sequence above and stop for owner review at the Phase 5 acceptance boundary.
+D002 and the D035 architecture direction were approved by the project owner on 2026-12-28. Implementation proceeds in the sequence above. Exact graph/synchronization mechanics remain subject to code review, stress tests, and the Phase 5 acceptance boundary; no concurrent collector-safety claim is permitted without evidence.

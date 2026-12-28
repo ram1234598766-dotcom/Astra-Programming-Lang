@@ -5,6 +5,7 @@ use std::{
     collections::{BTreeMap, BTreeSet},
     ops::{Deref, DerefMut},
     panic::{AssertUnwindSafe, catch_unwind, resume_unwind},
+    rc::Rc,
     sync::{
         Arc,
         atomic::{AtomicIsize, Ordering},
@@ -18,12 +19,12 @@ pub enum MapKey {
     Str(String),
 }
 
-/// An owned VM collection container with optional per-execution lifetime tracking.
-/// Values created by host code should use `Tracked::untracked`; VM-created containers
-/// attach the current execution's tracker and update it on clone/drop.
+/// A task-local copy-on-write VM collection handle with optional execution lifetime tracking.
+/// The `Rc` backing never crosses a task boundary. Values created by host code use
+/// `Tracked::untracked`; VM-created containers attach the current execution tracker.
 #[derive(Debug)]
 pub struct Tracked<T> {
-    value: T,
+    value: Rc<T>,
     tracker: Option<Arc<AtomicIsize>>,
 }
 
@@ -31,7 +32,7 @@ impl<T> Tracked<T> {
     #[must_use]
     pub fn untracked(value: T) -> Self {
         Self {
-            value,
+            value: Rc::new(value),
             tracker: None,
         }
     }
@@ -39,19 +40,19 @@ impl<T> Tracked<T> {
     fn with_tracker(value: T, tracker: &Arc<AtomicIsize>) -> Self {
         tracker.fetch_add(1, Ordering::Relaxed);
         Self {
-            value,
+            value: Rc::new(value),
             tracker: Some(Arc::clone(tracker)),
         }
     }
 }
 
-impl<T: Clone> Clone for Tracked<T> {
+impl<T> Clone for Tracked<T> {
     fn clone(&self) -> Self {
         if let Some(tracker) = &self.tracker {
             tracker.fetch_add(1, Ordering::Relaxed);
         }
         Self {
-            value: self.value.clone(),
+            value: Rc::clone(&self.value),
             tracker: self.tracker.clone(),
         }
     }
@@ -67,13 +68,13 @@ impl<T> Deref for Tracked<T> {
     type Target = T;
 
     fn deref(&self) -> &Self::Target {
-        &self.value
+        self.value.as_ref()
     }
 }
 
-impl<T> DerefMut for Tracked<T> {
+impl<T: Clone> DerefMut for Tracked<T> {
     fn deref_mut(&mut self) -> &mut Self::Target {
-        &mut self.value
+        Rc::make_mut(&mut self.value)
     }
 }
 
@@ -334,8 +335,8 @@ pub struct VmRunStats {
     pub instructions_executed: usize,
     /// Number of collection elements admitted by the per-run construction budget.
     pub collection_elements_allocated: usize,
-    /// Number of VM-owned collection containers still live when execution returns.
-    /// This is an allocation count, not a byte-level heap measurement.
+    /// Number of VM-owned collection handles still live when execution returns.
+    /// Multiple handles may share one copy-on-write allocation.
     pub live_collection_allocations: usize,
     /// Estimated bytes admitted for VM-created string and collection buffers in this run.
     pub allocation_bytes: usize,
@@ -1156,7 +1157,7 @@ impl Vm {
                 let live = tracker.load(Ordering::Relaxed);
                 if live != 0 {
                     let mut wrapped = VmError::new(format!(
-                        "VM leaked {live} collection allocations after runtime failure: {error}"
+                        "VM leaked {live} collection handles after runtime failure: {error}"
                     ));
                     wrapped.1 = error.1;
                     wrapped.2 = error.2;
@@ -1169,7 +1170,7 @@ impl Vm {
         stats.live_collection_allocations = usize::try_from(live).unwrap_or(usize::MAX);
         if live != 0 {
             return Err(VmError::new(format!(
-                "VM leaked {live} collection allocations after result drop"
+                "VM leaked {live} collection handles after result drop"
             )));
         }
         Ok(stats)
@@ -3564,6 +3565,63 @@ fn main() -> Int {
         assert_eq!(run(source, "main", vec![]).unwrap(), Value::Int(42));
     }
 
+    #[test]
+    fn tracked_collection_clones_share_until_mutation_then_detach() {
+        let mut original = Tracked::untracked(vec![Value::Int(1), Value::Int(2)]);
+        let mut cloned = original.clone();
+
+        assert!(Rc::ptr_eq(&original.value, &cloned.value));
+        cloned[0] = Value::Int(99);
+        assert!(!Rc::ptr_eq(&original.value, &cloned.value));
+        assert_eq!(original[0], Value::Int(1));
+        assert_eq!(cloned[0], Value::Int(99));
+
+        original[1] = Value::Int(42);
+        assert_eq!(cloned[1], Value::Int(2));
+    }
+
+    #[test]
+    fn nested_tracked_collection_clones_detach_independently() {
+        let original = Tracked::untracked(vec![Value::list(vec![Value::Int(1)])]);
+        let mut cloned = original.clone();
+
+        let Value::List(inner) = &mut cloned[0] else {
+            panic!("expected nested list");
+        };
+        inner[0] = Value::Int(42);
+
+        let Value::List(inner_original) = &original[0] else {
+            panic!("expected original nested list");
+        };
+        let Value::List(inner_cloned) = &cloned[0] else {
+            panic!("expected cloned nested list");
+        };
+        assert_eq!(inner_original[0], Value::Int(1));
+        assert_eq!(inner_cloned[0], Value::Int(42));
+    }
+    #[test]
+    fn map_set_and_tuple_clones_preserve_value_semantics() {
+        let original_map: Tracked<BTreeMap<MapKey, Value>> =
+            Tracked::untracked(BTreeMap::from([(MapKey::Int(1), Value::Int(2))]));
+        let mut cloned_map = original_map.clone();
+        cloned_map.insert(MapKey::Int(1), Value::Int(99));
+        assert_eq!(original_map.get(&MapKey::Int(1)), Some(&Value::Int(2)));
+        assert_eq!(cloned_map.get(&MapKey::Int(1)), Some(&Value::Int(99)));
+
+        let original_set = Tracked::untracked(BTreeSet::from([MapKey::Int(1)]));
+        let mut cloned_set = original_set.clone();
+        cloned_set.insert(MapKey::Int(2));
+        assert!(!original_set.contains(&MapKey::Int(2)));
+        assert!(cloned_set.contains(&MapKey::Int(2)));
+
+        let Value::Tuple(original_tuple) = Value::tuple(vec![Value::Int(1)]) else {
+            panic!("expected tuple value");
+        };
+        let mut cloned_tuple = original_tuple.clone();
+        cloned_tuple[0] = Value::Int(42);
+        assert_eq!(original_tuple[0], Value::Int(1));
+        assert_eq!(cloned_tuple[0], Value::Int(42));
+    }
     #[test]
     fn captures_collection_values_as_independent_snapshots() {
         let source = "fn main() -> Int { var values = [40]\n let read = () => values[0] + 2\n values[0] = 100\n read() }";

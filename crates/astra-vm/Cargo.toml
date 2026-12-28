@@ -13,3 +13,6 @@ astra-syntax = { path = "../astra-syntax" }
 
 [lints]
 workspace = true
+[[bench]]
+name = "ownership"
+harness = false
