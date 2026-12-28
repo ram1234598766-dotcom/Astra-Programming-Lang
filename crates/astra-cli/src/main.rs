@@ -587,8 +587,30 @@ fn has_extra_argument(mut args: impl Iterator<Item = String>) -> bool {
 
 fn usage() {
     eprintln!(
-        "Astra 0.1 - interpreter-first compiler prototype\n\nUSAGE:\n  astra check <file.astra>\n  astra run <file.astra> [function]\n  astra test <file.astra> [filter]\n  astra build <file.astra> [output.ll|output.o] (requires astra-cli/native)\n  astra repl\n  astra package validate [astra.toml]\n  astra package resolve [astra.toml]\n  astra package tree [astra.lock]\n  astra package audit [astra.lock]\n  astra package install --locked [--offline] [astra.lock]"
+        "Astra 0.1 - interpreter-first compiler prototype\n\nUSAGE:\n  astra check <file.astra>\n  astra run <file.astra> [function]\n  astra test <file.astra> [filter]\n  astra build <file.astra> [output.ll|output.o] (requires astra-cli/native)\n  astra repl\n  astra package validate [astra.toml]\n  astra package resolve [astra.toml]
+  astra package add <alias> <git-url> <version> [astra.toml]
+  astra package remove <alias> [astra.toml]
+  astra package update [astra.toml]\n  astra package tree [astra.lock]\n  astra package audit [astra.lock]\n  astra package install --locked [--offline] [astra.lock]"
     );
+}
+fn preserve_package_approvals(current: &mut astra_pkg::Lockfile, previous: &astra_pkg::Lockfile) {
+    for package in &mut current.packages {
+        if let Some(old) = previous.packages.iter().find(|old| {
+            old.alias == package.alias
+                && old.name == package.name
+                && old.version == package.version
+                && old.source == package.source
+                && old.tag == package.tag
+                && old.commit == package.commit
+                && old.tree_sha256 == package.tree_sha256
+        }) {
+            package.approved_capabilities = old
+                .approved_capabilities
+                .intersection(&package.required_capabilities)
+                .cloned()
+                .collect();
+        }
+    }
 }
 #[allow(clippy::too_many_lines)]
 fn run_package_command(args: impl Iterator<Item = String>) {
@@ -597,6 +619,10 @@ fn run_package_command(args: impl Iterator<Item = String>) {
         package_usage();
         process::exit(2);
     };
+    if matches!(action.as_str(), "add" | "remove" | "update") {
+        run_package_edit_command(&action, args);
+        return;
+    }
     let default_path = match action.as_str() {
         "validate" | "resolve" => "astra.toml",
         "tree" | "audit" | "install" => "astra.lock",
@@ -661,9 +687,18 @@ fn run_package_command(args: impl Iterator<Item = String>) {
                     process::exit(1);
                 }
             };
+            let lock_path = project_root.join("astra.lock");
+            if let Ok(previous_source) = fs::read_to_string(&lock_path) {
+                if let Ok(previous_lock) = astra_pkg::Lockfile::parse(&previous_source) {
+                    preserve_package_approvals(&mut lock, &previous_lock);
+                }
+            }
             let mut unapproved = Vec::new();
             for package in &mut lock.packages {
                 for capability in &package.required_capabilities {
+                    if package.approved_capabilities.contains(capability) {
+                        continue;
+                    }
                     print!(
                         "Approve capability '{capability}' required by package '{}' v{}? [y/N]: ",
                         package.alias, package.version
@@ -841,15 +876,247 @@ fn run_package_command(args: impl Iterator<Item = String>) {
     }
 }
 
+#[allow(clippy::too_many_lines)]
+fn run_package_edit_command(action: &str, mut args: impl Iterator<Item = String>) {
+    let mut values = args.by_ref().collect::<Vec<_>>();
+    let default_manifest = "astra.toml".to_owned();
+    let manifest_path = match action {
+        "add" => {
+            if values.len() < 3 || values.len() > 4 {
+                package_usage();
+                process::exit(2);
+            }
+            if values.len() == 4 {
+                values.pop().unwrap()
+            } else {
+                default_manifest
+            }
+        }
+        "remove" => {
+            if values.is_empty() || values.len() > 2 {
+                package_usage();
+                process::exit(2);
+            }
+            if values.len() == 2 {
+                values.pop().unwrap()
+            } else {
+                default_manifest
+            }
+        }
+        "update" => {
+            if values.len() > 1 {
+                package_usage();
+                process::exit(2);
+            }
+            values.pop().unwrap_or(default_manifest)
+        }
+        _ => unreachable!(),
+    };
+    if action == "update" {
+        if !run_package_resolve_child(&manifest_path) {
+            process::exit(1);
+        }
+        return;
+    }
+
+    let original = match fs::read_to_string(&manifest_path) {
+        Ok(source) => source,
+        Err(error) => {
+            eprintln!("astra package: cannot read {manifest_path}: {error}");
+            process::exit(2);
+        }
+    };
+    let mut document = match original.parse::<toml_edit::DocumentMut>() {
+        Ok(document) => document,
+        Err(error) => {
+            eprintln!("astra package: invalid manifest TOML: {error}");
+            process::exit(1);
+        }
+    };
+    match action {
+        "add" => {
+            let alias = &values[0];
+            let source = match astra_pkg::validate_git_source(&values[1]) {
+                Ok(source) => source,
+                Err(error) => {
+                    eprintln!("astra package: {error}");
+                    process::exit(1);
+                }
+            };
+            let source = if values[1].starts_with("github:") {
+                values[1].clone()
+            } else {
+                source
+            };
+            let requirement = &values[2];
+            if let Err(error) = semver::VersionReq::parse(requirement) {
+                eprintln!("astra package: invalid version requirement: {error}");
+                process::exit(1);
+            }
+            let dependencies = document
+                .as_table_mut()
+                .entry("dependencies")
+                .or_insert(toml_edit::Item::Table(toml_edit::Table::new()));
+            let Some(table) = dependencies.as_table_mut() else {
+                eprintln!("astra package: [dependencies] must be a TOML table");
+                process::exit(1);
+            };
+            if table.contains_key(alias) {
+                eprintln!("astra package: dependency alias '{alias}' already exists");
+                process::exit(1);
+            }
+            let mut dependency = toml_edit::InlineTable::new();
+            dependency.insert("git", toml_edit::Value::from(source));
+            dependency.insert("version", toml_edit::Value::from(requirement.clone()));
+            table.insert(
+                alias,
+                toml_edit::Item::Value(toml_edit::Value::InlineTable(dependency)),
+            );
+        }
+        "remove" => {
+            let alias = &values[0];
+            let Some(table) = document
+                .get_mut("dependencies")
+                .and_then(toml_edit::Item::as_table_mut)
+            else {
+                eprintln!("astra package: manifest has no [dependencies] table");
+                process::exit(1);
+            };
+            if table.remove(alias).is_none() {
+                eprintln!("astra package: dependency alias '{alias}' does not exist");
+                process::exit(1);
+            }
+        }
+        _ => unreachable!(),
+    }
+    let updated = document.to_string();
+    if let Err(error) = astra_pkg::Manifest::parse(&updated) {
+        eprintln!("astra package: {error}");
+        process::exit(1);
+    }
+    if let Err(error) =
+        write_package_file_atomically(std::path::Path::new(&manifest_path), updated.as_bytes())
+    {
+        eprintln!("astra package: cannot update {manifest_path}: {error}");
+        process::exit(1);
+    }
+    if !run_package_resolve_child(&manifest_path) {
+        if let Err(error) =
+            write_package_file_atomically(std::path::Path::new(&manifest_path), original.as_bytes())
+        {
+            eprintln!(
+                "astra package: resolution failed and manifest rollback also failed: {error}"
+            );
+        } else {
+            eprintln!("astra package: resolution failed; manifest change was rolled back");
+        }
+        process::exit(1);
+    }
+}
+
+fn run_package_resolve_child(manifest_path: &str) -> bool {
+    match std::env::current_exe().and_then(|executable| {
+        std::process::Command::new(executable)
+            .args(["package", "resolve", manifest_path])
+            .status()
+    }) {
+        Ok(status) => status.success(),
+        Err(error) => {
+            eprintln!("astra package: cannot start resolver: {error}");
+            false
+        }
+    }
+}
+
+fn write_package_file_atomically(path: &std::path::Path, contents: &[u8]) -> io::Result<()> {
+    if let Ok(metadata) = fs::symlink_metadata(path) {
+        if metadata.file_type().is_symlink() || !metadata.is_file() {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "refusing to replace a non-regular file",
+            ));
+        }
+    }
+    let parent = path
+        .parent()
+        .filter(|parent| !parent.as_os_str().is_empty())
+        .unwrap_or_else(|| std::path::Path::new("."));
+    let name = path
+        .file_name()
+        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "path has no file name"))?
+        .to_string_lossy();
+    let temporary = parent.join(format!(".{name}.{}.tmp", process::id()));
+    let result = (|| {
+        let mut file = fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&temporary)?;
+        file.write_all(contents)?;
+        file.sync_all()?;
+        fs::rename(&temporary, path)
+    })();
+    if result.is_err() {
+        let _ = fs::remove_file(&temporary);
+    }
+    result
+}
 fn package_usage() {
     eprintln!(
-        "USAGE:\n  astra package validate [astra.toml]\n  astra package resolve [astra.toml]\n  astra package tree [astra.lock]\n  astra package audit [astra.lock]\n  astra package install --locked [--offline] [astra.lock]"
+        "USAGE:\n  astra package validate [astra.toml]\n  astra package resolve [astra.toml]
+  astra package add <alias> <git-url> <version> [astra.toml]
+  astra package remove <alias> [astra.toml]
+  astra package update [astra.toml]\n  astra package tree [astra.lock]\n  astra package audit [astra.lock]\n  astra package install --locked [--offline] [astra.lock]"
     );
 }
 #[cfg(test)]
 mod repl_tests {
     use super::*;
 
+    #[test]
+    fn package_approvals_survive_only_for_identical_artifacts_and_declared_capabilities() {
+        let required = std::collections::BTreeSet::from([
+            "files.read".to_owned(),
+            "network.connect".to_owned(),
+        ]);
+        let package = astra_pkg::LockedPackage {
+            name: "text-kit".into(),
+            alias: "text".into(),
+            version: "1.2.3".into(),
+            source: "https://github.com/example/text-kit.git".into(),
+            tag: "v1.2.3".into(),
+            commit: "a".repeat(40),
+            tree_sha256: "b".repeat(64),
+            dependencies: std::collections::BTreeMap::new(),
+            required_capabilities: required.clone(),
+            approved_capabilities: std::collections::BTreeSet::from(["files.read".to_owned()]),
+        };
+        let previous = astra_pkg::Lockfile {
+            lock_version: 1,
+            packages: vec![package.clone()],
+        };
+        let mut current = astra_pkg::Lockfile {
+            lock_version: 1,
+            packages: vec![package],
+        };
+        current.packages[0]
+            .required_capabilities
+            .remove("files.read");
+        preserve_package_approvals(&mut current, &previous);
+        assert!(current.packages[0].approved_capabilities.is_empty());
+
+        let mut updated = previous.packages[0].clone();
+        updated.version = "1.2.4".into();
+        updated.tag = "v1.2.4".into();
+        updated.commit = "c".repeat(40);
+        updated.tree_sha256 = "d".repeat(64);
+        updated.approved_capabilities.clear();
+        let mut current = astra_pkg::Lockfile {
+            lock_version: 1,
+            packages: vec![updated],
+        };
+        preserve_package_approvals(&mut current, &previous);
+        assert!(current.packages[0].approved_capabilities.is_empty());
+    }
     #[test]
     fn repl_reset_clears_declarations_and_expression_counter() {
         let mut declarations = "fn retained() -> Int { 42 }\\n".to_owned();

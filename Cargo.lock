@@ -19,6 +19,8 @@ dependencies = [
  "astra-sema",
  "astra-syntax",
  "astra-vm",
+ "semver",
+ "toml_edit",
 ]
 
 [[package]]

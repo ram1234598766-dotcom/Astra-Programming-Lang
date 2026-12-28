@@ -96,6 +96,88 @@ fn package_resolve_writes_a_deterministic_lockfile_and_can_replace_it() {
     std::fs::remove_dir_all(root).unwrap();
 }
 #[test]
+fn package_remove_updates_manifest_and_resolves_an_empty_lock() {
+    let root = fixture_dir();
+    let manifest = root.join("astra.toml");
+    std::fs::write(
+        &manifest,
+        "[package]\nname = \"remove-smoke\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[dependencies]\ntext = { git = \"https://github.com/example/text.git\", version = \"^1.0\" }\n",
+    ).unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_astra"))
+        .args(["package", "remove", "text", manifest.to_str().unwrap()])
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let updated = std::fs::read_to_string(&manifest).unwrap();
+    assert!(!updated.contains("text ="));
+    let lock = Lockfile::parse(&std::fs::read_to_string(root.join("astra.lock")).unwrap()).unwrap();
+    assert_eq!(lock.packages, Vec::<LockedPackage>::new());
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn package_add_rejects_duplicate_alias_and_invalid_requirement_without_mutation() {
+    let root = fixture_dir();
+    let manifest = root.join("astra.toml");
+    let original = "[package]\nname = \"add-smoke\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[dependencies]\ntext = { git = \"https://github.com/example/text.git\", version = \"^1.0\" }\n";
+    std::fs::write(&manifest, original).unwrap();
+    let duplicate = Command::new(env!("CARGO_BIN_EXE_astra"))
+        .args([
+            "package",
+            "add",
+            "text",
+            "https://github.com/example/other.git",
+            "^1.0",
+            manifest.to_str().unwrap(),
+        ])
+        .output()
+        .unwrap();
+    assert_eq!(duplicate.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&duplicate.stderr).contains("already exists"));
+    let invalid = Command::new(env!("CARGO_BIN_EXE_astra"))
+        .args([
+            "package",
+            "add",
+            "other",
+            "https://github.com/example/other.git",
+            "not-semver",
+            manifest.to_str().unwrap(),
+        ])
+        .output()
+        .unwrap();
+    assert_eq!(invalid.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&invalid.stderr).contains("invalid version requirement"));
+    assert_eq!(std::fs::read_to_string(&manifest).unwrap(), original);
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn package_update_resolves_and_rewrites_lock_for_empty_project() {
+    let root = fixture_dir();
+    let manifest = root.join("astra.toml");
+    std::fs::write(
+        &manifest,
+        "[package]\nname = \"update-smoke\"\nversion = \"0.1.0\"\nedition = \"2024\"\n",
+    )
+    .unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_astra"))
+        .args(["package", "update", manifest.to_str().unwrap()])
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let lock = Lockfile::parse(&std::fs::read_to_string(root.join("astra.lock")).unwrap()).unwrap();
+    assert_eq!(lock.packages, Vec::<LockedPackage>::new());
+    std::fs::remove_dir_all(root).unwrap();
+}
+#[test]
 fn package_audit_requires_explicit_approval_and_tree_displays_locked_packages() {
     let root = fixture_dir();
     let lock_path = root.join("astra.lock");
