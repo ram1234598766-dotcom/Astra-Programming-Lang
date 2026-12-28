@@ -1,6 +1,6 @@
 # Phase 6 Plan — Standard Library and FFI
 
-**Status:** Accepted on 2026-12-28; v0.0.4 Windows x64 preview publication follows the acceptance-documentation merge.
+**Status:** Accepted and published as the v0.0.4 Windows x64 preview on 2026-12-28.
 **Architecture gate:** ARCHITECTURE.md, section 13 (Phase 6 — Stdlib/FFI).
 **Owner decision:** D037 approved on 2026-12-28.
 **Implementation base:** Phase 5 release `v0.0.3`, followed by the merged Phase 6 FFI implementation PR #64.
@@ -82,4 +82,4 @@ The default workspace validation workflow runs both VM proof programs and their 
 - No WebAssembly FFI, arbitrary C structs/unions, variadics, callbacks, pointer dereference, or general memory ownership transfer.
 - macOS FFI validation is deferred pending a tested runner and loader path.
 
-Phase 6 acceptance gates passed on the final PR head and post-merge main. The v0.0.4 preview release is the final publication step for this accepted scope.
+Phase 6 acceptance gates passed on the final PR head and post-merge main. The v0.0.4 preview was published successfully; see `docs/PHASE6-ACCEPTANCE.md` for the release workflow and verified asset checksum.
