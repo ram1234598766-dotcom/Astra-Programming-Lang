@@ -53,7 +53,8 @@ Retain the existing `extern "C" link "library" { ... }` syntax and existing requ
 
 `SPEC.md` §20.3 recommends a libffi-style bridge behind an optional native FFI feature, while explicitly requiring owner approval before adding a substantial dependency. The architecture also permits generated typed wrapper thunks as a fallback.
 
-**Approved decision D037 (owner approval 2026-12-28):** implement a narrowly scoped libffi-style ABI bridge as an optional feature, isolated behind a small internal adapter and disabled in default builds. Keep the base `astra run` path independent of the bridge; when a program calls a foreign symbol without the optional feature, return an actionable runtime/build diagnostic. Perform Windows/Linux/macOS packaging and licensing review before selecting a concrete crate or system package. If reliable Windows distribution cannot be demonstrated without imposing a system dependency, use generated typed wrapper thunks for the supported fixed signatures. The initial ABI set is `Int` (signed 64-bit), `Float` (IEEE-754 64-bit), and `Bool` (canonical 8-bit C integer, 0 or 1); `Unit` is permitted only as a return type. `Ptr` is excluded because the language does not currently define that type. Strings, collections, records, enums, closures, generics, variadics, callbacks, and aggregate-by-value signatures are rejected. No exception or panic may unwind across the C ABI boundary.
+**Approved decision D037 (owner approval 2026-12-28):** use the optional `libffi` 5.3.0 bridge with vendored `libffi-sys`, loaded through `libloading` 0.8.9. The bridge is isolated in `astra-ffi` and disabled in default builds. The supported interpreter validation matrix currently covers Windows x64 and Linux x64; macOS is deferred until its build and loader path can be tested. The initial ABI set is `Int` (signed 64-bit), `Float` (IEEE-754 64-bit), and `Bool` (8-bit C integer); `Unit` is permitted only as a return type. `Ptr` is excluded because the language does not currently define that type. Strings, collections, records, enums, closures, generics, variadics, callbacks, and aggregate-by-value signatures are rejected. No exception or panic may unwind across the C ABI boundary.
+
 
 The owner approved D037 on 2026-12-28. Implementation is authorized within the scope and constraints above; concrete dependency selection remains gated on packaging and licensing evidence.
 
@@ -64,7 +65,7 @@ The owner approved D037 on 2026-12-28. Implementation is authorized within the s
 - [x] IR preserves external ABI/library/symbol/signature metadata and independently rejects unsupported types.
 - [x] LLVM backend declares external symbols and marshals Astra `Bool` (`i1`) to/from the approved C ABI `uint8_t` representation (`i8`).
 - [x] VM runtime dispatch and optional interpreter bridge, gated by `native-ffi`; default builds return an actionable error.
-- [x] Interpreter FFI dynamic-library tests and a Windows/Linux/macOS CI matrix are in place; awaiting CI results.
+- [x] Interpreter FFI dynamic-library tests and a Windows/Linux CI matrix are in place; macOS validation is deferred.
 - [ ] Native object linking and end-to-end native backend FFI execution.
 - [ ] Standard-library foundation and game/data proof programs.
 

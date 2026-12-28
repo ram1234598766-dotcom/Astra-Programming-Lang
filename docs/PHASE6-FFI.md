@@ -54,7 +54,7 @@ clang -no-pie program.o /absolute/path/to/libsample.so \
   -Wl,-rpath,/absolute/path/to -o program
 ```
 
-The LLVM backend maps Astra `Bool` (`i1`) to the C ABI's `uint8_t` (`i8`) at call boundaries. Native and interpreter FFI parity is covered by the Phase 6 validation workflow.
+The LLVM backend maps Astra `Bool` (`i1`) to the C ABI's `uint8_t` (`i8`) at call boundaries. Native and interpreter FFI parity is covered by the Phase 6 validation workflow on Linux. Interpreter FFI is validated on Windows x64 and Linux x64; macOS support is deferred until its build and loader path are tested.
 
 ## Unsupported and safety-sensitive cases
 

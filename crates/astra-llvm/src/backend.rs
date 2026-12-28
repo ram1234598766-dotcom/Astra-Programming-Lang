@@ -2246,7 +2246,7 @@ mod tests {
             kind: IrExprKind::Call {
                 function: "is_ready".to_owned(),
                 arguments: vec![TypedExpr {
-                    kind: IrExprKind::Bool(true),
+                    kind: IrExprKind::Local(0),
                     ty: IrType::Bool,
                     span: Span::default(),
                 }],
@@ -2256,9 +2256,9 @@ mod tests {
         };
         let main = IrFunction {
             name: "main".to_owned(),
-            parameters: Vec::new(),
+            parameters: vec![IrType::Bool],
             result: IrType::Bool,
-            local_count: 0,
+            local_count: 1,
             body: vec![IrStatement::Return {
                 value: Some(call),
                 span: Span::default(),
@@ -2277,7 +2277,7 @@ mod tests {
         let ir = emit_ir(&program).expect("supported external scalar declarations should verify");
         assert!(ir.contains("declare i8 @is_ready(i8)"), "{ir}");
         assert!(ir.contains("declare void @reset()"), "{ir}");
-        assert!(ir.contains("zext i1 true to i8"), "{ir}");
+        assert!(ir.contains("zext i1"), "{ir}");
         assert!(ir.contains("trunc i8"), "{ir}");
     }
 }
