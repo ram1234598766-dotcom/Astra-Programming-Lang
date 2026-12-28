@@ -37,3 +37,6 @@ credentials/
 *.tar.gz
 *.tar.xz
 *.zip
+
+# Local package cache and installed dependency trees
+.astra/

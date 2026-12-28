@@ -587,28 +587,47 @@ fn has_extra_argument(mut args: impl Iterator<Item = String>) -> bool {
 
 fn usage() {
     eprintln!(
-        "Astra 0.1 - interpreter-first compiler prototype\n\nUSAGE:\n  astra check <file.astra>\n  astra run <file.astra> [function]\n  astra test <file.astra> [filter]\n  astra build <file.astra> [output.ll|output.o] (requires astra-cli/native)\n  astra repl\n  astra package validate [astra.toml]\n  astra package tree [astra.lock]\n  astra package audit [astra.lock]"
+        "Astra 0.1 - interpreter-first compiler prototype\n\nUSAGE:\n  astra check <file.astra>\n  astra run <file.astra> [function]\n  astra test <file.astra> [filter]\n  astra build <file.astra> [output.ll|output.o] (requires astra-cli/native)\n  astra repl\n  astra package validate [astra.toml]\n  astra package tree [astra.lock]\n  astra package audit [astra.lock]\n  astra package install --locked [--offline] [astra.lock]"
     );
 }
 #[allow(clippy::too_many_lines)]
-fn run_package_command(mut args: impl Iterator<Item = String>) {
+fn run_package_command(args: impl Iterator<Item = String>) {
+    let mut args = args;
     let Some(action) = args.next() else {
         package_usage();
         process::exit(2);
     };
     let default_path = match action.as_str() {
         "validate" => "astra.toml",
-        "tree" | "audit" => "astra.lock",
+        "tree" | "audit" | "install" => "astra.lock",
         _ => {
             package_usage();
             process::exit(2);
         }
     };
-    let path = args.next().unwrap_or_else(|| default_path.to_owned());
-    if has_extra_argument(args) {
+    let mut path = None;
+    let mut locked = false;
+    let mut offline = false;
+    for argument in args {
+        match argument.as_str() {
+            "--locked" => locked = true,
+            "--offline" => offline = true,
+            _ if argument.starts_with('-') => {
+                package_usage();
+                process::exit(2);
+            }
+            _ if path.is_none() => path = Some(argument),
+            _ => {
+                package_usage();
+                process::exit(2);
+            }
+        }
+    }
+    if (action == "install" && !locked) || (action != "install" && (locked || offline)) {
         package_usage();
         process::exit(2);
     }
+    let path = path.unwrap_or_else(|| default_path.to_owned());
     let source = match fs::read_to_string(&path) {
         Ok(source) => source,
         Err(error) => {
@@ -651,7 +670,7 @@ fn run_package_command(mut args: impl Iterator<Item = String>) {
                 for package in lock.packages {
                     println!("{} v{} [{}]", package.alias, package.version, package.name);
                     for (alias, version) in package.dependencies {
-                        println!("  └─ {alias} v{version}");
+                        println!("  -> {alias} v{version}");
                     }
                 }
             }
@@ -693,16 +712,41 @@ fn run_package_command(mut args: impl Iterator<Item = String>) {
                 process::exit(1);
             }
         },
+        "install" => match astra_pkg::Lockfile::parse(&source) {
+            Ok(lock) => {
+                let project_root = std::path::Path::new(&path)
+                    .parent()
+                    .filter(|parent| !parent.as_os_str().is_empty())
+                    .unwrap_or_else(|| std::path::Path::new("."));
+                match astra_pkg::install_locked_packages(&lock, project_root, offline) {
+                    Ok(report) => println!(
+                        "installed {} locked package(s): {} newly installed, {} already present, {} cache hit(s), {} fetched",
+                        report.packages,
+                        report.installed,
+                        report.already_installed,
+                        report.cache_hits,
+                        report.fetched
+                    ),
+                    Err(error) => {
+                        eprintln!("astra package: {error}");
+                        process::exit(1);
+                    }
+                }
+            }
+            Err(error) => {
+                eprintln!("astra package: {error}");
+                process::exit(1);
+            }
+        },
         _ => unreachable!("action was validated above"),
     }
 }
 
 fn package_usage() {
     eprintln!(
-        "USAGE:\n  astra package validate [astra.toml]\n  astra package tree [astra.lock]\n  astra package audit [astra.lock]"
+        "USAGE:\n  astra package validate [astra.toml]\n  astra package tree [astra.lock]\n  astra package audit [astra.lock]\n  astra package install --locked [--offline] [astra.lock]"
     );
 }
-
 #[cfg(test)]
 mod repl_tests {
     use super::*;
