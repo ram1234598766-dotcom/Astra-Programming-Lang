@@ -1070,6 +1070,122 @@ mod tests {
         assert_send_sync::<WeakHandle>();
     }
     #[test]
+    fn collector_reclaims_long_branching_cycle() {
+        let arena = SharedArena::new(10_000);
+        let nodes: Vec<_> = (0..12)
+            .map(|value| arena.share(Value::Int(value)).unwrap())
+            .collect();
+        let weak: Vec<_> = nodes.iter().map(SharedHandle::downgrade).collect();
+        for index in 0..nodes.len() {
+            let next = (index + 1) % nodes.len();
+            let branch = (index * 7 + 3) % nodes.len();
+            nodes[index]
+                .set(Value::list(vec![
+                    Value::Shared(nodes[next].clone()),
+                    Value::Shared(nodes[branch].clone()),
+                ]))
+                .unwrap();
+        }
+        drop(nodes);
+        assert!(matches!(
+            arena.collect_cycles().unwrap(),
+            CollectionResult::Complete {
+                reclaimed_nodes: 12,
+                ..
+            }
+        ));
+        assert!(weak.iter().all(|handle| handle.upgrade().is_none()));
+    }
+
+    #[test]
+    fn collector_reclaims_unrooted_component_and_preserves_rooted_component() {
+        let arena = SharedArena::new(100);
+        let cycle_a = arena.share(Value::Unit).unwrap();
+        let cycle_b = arena.share(Value::Unit).unwrap();
+        let rooted = arena.share(Value::Unit).unwrap();
+        let rooted_child = arena.share(Value::Int(55)).unwrap();
+        let cycle_weak = cycle_a.downgrade();
+        let rooted_weak = rooted_child.downgrade();
+        cycle_a.set(Value::Shared(cycle_b.clone())).unwrap();
+        cycle_b.set(Value::Shared(cycle_a.clone())).unwrap();
+        rooted.set(Value::Shared(rooted_child.clone())).unwrap();
+        drop(cycle_a);
+        drop(cycle_b);
+        drop(rooted_child);
+        assert!(matches!(
+            arena.collect_cycles().unwrap(),
+            CollectionResult::Complete {
+                reclaimed_nodes: 2,
+                ..
+            }
+        ));
+        assert!(cycle_weak.upgrade().is_none());
+        assert!(rooted_weak.upgrade().is_some());
+        drop(rooted);
+        assert!(matches!(
+            arena.collect_cycles().unwrap(),
+            CollectionResult::Complete {
+                reclaimed_nodes: 0,
+                ..
+            }
+        ));
+        assert!(rooted_weak.upgrade().is_none());
+    }
+
+    #[test]
+    fn repeated_collection_is_idempotent() {
+        let arena = SharedArena::new(100);
+        let first = arena.share(Value::Unit).unwrap();
+        let second = arena.share(Value::Unit).unwrap();
+        first.set(Value::Shared(second.clone())).unwrap();
+        second.set(Value::Shared(first.clone())).unwrap();
+        drop(first);
+        drop(second);
+        assert!(matches!(
+            arena.collect_cycles().unwrap(),
+            CollectionResult::Complete {
+                reclaimed_nodes: 2,
+                ..
+            }
+        ));
+        assert!(matches!(
+            arena.collect_cycles().unwrap(),
+            CollectionResult::Complete {
+                reclaimed_nodes: 0,
+                ..
+            }
+        ));
+    }
+
+    #[test]
+    fn arena_drop_breaks_multi_node_cycles() {
+        let arena = SharedArena::new(100);
+        let first = arena.share(Value::Unit).unwrap();
+        let second = arena.share(Value::Unit).unwrap();
+        let first_weak = first.downgrade();
+        let second_weak = second.downgrade();
+        first.set(Value::Shared(second.clone())).unwrap();
+        second.set(Value::Shared(first.clone())).unwrap();
+        drop(first);
+        drop(second);
+        drop(arena);
+        assert!(first_weak.upgrade().is_none());
+        assert!(second_weak.upgrade().is_none());
+    }
+
+    #[test]
+    fn panicking_update_does_not_leave_arena_locks_held() {
+        let arena = SharedArena::new(100);
+        let shared = arena.share(Value::Int(8)).unwrap();
+        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let _ = shared.update(|_| -> Result<Value, ShareError> { panic!("update panic") });
+        }));
+        assert!(result.is_err());
+        assert_eq!(int(shared.get().unwrap()), 8);
+        shared.set(Value::Int(9)).unwrap();
+        assert_eq!(int(shared.get().unwrap()), 9);
+    }
+    #[test]
     fn dropping_arena_breaks_cycles_even_without_explicit_collection() {
         let arena = SharedArena::new(100);
         let shared = arena.share(Value::Unit).unwrap();
