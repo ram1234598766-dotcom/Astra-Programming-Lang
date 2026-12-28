@@ -294,6 +294,8 @@ pub enum IrStatement {
 }
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct IrFunction {
+    /// Stable package-aware identity; `name` remains the local linker key.
+    pub canonical_id: Option<String>,
     pub name: String,
     pub parameters: Vec<IrType>,
     pub result: IrType,
@@ -328,6 +330,40 @@ struct Signature {
     result: IrType,
 }
 
+/// Lower a module and attach stable canonical identities to selected linked functions.
+///
+/// `local_name` is the source-alias bridge used by current call lowering. `canonical_id`
+/// is independent of that alias and is the identity retained by the package-aware linker.
+#[must_use]
+pub fn lower_with_canonical_functions(
+    module: &Module,
+    bindings: &[(String, String)],
+) -> LowerResult {
+    let mut output = lower(module);
+    let mut canonical_ids = BTreeSet::new();
+    for (local_name, canonical_id) in bindings {
+        if !canonical_ids.insert(canonical_id.clone()) {
+            output.diagnostics.push(Diagnostic::error(
+                "E3013",
+                format!("duplicate canonical function identity '{canonical_id}'"),
+                Span::default(),
+            ));
+            continue;
+        }
+        let Some(function) = output.program.functions.get_mut(local_name) else {
+            output.diagnostics.push(Diagnostic::error(
+                "E3014",
+                format!(
+                    "canonical function binding refers to missing linked function '{local_name}'"
+                ),
+                Span::default(),
+            ));
+            continue;
+        };
+        function.canonical_id = Some(canonical_id.clone());
+    }
+    output
+}
 #[must_use]
 #[allow(clippy::too_many_lines)]
 pub fn lower(module: &Module) -> LowerResult {
@@ -827,6 +863,7 @@ fn lower_function(
     }
     (
         IrFunction {
+            canonical_id: None,
             name: function.name.clone(),
             parameters: signature.parameters.clone(),
             result: signature.result.clone(),
@@ -4360,6 +4397,7 @@ impl Builder<'_> {
                 self.generated.insert(
                     function_name.clone(),
                     IrFunction {
+                        canonical_id: None,
                         name: function_name.clone(),
                         parameters: function_parameters,
                         result: result_type.clone(),
@@ -6056,5 +6094,71 @@ mod tests {
             panic!("expected the unsafe FFI call to become main's return value");
         };
         assert!(matches!(value.kind, IrExprKind::Call { ref function, .. } if function == "add"));
+    }
+    #[test]
+    fn canonical_function_identity_is_independent_of_local_link_name() {
+        let parsed = parse("fn linked_answer() -> Int { 42 }");
+        assert!(parsed.diagnostics.is_empty(), "{:?}", parsed.diagnostics);
+        let lowered = lower_with_canonical_functions(
+            &parsed.module,
+            &[(
+                "linked_answer".to_owned(),
+                "pkg:calc@1::lib::answer".to_owned(),
+            )],
+        );
+        assert!(lowered.diagnostics.is_empty(), "{:?}", lowered.diagnostics);
+        assert_eq!(
+            lowered.program.functions["linked_answer"]
+                .canonical_id
+                .as_deref(),
+            Some("pkg:calc@1::lib::answer")
+        );
+        assert_eq!(
+            lowered.program.functions["linked_answer"].name,
+            "linked_answer"
+        );
+    }
+
+    #[test]
+    fn canonical_function_identity_rejects_duplicate_ids_and_missing_links() {
+        let parsed = parse("fn one() {}\nfn two() {}");
+        assert!(parsed.diagnostics.is_empty(), "{:?}", parsed.diagnostics);
+        let lowered = lower_with_canonical_functions(
+            &parsed.module,
+            &[
+                ("one".to_owned(), "pkg:calc@1::lib::same".to_owned()),
+                ("two".to_owned(), "pkg:calc@1::lib::same".to_owned()),
+                ("missing".to_owned(), "pkg:calc@1::lib::missing".to_owned()),
+            ],
+        );
+        assert!(
+            lowered
+                .diagnostics
+                .iter()
+                .any(|diagnostic| diagnostic.code == "E3013")
+        );
+        assert!(
+            lowered
+                .diagnostics
+                .iter()
+                .any(|diagnostic| diagnostic.code == "E3014")
+        );
+    }
+    #[test]
+    fn canonical_function_ids_keep_side_by_side_major_versions_distinct() {
+        let parsed = parse("fn v1() -> Int { 1 }\nfn v2() -> Int { 2 }");
+        assert!(parsed.diagnostics.is_empty(), "{:?}", parsed.diagnostics);
+        let lowered = lower_with_canonical_functions(
+            &parsed.module,
+            &[
+                ("v1".to_owned(), "pkg:calc@1::lib::answer".to_owned()),
+                ("v2".to_owned(), "pkg:calc@2::lib::answer".to_owned()),
+            ],
+        );
+        assert!(lowered.diagnostics.is_empty(), "{:?}", lowered.diagnostics);
+        assert_ne!(
+            lowered.program.functions["v1"].canonical_id,
+            lowered.program.functions["v2"].canonical_id
+        );
     }
 }
